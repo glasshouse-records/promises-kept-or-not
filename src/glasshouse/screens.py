@@ -1173,12 +1173,52 @@ def _series_side(ids: set, names: dict) -> list:
     return [{"series_id": s, "name": (names.get(s) or (None,))[0]} for s in sorted(ids)]
 
 
-def _benign_index(f_names: list, a_names: list) -> bool:
-    """One side only index-named series and the other only non-index-named: the index/active
-    difference may explain the split. By name only (the data carries no fund type)."""
-    fi = [bool(S6_INDEX.search(n or "")) for n in f_names]
-    ai = [bool(S6_INDEX.search(n or "")) for n in a_names]
-    return (all(fi) and not any(ai)) or (all(ai) and not any(fi))
+S6_ESG = re.compile(r"\b(?:SRI|World\s+Selection|Fossil\w*|Carbon|Ethical)\b",
+                    re.IGNORECASE)
+S6_CAVEAT = ("Pass-through and client-directed voting are not marked in the data and cannot be "
+             "ruled out: a split may reflect clients instructing their own votes.")
+
+
+def fund_class(name: str | None) -> str:
+    """By name only (the data carries no fund type): esg_index, index, esg_active, active,
+    unknown (no name)."""
+    if not name:
+        return "unknown"
+    idx = bool(S6_INDEX.search(name))
+    esg = esg_name(name) or bool(S6_ESG.search(name))
+    return ("esg_index" if esg else "index") if idx else ("esg_active" if esg else "active")
+
+
+def _class_mix(side: list) -> dict:
+    mix: dict = defaultdict(int)
+    for x in side:
+        mix[fund_class(x["name"])] += 1
+    return dict(sorted(mix.items()))
+
+
+def _set_aside_reason(fs: list, as_: list) -> str | None:
+    """'fund_type': every FOR series one class, every AGAINST series another. 'esg_funds_only':
+    the disagreement vanishes once ESG-labelled series are removed (S5's territory). Unknown
+    names never explain a split."""
+    fc = {fund_class(x["name"]) for x in fs}
+    ac = {fund_class(x["name"]) for x in as_}
+    if len(fc) == 1 and len(ac) == 1 and fc != ac and "unknown" not in fc | ac:
+        return "fund_type"
+    esg = {"esg_index", "esg_active"}
+    rest_f = [x for x in fs if fund_class(x["name"]) not in esg]
+    rest_a = [x for x in as_ if fund_class(x["name"]) not in esg]
+    if (len(rest_f) < len(fs) or len(rest_a) < len(as_)) and not (rest_f and rest_a):
+        return "esg_funds_only"
+    return None
+
+
+def _merge_mix(mixes) -> dict:
+    """Total series-sides per class across a candidate's split ballots."""
+    tot: dict = defaultdict(int)
+    for m in mixes:
+        for k, v in m.items():
+            tot[k] += v
+    return dict(sorted(tot.items()))
 
 
 def s6_internal_split(eng: engine.Engine, year: int | None = None,
@@ -1190,6 +1230,7 @@ def s6_internal_split(eng: engine.Engine, year: int | None = None,
     or across share classes) is left out of both sides and counted."""
     names = eng.series_names()
     out, benign_ex = [], []
+    aside = {"fund_type": 0, "esg_funds_only": 0}
     n_benign = n_within = n_catch = collapsed = mixed = n_dupe = 0
     for theme in engine.THEMES:
         join, w, p = eng._where(theme=theme, year=year)
@@ -1242,13 +1283,16 @@ def s6_internal_split(eng: engine.Engine, year: int | None = None,
                 ex = {"proposal_id": r["proposal_id"], "ballot_key": r["ballot_key"],
                       "issuer_name": r["issuer_name"], "meeting_date": r["meeting_date"],
                       "for": fs, "against": as_, "legacy": legacy}
-                if _benign_index(*([x["name"] for x in fs], [x["name"] for x in as_])):
+                reason = _set_aside_reason(fs, as_)
+                if reason:
                     st["benign"] += 1
                     n_benign += 1
+                    aside[reason] += 1
                     if len(benign_ex) < 5:
-                        benign_ex.append(ex | {"entity": ent, "theme": theme})
+                        benign_ex.append(ex | {"entity": ent, "theme": theme, "reason": reason})
                 else:
-                    st["split"].append(ex)
+                    st["split"].append(ex | {"class_mix": {"for": _class_mix(fs),
+                                                           "against": _class_mix(as_)}})
         for ent, st in stat.items():
             n, sp = st["n"], st["split"]
             if n < MIN_BALLOTS or not sp:
@@ -1269,12 +1313,16 @@ def s6_internal_split(eng: engine.Engine, year: int | None = None,
                 "n_ballots_ex_legacy": n_ex, "n_split_ex_legacy": len(sp_ex),
                 "split_share_ex_legacy": round(len(sp_ex) / n_ex, 4) if n_ex else None,
                 "holds_without_legacy": n_ex >= MIN_BALLOTS and bool(sp_ex),
+                "class_mix": {k: _merge_mix(e["class_mix"][k] for e in sp)
+                              for k in ("for", "against")},
+                "caveat": S6_CAVEAT,
                 "examples": ex3, "example_proposal_ids": [e["proposal_id"] for e in ex3],
                 "reproduce": [f"glasshouse ask fund_votes proposal_id={e['proposal_id']}"
                               for e in ex3]})
     out.sort(key=lambda c: (-c["split_share"], -c["n_ballots"], c["entity"], c["theme"]))
     return {"screen": "S6", "year": year, "candidates": out, "matched_funds": [],
-            "n_benign_index_vs_active": n_benign, "benign_examples": benign_ex,
+            "n_benign_index_vs_active": n_benign, "n_set_aside": aside,
+            "caveat": S6_CAVEAT, "benign_examples": benign_ex,
             "n_within_series_disagreement": n_within, "n_duplicate_items": n_dupe,
             "excluded_catch_all": n_catch, "excluded_catch_all_entities": 0,
             "n_ambiguous_excluded": 0,
@@ -1320,15 +1368,20 @@ def _render_s4(r: dict, shown: list) -> list[str]:
 
 
 def _render_s6(r: dict, shown: list) -> list[str]:
-    lines = [f"{r['n_benign_index_vs_active']} split ballots set aside as index-vs-active by "
-             f"fund name; {r['n_within_series_disagreement']} ballots had a series disagreeing "
-             f"with itself (left out of both sides); pass-through is not marked in the data",
+    sa = r.get("n_set_aside", {})
+    lines = [f"{r['n_benign_index_vs_active']} split ballots set aside by fund name "
+             f"({sa.get('fund_type', 0)} fund-type-explained, {sa.get('esg_funds_only', 0)} "
+             f"ESG funds alone differ: S5's territory); {r['n_within_series_disagreement']} "
+             f"ballots had a series disagreeing with itself (left out of both sides)",
+             "CAVEAT: " + r.get("caveat", S6_CAVEAT),
              f"{'share':>6} {'entity':<24} {'theme':<14} {'n':>5} {'split':>6} {'benign':>6} "
              f"{'leg':>4} {'w/o':>5}"]
     for c in shown:
         lines.append(f"{c['split_share']:>6.3f} {c['entity'][:24]:<24} {c['theme'][:14]:<14} "
                      f"{c['n_ballots']:>5} {c['n_split']:>6} {c['n_benign_index_vs_active']:>6} "
                      f"{c['n_legacy_ballots']:>4} {str(c['holds_without_legacy']):>5}")
+        lines.append(f"{'':>6} class mix FOR {c['class_mix']['for']} | AGAINST "
+                     f"{c['class_mix']['against']}  [{S6_CAVEAT}]")
         for e in c["examples"]:
             lines.append(f"{'':>6} {e['proposal_id']}: FOR "
                          f"{'; '.join(str(s['name']) for s in e['for'][:3])} | AGAINST "

@@ -1159,7 +1159,53 @@ def test_s6_index_vs_active_is_benign_and_counted_apart(tmp_path):
     out = screens.s6_internal_split(_s6_engine(
         tmp_path, "s6e", names=("Acme S&P 500 Index Fund", "Acme Value Fund")))
     assert out["candidates"] == [] and out["n_benign_index_vs_active"] == 35
+    assert out["n_set_aside"]["fund_type"] == 35
     assert out["benign_examples"][0]["for"][0]["name"] == "Acme S&P 500 Index Fund"
+
+
+def _s6_multi(tmp_path, name, series, n=35):
+    """series: [(name_or_None, 'FOR'|'AGAINST'), ...] one fund series each."""
+    c, path, inst, vote = _ledger(tmp_path, name)
+    inst("hh", ["11"])
+    for i, (nm, _) in enumerate(series):
+        c.execute("INSERT INTO fund_series (series_id, accession, name) VALUES (?,?,?)",
+                  (f"S{i}", "ACC-11", nm))
+    for j in range(n):
+        for i, (_, how) in enumerate(series):
+            vote("11", j, how, series=f"S{i}")
+    return _build(c, path, tmp_path)
+
+
+def test_s6_esg_index_vs_plain_index_is_set_aside_as_fund_type(tmp_path):
+    out = screens.s6_internal_split(_s6_multi(tmp_path, "s6f", [
+        ("Acme ESG World Selection Index Fund", "FOR"), ("Acme Stock Index Fund", "AGAINST")]))
+    assert out["candidates"] == []
+    assert out["n_set_aside"] == {"fund_type": 35, "esg_funds_only": 0}
+
+
+def test_s6_active_vs_active_is_kept_with_class_mix_and_caveat(tmp_path):
+    out = screens.s6_internal_split(_s6_multi(tmp_path, "s6g", [
+        ("Acme Growth Fund", "FOR"), ("Acme Value Fund", "AGAINST")]))
+    [r] = [c for c in out["candidates"] if c["theme"] == "climate"]
+    assert r["class_mix"]["for"] == {"active": 35} and r["class_mix"]["against"] == {"active": 35}
+    assert "pass-through" in r["caveat"].lower() and "client-directed" in r["caveat"]
+    assert "pass-through" in screens.render({"S6": out | {"n_candidates": 1}}).lower()
+
+
+def test_s6_esg_active_alone_differs_is_set_aside(tmp_path):
+    out = screens.s6_internal_split(_s6_multi(tmp_path, "s6h", [
+        ("Acme Sustainable Growth Fund", "FOR"), ("Acme Value Fund", "AGAINST"),
+        ("Acme S&P 500 Index Fund", "AGAINST")]))
+    assert out["candidates"] == []
+    assert out["n_set_aside"] == {"fund_type": 0, "esg_funds_only": 35}
+
+
+def test_s6_unnamed_series_never_explain_a_split(tmp_path):
+    out = screens.s6_internal_split(_s6_multi(tmp_path, "s6i", [
+        (None, "FOR"), ("Acme S&P 500 Index Fund", "AGAINST")]))
+    [r] = [c for c in out["candidates"] if c["theme"] == "climate"]
+    assert r["class_mix"]["for"] == {"unknown": 35}
+    assert out["n_set_aside"] == {"fund_type": 0, "esg_funds_only": 0}
 
 
 def test_s4_s6_are_in_all_and_render(tmp_path):
