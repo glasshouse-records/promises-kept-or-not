@@ -3261,6 +3261,13 @@ institutions:
             - '(?<=issuer\.) \d(?= Janus)'
             - '(?<=Proxy Voting Service\.) \d(?= Proxy Voting Service\.)'
             - '(?<=Proprietary) U\.S\.?(?= Funds refer)'
+          # The 485BPOS of 2026-11-24 reprints the July 2026 edition of 188 (2026-10-28): contents list, heading capitals, a moved footnote and one affiliate name
+          # ('Victory Park Capital Advisors LLC' -> 'Victory Park Capital LLC'); no voting rule changed.
+          reprints:
+            - accession: "0001193125-26-472780"
+              same_as_previous: true
+              reason: "re-print of the July 2026 edition in the 2026-10-28 SAI: contents list, heading capitals, a moved footnote and 'Victory Park Capital Advisors LLC' -> 'Victory Park Capital LLC'; no voting rule changed (diffed 2026-11-27)"
+              checked: "2026-11-28"
 
   alliancebernstein:
     display_name: "AllianceBernstein (AllianceBernstein L.P.)"
@@ -6783,6 +6790,35 @@ institutions:
               same_as_previous: true
               reason: "apostrophe style (ISS' vs ISS's) and 'corporate ESG actions' vs 'ESG corporate actions'; no wording change vs the 2023-04-14 edition (diffed 2026-11-21)"
               checked: "2026-11-21"
+      # The Advisor's own summary as printed inline in the IndexIQ / NYLI ETF Trust SAI (CIK 1415995) under "PROXY VOTING POLICIES", from the 2024-08-27 SAI on (the 2023 SAI
+      # only points to an Appendix A that is not extracted, so it records nothing). It runs to the sentence that ends the Advisor's paragraph; the next paragraph ("The Trust is
+      # required to disclose annually ...") and the control-person tables are NOT part of the policy. Dry run 2026-11-28: 3,477 / 3,117 / 2,872 characters (2024, 2025, 2026).
+      - label: nylim-proxy-voting-policy-as-printed-in-sai-etf-trust
+        adviser: "New York Life Investment Management LLC"
+        adviser_key: "NYLIM"
+        sai_appendix:
+          cik: "0001415995"
+          forms: ["485BPOS"]
+          since: "2024-01-01"
+          start:
+            - "A summary of the Advisor’s proxy voting policies and procedures are as follows:"
+          end:
+            - "The Trust is required to disclose annually"
+          strip_page_numbers: true
+      # Ausbil (Active ETF Trust, CIK 1426439): printed in one SAI only (485BPOS 2026-04-30, 0001999371-26-009522; the fund had not commenced operations). The later SAIs of the
+      # trust name Ausbil but do not print the policy, so they record nothing.
+      - label: ausbil-proxy-voting-policy-as-printed-in-sai-active-etf-trust
+        adviser: "Ausbil Investment Management Limited"
+        adviser_key: "AUSBIL"
+        sai_appendix:
+          cik: "0001426439"
+          forms: ["485BPOS"]
+          since: "2026-01-01"
+          start:
+            - "Ausbil Ausbil has adopted Proxy Voting Policies and Procedures"
+          end:
+            - "The Trust is required to disclose annually"
+          strip_page_numbers: true
       # MacKay Shields summary (2,094 characters, identical text in 33 SAIs of 1469192 from 2022-08-29 and in 787441 from 2023-02-23). The long 2021-22 text ('1. Introduction MacKay Shields LLC ...') is a different edition and is not captured by this label.
       - label: mackay-shields-proxy-voting-summary-as-printed-in-sai-trust
         adviser: "MacKay Shields LLC"
