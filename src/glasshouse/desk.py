@@ -260,6 +260,22 @@ def _check(eng: engine.Engine, check: dict) -> tuple[bool, str]:
     return False, f"unknown check type {kind!r}"
 
 
+_NAME_KEYS = ("company", "institution", "fund", "name", "series", "issuer")
+
+
+def _name_mask(names) -> re.Pattern | None:
+    """A pattern for the exact spans of known proper names that contain a figure or a
+    number word ('Janus Henderson Forty Fund', 'S&P 500 Index Fund'): such a span is a
+    name, not a quantity. Exact span only, case-insensitive, whitespace-normalised."""
+    keep = {" ".join(str(n).split()) for n in names if n}
+    keep = sorted((n for n in keep if _NUM.search(n) or _NUMBER_WORD.search(n)),
+                  key=len, reverse=True)
+    if not keep:
+        return None
+    alts = (r"\s+".join(re.escape(w) for w in n.split()) for n in keep)
+    return re.compile(r"(?<!\w)(?:" + "|".join(alts) + r")(?!\w)", re.IGNORECASE)
+
+
 def verify(draft: dict, eng: engine.Engine | None = None) -> dict:
     """Re-run every claim and lint the prose. Returns a report; never raises on
     a bad draft — a failed check is a result, not an error."""
@@ -287,6 +303,16 @@ def verify(draft: dict, eng: engine.Engine | None = None) -> dict:
 
     detail = {r["id"]: r["detail"] for r in results}
 
+    # Names on file (series, institutions) and names the draft's own checks give.
+    known = [n for n, _ in eng.series_names().values()] + list(eng._names.values())
+    for c in claims.values():
+        known += [v for k, v in (c.get("check") or {}).items()
+                  if k in _NAME_KEYS and isinstance(v, str)]
+    name_mask = _name_mask(known)
+
+    def unname(t: str) -> str:
+        return name_mask.sub(" ", t) if name_mask else t
+
     def backing(ids) -> tuple[list[float], set[str]]:
         """Every number, and every whole date, the cited claims establish."""
         # Internal identifiers and path indices are not facts about the world:
@@ -307,7 +333,7 @@ def verify(draft: dict, eng: engine.Engine | None = None) -> dict:
 
     def unbacked(prose: str, ids) -> list[str]:
         have, dates = backing(ids)
-        prose = _MARK.sub("", prose)
+        prose = unname(_MARK.sub("", prose))
         # A date is one fact, not three loose numbers: 2024-05-02 must not pass
         # because some cited claim happens to contain a 2024, a 5 and a 2.
         bad = [f"date {d}" for d in _DATE.findall(prose) if d not in dates]
@@ -405,7 +431,7 @@ def verify(draft: dict, eng: engine.Engine | None = None) -> dict:
                 problems.append(f"quotation not backed by a quote claim cited in the same "
                                 f"paragraph: “{q[:60]}…”")
 
-    unquoted = " ".join(unquoted_parts)
+    unquoted = unname(" ".join(unquoted_parts))
     for m in _NUMBER_WORD.finditer(unquoted):
         problems.append(f"number written as a word ({m.group(0)!r}): write figures in "
                         "digits so they are checked against the claims")
