@@ -400,7 +400,7 @@ _ANTI_THEME = re.compile(
 # policy.
 _ANTI_GENRE = re.compile(
     r"alternative\s+\w*\s*report|"
-    r"\b(risks?|costs?|harms?|burden|impact)\b[^.]{0,40}\b(retirement|pension|"
+    r"\b(risks?|costs?|harms?|burden|impact)\b[^.]{0,40}\b((?<!asset\s)retirement|pension|"
     r"beneficiar|shareholder\s+returns?|fiduciary)\b|"
     # The anti-ESG "risks OF the program" genre: "risks of (maintaining) DEI",
     # "DEI and related risks". The PROGRAM is framed as the risk (anti) — vs

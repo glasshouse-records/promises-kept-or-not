@@ -170,3 +170,18 @@ def test_deference_to_management_is_not_a_commitment():
     # Deference language about OUR OWN duties must not trip the guard:
     assert not commitment_is_discretionary(
         "It is our role as stewards to press companies for climate disclosure.")
+
+
+def test_asset_retirement_obligations_is_not_a_retirement_plan_ask():
+    # Real wordings (N-PX): a climate-disclosure ask about decommissioning
+    # liabilities (an accounting term), not the anti-ESG retirement-plan genre.
+    for t in ("Report on Impact of Climate Transition on Asset Retirement Obligations",
+              "SP 2: Report on the Impact of the Energy Transition on Asset Retirement Obligations",
+              "Shareholders request that the Board provide an audited report estimating the quantitative "
+              "impacts a range of climate transition scenarios on all asset retirement obligations"):
+        assert not proposal_is_oppositional(t), t
+    # The genuine anti-ESG retirement-plan wordings still match.
+    for t in ("Report on the impact of climate policies on retirement plan beneficiaries",
+              "Report on the risks to pension fund shareholder returns",
+              "Report on costs to retirement savers of ESG investing"):
+        assert proposal_is_oppositional(t), t
