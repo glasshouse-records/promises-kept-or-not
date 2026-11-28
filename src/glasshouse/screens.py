@@ -1010,10 +1010,281 @@ def s1_walk_back(eng: engine.Engine, year: int | None = None,
             "share_class_rows_collapsed": stats["collapsed"], "mixed": stats["mixed"]}
 
 
+# ------------------------------------------------------------------------- S4
+
+S4_MIN_MOVE_PP = 25.0
+S4_MIN_GAP_PP = 15.0
+S4_NOTE = ("The support rate moved between these two proxy seasons, by more than the same "
+           "ballots moved at peer firms, and no policy version of this adviser was captured or "
+           "authored between the seasons' midpoints. This states no cause; the record does not "
+           "say why the rate moved.")
+
+
+def season_of(day: str | None) -> int | None:
+    """Proxy season of an ISO date: July-June, named for the year it ends (2023-07-01 is 2024);
+    None for a date that is not ISO."""
+    if not day or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return None
+    return int(day[:4]) + (1 if int(day[5:7]) >= 7 else 0)
+
+
+def _season_bounds(season: int) -> tuple[str, str]:
+    """[start, end) ISO dates of a season."""
+    return f"{season - 1}-07-01", f"{season}-07-01"
+
+
+def _season_mid(season: int) -> str:
+    a, b = (date.fromisoformat(x) for x in _season_bounds(season))
+    return (a + (b - a) / 2).isoformat()
+
+
+def _s4_hit(a: dict, b: dict) -> tuple | None:
+    """(change_pp, peer move, n_peers, gap) when the move is a hit on the figures, else None."""
+    if a["n"] < MIN_BALLOTS or b["n"] < MIN_BALLOTS:
+        return None
+    pc = _peer_change(a, b)
+    if pc is None:
+        return None
+    change = (b["rate"] - a["rate"]) * 100
+    sign = 1 if change > 0 else -1
+    if abs(change) < S4_MIN_MOVE_PP or sign * (change - pc[0]) < S4_MIN_GAP_PP:
+        return None
+    return change, pc[0], pc[1], change - pc[0]
+
+
+def _entity_versions(eng: engine.Engine, ent: str, cache: dict) -> list:
+    """Readable policy versions of the entity's adviser (every document of the institution
+    when it has one adviser), by capture date."""
+    inst, adv = _split_entity(ent)
+    if inst not in cache:
+        cache[inst] = (
+            [dict(r) for r in eng.db.execute(
+                "SELECT * FROM policy_versions WHERE institution_id = ? AND n_sentences >= ? "
+                "ORDER BY captured, commitment_id", (inst, engine.READABLE_MIN))],
+            eng.advisers_of(inst)["multi"])
+    vs, multi = cache[inst]
+    return [v for v in vs if v["adviser"] == adv] if multi else vs
+
+
+def _s4_coverage(vs: list, a_mid: str, b_mid: str) -> tuple[list, str]:
+    """(versions captured or authored in (a_mid, b_mid], 'ok' | 'gap'). With none in range the
+    archive must have a capture at or before a_mid and one at or after b_mid, no further
+    apart than engine.GAP_DAYS; otherwise the text in force is unknown: 'gap'."""
+    inr = [{"commitment_id": v["commitment_id"], "captured": v["captured"],
+            "authored": v["authored"]} for v in vs
+           if any(d and a_mid < d <= b_mid for d in (v["captured"], v["authored"]))]
+    if inr:
+        return inr, "ok"
+    before = [v["captured"] for v in vs if v["captured"] <= a_mid]
+    after = [v["captured"] for v in vs if v["captured"] >= b_mid]
+    if not before or not after:
+        return [], "gap"
+    span = (date.fromisoformat(min(after)) - date.fromisoformat(max(before))).days
+    return [], "ok" if span <= engine.GAP_DAYS else "gap"
+
+
+def s4_unexplained_shift(eng: engine.Engine, year: int | None = None,
+                         include_ambiguous: bool = False) -> dict:
+    """`year` keeps pairs whose later season is that year."""
+    stats = {"collapsed": 0, "mixed": 0, "catch": set(), "amb": set()}
+    firm_keys = _firm_keys(eng)
+    vcache: dict = {}
+    out, gaps = [], []
+    n_pairs = n_explained = n_bad_date = 0
+    for theme in engine.THEMES:
+        by_bk = _theme_ballots(eng, theme, include_ambiguous, stats)
+        by_ent: dict = defaultdict(lambda: defaultdict(list))
+        for ents in by_bk.values():
+            for e, x in ents.items():
+                sn = season_of(x["date"])
+                if sn is None:
+                    n_bad_date += 1
+                else:
+                    by_ent[e][sn].append(x)
+        for ent in sorted(by_ent):
+            seasons = by_ent[ent]
+            firm = firm_of(ent, firm_keys)
+            sides: dict = {}
+
+            def side(sn, legacy=True, *, seasons=seasons, sides=sides, firm=firm, by_bk=by_bk):
+                k = (sn, legacy)
+                if k not in sides:
+                    lo, hi = _season_bounds(sn)
+                    mine = sorted(seasons[sn], key=lambda v: (v["date"], v["pid"]))
+                    sides[k] = _side(mine, by_bk, firm, firm_keys, lo, hi, legacy)
+                return sides[k]
+            for sa in sorted(seasons):
+                sb = sa + 1
+                if sb not in seasons or (year and sb != year):
+                    continue
+                if len(seasons[sa]) < MIN_BALLOTS or len(seasons[sb]) < MIN_BALLOTS:
+                    continue
+                n_pairs += 1
+                a, b = side(sa), side(sb)
+                hit = _s4_hit(a, b)
+                if not hit:
+                    continue
+                change, peer_move, n_peers, gap = hit
+                inr, cov = _s4_coverage(_entity_versions(eng, ent, vcache),
+                                        _season_mid(sa), _season_mid(sb))
+                n_min = min(a["n"], b["n"])
+                row = {
+                    "screen": "S4", "entity": ent, "theme": theme,
+                    "season_a": sa, "season_b": sb, "year": sb,
+                    "n_a": a["n"], "rate_a": round(a["rate"], 4),
+                    "n_b": b["n"], "rate_b": round(b["rate"], 4),
+                    "change_pp": round(change, 2), "peer_median_move_pp": round(peer_move, 2),
+                    "n_peers": n_peers, "gap_pp": round(gap, 2),
+                    "n_ballots": n_min, "entity_rate": round(b["rate"], 4),
+                    "peer_median": round(b["rate"] - (change - peer_move) / 100, 4),
+                    "score": round(abs(gap) * math.sqrt(n_min), 2),
+                    "policy_versions_in_range": inr,
+                    "policy_coverage": "gap" if cov == "gap" else "ok",
+                    "window_a": list(_season_bounds(sa)), "window_b": list(_season_bounds(sb)),
+                    "midpoints": [_season_mid(sa), _season_mid(sb)],
+                    "includes_legacy": bool(a["n_legacy"] or b["n_legacy"]),
+                    "n_legacy_ballots": a["n_legacy"] + b["n_legacy"],
+                    "holds_without_legacy": _s4_hit(side(sa, False), side(sb, False)) is not None,
+                    "example_proposal_ids": sorted(b["pids"])[:3], "note": S4_NOTE,
+                    "reproduce": [_reproduce_peers(ent, theme, sb)]}
+                if inr:
+                    n_explained += 1
+                elif cov == "gap":
+                    gaps.append(row)
+                else:
+                    out.append(row)
+    out.sort(key=lambda c: (-c["score"], c["entity"], c["theme"], c["season_b"]))
+    gaps.sort(key=lambda c: (-c["score"], c["entity"], c["theme"], c["season_b"]))
+    return {"screen": "S4", "year": year, "candidates": out, "matched_funds": [],
+            "archive_gap": gaps, "n_archive_gap": len(gaps), "n_season_pairs": n_pairs,
+            "n_policy_version_in_range": n_explained, "n_non_iso_date_ballots": n_bad_date,
+            "excluded_catch_all": len(stats["catch"]), "excluded_catch_all_entities": 0,
+            "n_ambiguous_excluded": len(stats["amb"]),
+            "share_class_rows_collapsed": stats["collapsed"], "mixed": stats["mixed"]}
+
+
+# ------------------------------------------------------------------------- S6
+
+S6_INDEX = re.compile(r"\b(?:index|idx|etf|s&p|russell|msci|nasdaq|total\s+(?:stock\s+)?market"
+                      r"|dow\s+jones)\b", re.IGNORECASE)
+
+
+def _series_side(ids: set, names: dict) -> list:
+    return [{"series_id": s, "name": (names.get(s) or (None,))[0]} for s in sorted(ids)]
+
+
+def _benign_index(f_names: list, a_names: list) -> bool:
+    """One side only index-named series and the other only non-index-named: the index/active
+    difference may explain the split. By name only (the data carries no fund type)."""
+    fi = [bool(S6_INDEX.search(n or "")) for n in f_names]
+    ai = [bool(S6_INDEX.search(n or "")) for n in a_names]
+    return (all(fi) and not any(ai)) or (all(ai) and not any(fi))
+
+
+def s6_internal_split(eng: engine.Engine, year: int | None = None,
+                      include_ambiguous: bool = False) -> dict:
+    """Ballots where one entity's fund series voted opposite ways. Direction of the proposal
+    does not matter for a split, so ambiguous-polarity wordings are kept (the flag is accepted
+    for CLI symmetry). The data marks neither pass-through nor client-directed voting, so
+    those cannot be ruled out here; a series whose own lines disagree (split within one fund
+    or across share classes) is left out of both sides and counted."""
+    names = eng.series_names()
+    out, benign_ex = [], []
+    n_benign = n_within = n_catch = collapsed = mixed = n_dupe = 0
+    for theme in engine.THEMES:
+        join, w, p = eng._where(theme=theme, year=year)
+        raw = eng.db.execute(
+            f"SELECT p.*, {engine._ENTITY.format('p')} ent FROM proposals p {join} "
+            f"WHERE {w} ORDER BY p.proposal_id", p).fetchall()
+        prefer: dict = defaultdict(set)
+        for r in raw:
+            prefer[r["ballot_key"]].add(r["ent"])
+        cb = engine.collapse_ballots(raw, {k: len(v) for k, v in prefer.items()})
+        collapsed += len(raw) - len(cb)
+        mixed += sum(1 for b in cb if b["position"] == "MIXED")
+        keep = []
+        for b in cb:
+            if is_catch_all(b["row"]["ent"]):
+                n_catch += 1
+            else:
+                keep.append(b)
+        pids = {r["proposal_id"]: r for b in keep for r in b["rows"]}
+        lines = eng.bulk_fund_lines(pids, names)
+        seen: set = set()
+        stat: dict = defaultdict(lambda: {"n": 0, "split": [], "benign": 0, "within": 0,
+                                          "legacy": 0})
+        for b in sorted(keep, key=lambda b: b["row"]["proposal_id"]):
+            r, ent = b["row"], b["row"]["ent"]
+            k = (ent, engine.proposal_key(r))
+            if k in seen:
+                n_dupe += 1
+                continue
+            seen.add(k)
+            pos: dict = defaultdict(set)
+            for row in b["rows"]:
+                for ln in lines.get(row["proposal_id"], ()):
+                    hv = (ln["how_voted"] or "").upper()
+                    if hv in ("FOR", "AGAINST", "WITHHOLD"):
+                        pos[ln["fund_series"]].add("FOR" if hv == "FOR" else "AGAINST")
+            within = {s for s, v in pos.items() if len(v) > 1}
+            f_ids = {s for s, v in pos.items() if v == {"FOR"}}
+            a_ids = {s for s, v in pos.items() if v == {"AGAINST"}}
+            if len(f_ids) + len(a_ids) < 2:
+                continue
+            st = stat[ent]
+            st["n"] += 1
+            st["within"] += bool(within)
+            n_within += bool(within)
+            legacy = r["weight_basis"] == "lines"
+            st["legacy"] += legacy
+            if f_ids and a_ids:
+                fs, as_ = _series_side(f_ids, names), _series_side(a_ids, names)
+                ex = {"proposal_id": r["proposal_id"], "ballot_key": r["ballot_key"],
+                      "issuer_name": r["issuer_name"], "meeting_date": r["meeting_date"],
+                      "for": fs, "against": as_, "legacy": legacy}
+                if _benign_index(*([x["name"] for x in fs], [x["name"] for x in as_])):
+                    st["benign"] += 1
+                    n_benign += 1
+                    if len(benign_ex) < 5:
+                        benign_ex.append(ex | {"entity": ent, "theme": theme})
+                else:
+                    st["split"].append(ex)
+        for ent, st in stat.items():
+            n, sp = st["n"], st["split"]
+            if n < MIN_BALLOTS or not sp:
+                continue
+            n_ex = n - st["legacy"]
+            sp_ex = [e for e in sp if not e["legacy"]]
+            share = len(sp) / n
+            ex3 = sorted(sp, key=lambda e: (-(len(e["for"]) + len(e["against"])),
+                                            e["proposal_id"]))[:3]
+            out.append({
+                "screen": "S6", "entity": ent, "theme": theme, "year": year or "all",
+                "n_ballots": n, "n_split": len(sp), "split_share": round(share, 4),
+                "n_benign_index_vs_active": st["benign"],
+                "n_ballots_with_within_series_disagreement": st["within"],
+                "entity_rate": round(share, 4), "peer_median": 0.0, "n_peers": 0,
+                "gap_pp": round(share * 100, 2), "score": round(share * 100, 2),
+                "includes_legacy": bool(st["legacy"]), "n_legacy_ballots": st["legacy"],
+                "n_ballots_ex_legacy": n_ex, "n_split_ex_legacy": len(sp_ex),
+                "split_share_ex_legacy": round(len(sp_ex) / n_ex, 4) if n_ex else None,
+                "holds_without_legacy": n_ex >= MIN_BALLOTS and bool(sp_ex),
+                "examples": ex3, "example_proposal_ids": [e["proposal_id"] for e in ex3],
+                "reproduce": [f"glasshouse ask fund_votes proposal_id={e['proposal_id']}"
+                              for e in ex3]})
+    out.sort(key=lambda c: (-c["split_share"], -c["n_ballots"], c["entity"], c["theme"]))
+    return {"screen": "S6", "year": year, "candidates": out, "matched_funds": [],
+            "n_benign_index_vs_active": n_benign, "benign_examples": benign_ex,
+            "n_within_series_disagreement": n_within, "n_duplicate_items": n_dupe,
+            "excluded_catch_all": n_catch, "excluded_catch_all_entities": 0,
+            "n_ambiguous_excluded": 0,
+            "share_class_rows_collapsed": collapsed, "mixed": mixed}
+
+
 # ------------------------------------------------------------------------- run
 
 SCREENS = {"S3": s3_peer_outliers, "S5": s5_esg_funds, "S2": s2_say_vs_do,
-           "S1": s1_walk_back}
+           "S1": s1_walk_back, "S4": s4_unexplained_shift, "S6": s6_internal_split}
 
 
 def run(eng: engine.Engine, which: str = "all", year: int | None = None,
@@ -1028,6 +1299,41 @@ def run(eng: engine.Engine, which: str = "all", year: int | None = None,
         r["n_candidates"] = len(r["candidates"])
         res[n] = r
     return res
+
+
+def _render_s4(r: dict, shown: list) -> list[str]:
+    lines = [f"{r['n_season_pairs']} consecutive-season pairs checked; "
+             f"{r['n_policy_version_in_range']} shifts had a policy version in range (not "
+             f"unexplained); {r['n_archive_gap']} shifts sit in an archive gap "
+             f"(policy_coverage: gap, not called unexplained)",
+             f"{'score':>8} {'entity':<24} {'theme':<14} {'seasons':<10} {'a':>13} {'b':>13} "
+             f"{'peer mv':>8} {'np':>3} {'gap_pp':>7} {'cov':>4} {'leg':>4} {'w/o':>5}"]
+    for c in shown:
+        lines.append(f"{c['score']:>8.1f} {c['entity'][:24]:<24} {c['theme'][:14]:<14} "
+                     f"{c['season_a']}>{c['season_b']:<5} {c['rate_a']:>6.3f} n={c['n_a']:<4} "
+                     f"{c['rate_b']:>6.3f} n={c['n_b']:<4} {c['peer_median_move_pp']:>8.1f} "
+                     f"{c['n_peers']:>3} {c['gap_pp']:>7.1f} {c['policy_coverage']:>4} "
+                     f"{c['n_legacy_ballots']:>4} {str(c['holds_without_legacy']):>5}")
+        lines.append(f"{'':>8} policy versions in range: {c['policy_versions_in_range'] or 'none'}"
+                     f"  {c['reproduce'][0]}")
+    return lines
+
+
+def _render_s6(r: dict, shown: list) -> list[str]:
+    lines = [f"{r['n_benign_index_vs_active']} split ballots set aside as index-vs-active by "
+             f"fund name; {r['n_within_series_disagreement']} ballots had a series disagreeing "
+             f"with itself (left out of both sides); pass-through is not marked in the data",
+             f"{'share':>6} {'entity':<24} {'theme':<14} {'n':>5} {'split':>6} {'benign':>6} "
+             f"{'leg':>4} {'w/o':>5}"]
+    for c in shown:
+        lines.append(f"{c['split_share']:>6.3f} {c['entity'][:24]:<24} {c['theme'][:14]:<14} "
+                     f"{c['n_ballots']:>5} {c['n_split']:>6} {c['n_benign_index_vs_active']:>6} "
+                     f"{c['n_legacy_ballots']:>4} {str(c['holds_without_legacy']):>5}")
+        for e in c["examples"]:
+            lines.append(f"{'':>6} {e['proposal_id']}: FOR "
+                         f"{'; '.join(str(s['name']) for s in e['for'][:3])} | AGAINST "
+                         f"{'; '.join(str(s['name']) for s in e['against'][:3])}")
+    return lines
 
 
 def _render_policy(n: str, r: dict, shown: list) -> list[str]:
@@ -1085,6 +1391,9 @@ def render(res: dict, top: int | None = None) -> str:
                         f"match guard held out as low_match" if "low_match" in r else ""))
         if n in ("S1", "S2"):
             lines += _render_policy(n, r, shown)
+            continue
+        if n in ("S4", "S6"):
+            lines += (_render_s4 if n == "S4" else _render_s6)(r, shown)
             continue
         lines.append(f"{'score':>8} {'entity':<28} {'theme':<16} {'year':<10} {'n':>5} "
                      f"{'rate':>6} {'peers':>6} {'gap_pp':>7} {'np':>3} {'legacy n':>9} "

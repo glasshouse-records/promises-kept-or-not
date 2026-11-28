@@ -1438,8 +1438,8 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("params", nargs="*", help="key=value arguments")
     ask.set_defaults(func=cmd_ask)
     scr = sub.add_parser("screen", help="insight screens over the engine (S1 walk-back, S2 say vs do, "
-                         "S3 peer outlier, S5 ESG-labelled funds): ranked leads, never findings")
-    scr.add_argument("which", choices=["S1", "S2", "S3", "S5", "all"])
+                         "S3 peer outlier, S4 unexplained shift, S5 ESG-labelled funds, S6 internal split): ranked leads, never findings")
+    scr.add_argument("which", choices=["S1", "S2", "S3", "S4", "S5", "S6", "all"])
     scr.add_argument("--year", type=int)
     scr.add_argument("--include-ambiguous", action="store_true",
                      help="keep proposals whose direction is uncertain (default: excluded, counted)")

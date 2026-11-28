@@ -21,13 +21,13 @@ def _ledger(tmp_path, name):
                       (f"ACC-{cik}", cik, iid, f"https://sec.example/{cik}"))
 
     def vote(cik, i, how, date="05/20/2024", series=None, fmt=None, desc=None, pnum=None,
-             shares=100):
+             shares=100, cusip=None):
         c.execute("INSERT INTO votes (accession, issuer_name, cusip, meeting_date,"
                   " vote_description, vote_source, how_voted, management_recommendation,"
                   " shares_voted, vote_series, legacy_format, category_type, is_duplicate,"
                   " proposal_number)"
                   " VALUES (?,?,?,?,?,'SECURITY HOLDER',?,'AGAINST',?,?,?,?,0,?)",
-                  (f"ACC-{cik}", f"ISSUER {i}", f"CUSIP{i:04d}", date,
+                  (f"ACC-{cik}", f"ISSUER {i}", cusip or f"CUSIP{i:04d}", date,
                    desc or f"Report on Climate Transition Plan {i}", how, shares, series, fmt,
                    "" if fmt else "SHAREHOLDER PROPOSAL", pnum))
 
@@ -872,7 +872,7 @@ def test_s1_a_reflowed_sentence_is_not_a_removal(tmp_path):
 
 def test_s1_and_s2_are_in_all_and_json_serialisable(tmp_path):
     res = screens.run(_s1_engine(tmp_path, "s1all"), "all")
-    assert list(res) == ["S3", "S5", "S2", "S1"] or set(res) == {"S1", "S2", "S3", "S5"}
+    assert {"S1", "S2", "S3", "S5"} <= set(res)
     json.dumps(res)
     text = screens.render(res)
     assert "== S1" in text and "== S2" in text
@@ -1035,3 +1035,136 @@ def test_s1_a_peer_with_under_10_ballots_a_side_is_not_a_peer(tmp_path):
             vote(cik, i, "FOR", "09/20/2024")
     [h] = _s1(_build(c, path, tmp_path))
     assert h["n_peers"] == 2
+
+
+# ------------------------------------------------------------------------- S4
+
+def _s4_engine(tmp_path, name, captures=("20221201000000", "20240115000000"), extra=None,
+               peers_after="FOR", n_before=40, n_after=40):
+    """alpha supports in season 2023 (votes 05/2023) and opposes in 2024 (05/2024); beta,
+    gamma, delta vote the same ballots. Policy captures bracket the two season midpoints
+    (2022-12-31, 2023-12-31) closely enough to leave no archive gap."""
+    c, path, inst, vote = _ledger(tmp_path, name)
+    for iid, cik in (("alpha", "1"), ("beta", "2"), ("gamma", "3"), ("delta", "4")):
+        inst(iid, [cik])
+    for k, wb in enumerate((*captures, *(extra or ()))):
+        _policy(c, tmp_path, "alpha", "policy", wb, f"{SUPPORT} Version {k} has its own words.")
+    for i in range(n_before):
+        for cik in "1234":
+            vote(cik, i, "FOR", "05/20/2023")
+    for i in range(100, 100 + n_after):
+        vote("1", i, "AGAINST", "05/20/2024")
+        for cik in "234":
+            vote(cik, i, peers_after, "05/20/2024")
+    return _build(c, path, tmp_path)
+
+
+def _s4(eng, **kw):
+    return screens.s4_unexplained_shift(eng, **kw)["candidates"]
+
+
+def test_s4_season_is_july_to_june():
+    assert screens.season_of("2023-06-30") == 2023 and screens.season_of("2023-07-01") == 2024
+    assert screens.season_of("2024-01-15") == 2024
+    # real data carries dates like '30/0...': no season, never an exception
+    assert screens.season_of("30/0") is None and screens.season_of(None) is None
+
+
+def test_s4_shift_without_policy_change_is_a_hit(tmp_path):
+    eng = _s4_engine(tmp_path, "s4a")
+    out = screens.s4_unexplained_shift(eng)
+    [h] = out["candidates"]
+    assert (h["entity"], h["theme"], h["season_a"], h["season_b"]) == ("alpha", "climate", 2023, 2024)
+    assert (h["n_a"], h["n_b"], h["rate_a"], h["rate_b"]) == (40, 40, 1.0, 0.0)
+    assert h["change_pp"] == -100.0 and h["peer_median_move_pp"] == 0.0 and h["n_peers"] == 3
+    assert h["gap_pp"] == -100.0
+    assert h["policy_versions_in_range"] == [] and h["policy_coverage"] == "ok"
+    assert h["holds_without_legacy"] is True
+    json.dumps(out)
+    assert "cause" not in h["note"].lower() or "no cause" in h["note"].lower()
+
+
+def test_s4_non_hits(tmp_path):
+    # a policy version captured between the season midpoints explains nothing, but the shift
+    # is no longer "unexplained": not a hit, and counted
+    eng = _s4_engine(tmp_path, "s4b", extra=("20230601000000",))
+    out = screens.s4_unexplained_shift(eng)
+    assert out["candidates"] == [] and out["n_policy_version_in_range"] >= 1
+    assert _s4(_s4_engine(tmp_path, "s4c", peers_after="AGAINST")) == []   # peers moved equally
+    assert _s4(_s4_engine(tmp_path, "s4d", n_after=29)) == []
+    assert _s4(_s4_engine(tmp_path, "s4e", n_before=29)) == []
+
+
+def test_s4_archive_gap_is_reported_not_called_unexplained(tmp_path):
+    eng = _s4_engine(tmp_path, "s4g", captures=("20210101000000", "20240115000000"))
+    out = screens.s4_unexplained_shift(eng)
+    assert out["candidates"] == []
+    [g] = out["archive_gap"]
+    assert g["policy_coverage"] == "gap" and g["entity"] == "alpha"
+
+
+def test_s4_no_policy_at_all_is_a_gap(tmp_path):
+    eng = _s4_engine(tmp_path, "s4n", captures=())
+    out = screens.s4_unexplained_shift(eng)
+    assert out["candidates"] == [] and len(out["archive_gap"]) == 1
+
+
+# ------------------------------------------------------------------------- S6
+
+def _s6_engine(tmp_path, name, n=35, names=("Acme Growth Fund", "Acme Value Fund"),
+               second_class=False, same_series=False):
+    c, path, inst, vote = _ledger(tmp_path, name)
+    inst("hh", ["11"])
+    for sid, nm in (("S1", names[0]), ("S2", names[1])):
+        c.execute("INSERT INTO fund_series (series_id, accession, name) VALUES (?,?,?)",
+                  (sid, "ACC-11", nm))
+    for i in range(n):
+        vote("11", i, "FOR", series="S1")
+        if second_class:                  # the same series, a second share class, other way
+            vote("11", i, "AGAINST", series="S1", cusip=f"CUSIP{i:04d}X")
+        elif same_series:
+            vote("11", i, "FOR", series="S1", cusip=f"CUSIP{i:04d}X")
+            vote("11", i, "FOR", series="S2")
+        else:
+            vote("11", i, "AGAINST", series="S2")
+    return _build(c, path, tmp_path)
+
+
+def _s6(eng, **kw):
+    return screens.s6_internal_split(eng, **kw)["candidates"]
+
+
+def test_s6_opposite_votes_across_two_series_is_a_split(tmp_path):
+    out = screens.s6_internal_split(_s6_engine(tmp_path, "s6a"))
+    [r] = [c for c in out["candidates"] if c["theme"] == "climate"]
+    assert r["entity"] == "hh" and r["n_ballots"] == 35 and r["n_split"] == 35
+    assert r["split_share"] == 1.0 and r["n_benign_index_vs_active"] == 0
+    ex = r["examples"][0]
+    assert [s["name"] for s in ex["for"]] == ["Acme Growth Fund"]
+    assert [s["name"] for s in ex["against"]] == ["Acme Value Fund"]
+    assert len(r["examples"]) == 3 and r["holds_without_legacy"] is True
+    json.dumps(out)
+
+
+def test_s6_one_series_two_share_classes_is_not_a_split(tmp_path):
+    assert _s6(_s6_engine(tmp_path, "s6b", second_class=True)) == []
+    assert _s6(_s6_engine(tmp_path, "s6c", same_series=True)) == []
+
+
+def test_s6_under_30_ballots_excluded(tmp_path):
+    assert _s6(_s6_engine(tmp_path, "s6d", n=29)) == []
+
+
+def test_s6_index_vs_active_is_benign_and_counted_apart(tmp_path):
+    out = screens.s6_internal_split(_s6_engine(
+        tmp_path, "s6e", names=("Acme S&P 500 Index Fund", "Acme Value Fund")))
+    assert out["candidates"] == [] and out["n_benign_index_vs_active"] == 35
+    assert out["benign_examples"][0]["for"][0]["name"] == "Acme S&P 500 Index Fund"
+
+
+def test_s4_s6_are_in_all_and_render(tmp_path):
+    res = screens.run(_s4_engine(tmp_path, "s4all"), "all")
+    assert {"S4", "S6"} <= set(res)
+    json.dumps(res)
+    text = screens.render(res)
+    assert "== S4" in text and "== S6" in text
