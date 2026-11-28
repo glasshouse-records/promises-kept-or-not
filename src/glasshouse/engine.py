@@ -1573,16 +1573,31 @@ class Engine:
             ents[r["ballot_key"]].add(r["ent"])
         prefer = {k: len(v) for k, v in ents.items()}
         ballots = collapse_ballots(raw, prefer)
+        # a ballot filed under several class keys matches another manager's ballot when ANY
+        # of its keys does: union the keys of each collapsed ballot (union-find)
+        parent: dict[str, str] = {}
+
+        def find(k):
+            parent.setdefault(k, k)
+            while parent[k] != k:
+                parent[k] = parent[parent[k]]
+                k = parent[k]
+            return k
+        for b in ballots:
+            ks = [find(m["ballot_key"]) for m in b["rows"]]
+            for k in ks[1:]:
+                parent[k] = ks[0]
         by_ballot, undecided = defaultdict(dict), defaultdict(lambda: defaultdict(int))
         mixed = defaultdict(lambda: defaultdict(int))
         for b in ballots:
             r = b["row"]
+            key = find(r["ballot_key"])
             if b["position"] in ("FOR", "AGAINST"):
-                by_ballot[r["ballot_key"]][r["ent"]] = b["position"]
+                by_ballot[key][r["ent"]] = b["position"]
             elif b["position"] == "MIXED":
-                mixed[r["ballot_key"]][r["ent"]] += 1
+                mixed[key][r["ent"]] += 1
             else:
-                undecided[r["ballot_key"]][r["ent"]] += 1
+                undecided[key][r["ent"]] += 1
         shared = {k: v for k, v in by_ballot.items() if len(v) >= min_managers}
         out = defaultdict(lambda: {"shared_proposals": 0, "for": 0, "with_majority": 0,
                                    "alone_against": 0, "alone_for": 0,
@@ -1720,7 +1735,13 @@ class Engine:
                                  company=company, adviser=adviser)
         rows = self.db.execute(
             f"SELECT p.* FROM proposals p {join} WHERE {w} "
-            "AND p.position IN ('FOR','AGAINST') ORDER BY p.meeting_date", p).fetchall()
+            "ORDER BY p.meeting_date, p.proposal_id", p).fetchall()
+        # one ballot per item however many share classes it was filed under; classes
+        # voted differently (MIXED) or not FOR/AGAINST are never paired
+        ballots = collapse_ballots(rows)
+        n_rows = len(rows)
+        rows = [{**dict(b["row"]), "position": b["position"]} for b in ballots
+                if b["position"] in ("FOR", "AGAINST")]
         # Titles drift a little year to year ("Report on Political Spending" /
         # "Political Contributions Disclosure"), so within one company a later
         # proposal is paired with its closest earlier one by shared title words.
@@ -1746,12 +1767,12 @@ class Engine:
                                 "title_similarity": round(score, 2)})
         f2a = sum(1 for x in out if x["from"]["position"] == "FOR")
         out = {"summary": {"pairs": len(out), "for_to_against": f2a,
-                           "against_to_for": len(out) - f2a}, "pairs": out}
+                           "against_to_for": len(out) - f2a},
+               "pairs": out, **_collapse_note(n_rows, ballots)}
         return _env("reversals", _clean(institution=institution, theme=theme, query=query,
                                         company=company, adviser=adviser), out,
                     [*self._pooled(institution, adviser),
-                     *self._basis("proposals", "p", join,
-                                  w + " AND p.position IN ('FOR','AGAINST')", p),
+                     SHARE_CLASS_CAVEAT, *self._basis("proposals", "p", join, w, p),
                      "Matched on company and the proposal title's significant words. The "
                      "two proposals can differ in substance or sponsor behind a similar "
                      "title, and the company may have changed what it discloses: read "

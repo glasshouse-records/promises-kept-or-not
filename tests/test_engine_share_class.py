@@ -176,3 +176,39 @@ def test_s5_dedupe_collapses_classes_and_drops_mixed():
     rows[1] = (2, pr(2, "060505815", "AGAINST"), "AGAINST", 0.0)
     kept, collapsed, mixed = screens._dedupe(rows)
     assert [r[0] for r in kept] == [3] and mixed == 1
+
+
+def test_peers_matches_a_ballot_when_any_class_key_matches(tmp_path):
+    # alpha filed classes A and B; beta only B; gamma only A: no single key has 3 managers
+    votes = [_v(FOUR[0], iid="alpha"), _v(FOUR[1], iid="alpha"),
+             _v(FOUR[1], iid="beta"), _v(FOUR[0], iid="gamma", how="AGAINST")]
+    res = _env(tmp_path, votes).peers(theme="climate", min_managers=3)["result"]
+    assert res["shared_proposals"] == 1
+    assert res["managers"]["alpha"]["shared_proposals"] == 1
+    assert res["managers"]["gamma"]["alone_against"] == 1
+
+
+def test_peers_does_not_chain_different_ballots(tmp_path):
+    votes = [_v(FOUR[0], iid="alpha"), _v(FOUR[0], iid="beta", desc="Report on Lobbying Spend"),
+             _v(FOUR[0], iid="gamma", date="05/01/2025")]
+    res = _env(tmp_path, votes).peers(theme=None, min_managers=2)["result"]
+    assert res["shared_proposals"] == 0
+
+
+def _rev(votes, tmp_path):
+    return _env(tmp_path, votes).reversals("alpha", query="climate")["result"]
+
+
+def test_reversals_counts_a_ballot_once_not_per_class(tmp_path):
+    votes = [_v(c, how="FOR", date="04/22/2024") for c in FOUR]
+    votes += [_v(c, how="AGAINST", date="04/22/2025") for c in FOUR]
+    r = _rev(votes, tmp_path)
+    assert r["summary"]["pairs"] == 1 and r["summary"]["for_to_against"] == 1
+
+
+def test_reversals_excludes_mixed_ballots_and_counts_them(tmp_path):
+    votes = [_v(c, how="FOR", date="04/22/2024") for c in FOUR[:2]]
+    votes += [_v(FOUR[0], how="AGAINST", date="04/22/2025"),
+              _v(FOUR[1], how="FOR", date="04/22/2025")]
+    r = _rev(votes, tmp_path)
+    assert r["summary"]["pairs"] == 0 and r["mixed"] == 1
