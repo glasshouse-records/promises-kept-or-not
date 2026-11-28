@@ -2248,6 +2248,108 @@ class Engine:
                      "same series across years before saying a manager changed its vote: "
                      "a different mix of funds can move the total on its own."])
 
+    def split_scan(self, theme: str, *, institution=None, adviser=None, year=None,
+                   since=None, until=None, skip_entity=None) -> dict:
+        """Ballots (share classes folded) of one theme on which at least two fund series
+        of one entity cast a FOR or AGAINST/WITHHOLD vote, with each series' side. The one
+        scan behind `fund_split` and screen S6, so their counts cannot differ. A series
+        whose own lines disagree is in `within` and on neither side. `skip_entity(ent)`
+        drops catch-all entities (counted in `n_catch`)."""
+        names = self.series_names()
+        join, w, p = self._where(institution=institution, adviser=adviser, theme=theme,
+                                 year=year, since=since, until=until)
+        raw = self.db.execute(
+            f"SELECT p.*, {_ENTITY.format('p')} ent FROM proposals p {join} "
+            f"WHERE {w} ORDER BY p.proposal_id", p).fetchall()
+        prefer: dict = defaultdict(set)
+        for r in raw:
+            prefer[r["ballot_key"]].add(r["ent"])
+        cb = collapse_ballots(raw, {k: len(v) for k, v in prefer.items()})
+        out = {"ballots": [], "n_catch": 0, "n_dupe": 0, "collapsed": len(raw) - len(cb),
+               "mixed": sum(1 for b in cb if b["position"] == "MIXED")}
+        keep = []
+        for b in cb:
+            if skip_entity and skip_entity(b["row"]["ent"]):
+                out["n_catch"] += 1
+            else:
+                keep.append(b)
+        pids = {r["proposal_id"]: r for b in keep for r in b["rows"]}
+        lines = self.bulk_fund_lines(pids, names)
+        seen: set = set()
+        for b in sorted(keep, key=lambda b: b["row"]["proposal_id"]):
+            r, ent = b["row"], b["row"]["ent"]
+            k = (ent, proposal_key(r))
+            if k in seen:
+                out["n_dupe"] += 1
+                continue
+            seen.add(k)
+            pos: dict = defaultdict(set)
+            for row in b["rows"]:
+                for ln in lines.get(row["proposal_id"], ()):
+                    hv = (ln["how_voted"] or "").upper()
+                    if hv in ("FOR", "AGAINST", "WITHHOLD"):
+                        pos[ln["fund_series"]].add("FOR" if hv == "FOR" else "AGAINST")
+            f_ids = {s for s, v in pos.items() if v == {"FOR"}}
+            a_ids = {s for s, v in pos.items() if v == {"AGAINST"}}
+            if len(f_ids) + len(a_ids) < 2:
+                continue
+            out["ballots"].append({"ent": ent, "row": r, "f_ids": f_ids, "a_ids": a_ids,
+                                   "within": {s for s, v in pos.items() if len(v) > 1},
+                                   "legacy": r["weight_basis"] == "lines"})
+        return out
+
+    def fund_split(self, institution: str, theme: str, since=None, until=None,
+                   adviser=None) -> dict:
+        """Ballots of one theme on which an institution's fund series voted opposite ways
+        (some FOR, some AGAINST), and each series' FOR/AGAINST count on them. Headline
+        counts exclude 2022-23 legacy (line-weighted) rows; `with_legacy_*` include them.
+        The same scan screen S6 uses."""
+        if not theme:
+            raise ValueError("fund_split needs a theme")
+        scan = self.split_scan(theme, institution=institution, adviser=adviser, since=since,
+                               until=until)
+        names = self.series_names()
+        ents: dict = {}
+        for b in scan["ballots"]:
+            e = ents.setdefault(b["ent"], {
+                "n_ballots": 0, "n_split": 0, "with_legacy_ballots": 0, "with_legacy_split": 0,
+                "series": {}, "split_ballots": []})
+            split = bool(b["f_ids"] and b["a_ids"])
+            e["with_legacy_ballots"] += 1
+            e["with_legacy_split"] += split
+            if b["legacy"]:
+                continue
+            e["n_ballots"] += 1
+            if not split:
+                continue
+            e["n_split"] += 1
+            for side, ids in (("for", b["f_ids"]), ("against", b["a_ids"])):
+                for sid in ids:
+                    sr = e["series"].setdefault(sid, {
+                        "name": (names.get(sid) or (None,))[0], "for": 0, "against": 0})
+                    sr[side] += 1
+            e["split_ballots"].append({
+                "proposal_id": b["row"]["proposal_id"], "issuer": b["row"]["issuer_name"],
+                "meeting_date": b["row"]["meeting_date"], "for": sorted(b["f_ids"]),
+                "against": sorted(b["a_ids"])})
+        for e in ents.values():
+            e["series"] = dict(sorted(e["series"].items()))
+            e["split_ballots_listed"] = min(len(e["split_ballots"]), 300)
+            e["split_ballots"] = e["split_ballots"][:300]
+        return _env("fund_split", _clean(institution=institution, theme=theme, since=since,
+                                         until=until, adviser=adviser),
+                    {"institution": self._inst(institution), "theme": theme,
+                     "entities": dict(sorted(ents.items()))},
+                    [*self._notes(institution),
+                     "`n_ballots` counts ballots where >= 2 fund series cast a FOR or AGAINST "
+                     "vote; `n_split` those where one side voted FOR and another AGAINST. "
+                     "Counts exclude legacy rows; `with_legacy_*` include them.",
+                     "Pass-through and client-directed voting are not marked in the data and "
+                     "cannot be ruled out: a split may reflect clients voting their own shares. "
+                     "Screen S6 additionally sets aside splits explained by fund type (index vs "
+                     "active, ESG-labelled funds); this tool does not.",
+                     "A series whose own lines disagree on a ballot is left out of both sides."])
+
     def series_names(self) -> dict[str, tuple[str, str]]:
         """series_id -> (name, institution) from the most recent filing that names the
         series (the rule `fund_votes` uses for `fund_series_name`)."""
@@ -2529,10 +2631,10 @@ _ENTITY_NOTE = ["An entry written `institution/ADVISER` is one adviser of a grou
 # Tools that report votes (the desk requires `adviser` on a claim from one of
 # these about a multi-adviser institution).
 VOTE_TOOLS = ("proposals", "voting_record", "reversals", "say_vs_do", "director_record",
-              "director_votes", "director_panel", "pay_record")
+              "director_votes", "director_panel", "pay_record", "fund_split")
 
 TOOLS = ("coverage", "policy_versions", "policy_counts", "policy_search", "policy_diff", "policy_in_force",
-         "proposals", "voting_record", "peers", "ballot", "fund_votes", "fund_record", "reversals", "say_vs_do", "filers",
+         "proposals", "voting_record", "peers", "ballot", "fund_votes", "fund_record", "fund_split", "reversals", "say_vs_do", "filers",
          "director_record", "director_votes", "director_peers", "director_panel", "pay_record",
          "company",
          "enforcement", "holdings", "verify_quote", "sql")

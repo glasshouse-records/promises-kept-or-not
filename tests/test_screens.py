@@ -1214,3 +1214,156 @@ def test_s4_s6_are_in_all_and_render(tmp_path):
     json.dumps(res)
     text = screens.render(res)
     assert "== S4" in text and "== S6" in text
+
+
+# ------------------------------------------------- S6 drivers, policy flag, fund_split
+
+def _pat(tmp_path, name, series, n=35):
+    out = screens.s6_internal_split(_s6_multi(tmp_path, name, series, n))
+    return [c for c in out["candidates"] if c["theme"] == "climate"][0]
+
+
+def test_fund_class_etf_alone_is_not_index():
+    assert screens.fund_class("NYLI Candriam U.S. Large Cap Equity ETF") == "active"
+    assert screens.fund_class("NYLI S&P 500 ETF") == "index"
+    assert screens.fund_class("Acme Total Market ETF") == "index"
+    assert screens.fund_class("Acme Large Cap Index Fund") == "index"
+    assert screens.fund_class("Acme FTSE Developed ETF") == "index"
+
+
+def test_s6_lone_for_fund_is_an_outlier_driver(tmp_path):
+    r = _pat(tmp_path, "s6p1", [("Acme Growth Fund", "FOR"), ("Acme Value Fund", "AGAINST"),
+                                ("Acme Core Fund", "AGAINST")])
+    assert r["pattern"] == "outlier_fund"
+    assert r["driver"]["series_id"] == "S0" and r["driver"]["name"] == "Acme Growth Fund"
+    assert r["driver"]["side"] == "FOR" and r["driver"]["lone_share"] == 1.0
+
+
+def test_s6_team_vs_team_ranks_above_outlier(tmp_path):
+    r = _pat(tmp_path, "s6p2", [("A One Fund", "FOR"), ("A Two Fund", "FOR"),
+                                ("B One Fund", "AGAINST"), ("B Two Fund", "AGAINST")])
+    assert r["pattern"] == "team_split" and r["driver"] is None
+    assert screens.S6_PATTERN_RANK["team_split"] < screens.S6_PATTERN_RANK["mixed"] \
+        < screens.S6_PATTERN_RANK["outlier_fund"]
+
+
+def test_s6_mixed_pattern(tmp_path):
+    c, path, inst, vote = _ledger(tmp_path, "s6p3")
+    inst("hh", ["11"])
+    for i in range(4):
+        c.execute("INSERT INTO fund_series (series_id, accession, name) VALUES (?,?,?)",
+                  (f"S{i}", "ACC-11", f"Fund {i} Alpha"))
+    for j in range(40):                   # a different series is the lone FOR each ballot
+        for i in range(4):
+            vote("11", j, "FOR" if i == j % 4 else "AGAINST", series=f"S{i}")
+    out = screens.s6_internal_split(_build(c, path, tmp_path))
+    [m] = [x for x in out["candidates"] if x["theme"] == "climate"]
+    assert m["pattern"] == "mixed" and m["driver"] is None
+
+
+def test_s6_counts_exclude_legacy_by_default(tmp_path):
+    c, path, inst, vote = _ledger(tmp_path, "s6leg")
+    inst("hh", ["11"])
+    for sid, nm in (("S1", "Acme Growth Fund"), ("S2", "Acme Value Fund")):
+        c.execute("INSERT INTO fund_series (series_id, accession, name) VALUES (?,?,?)",
+                  (sid, "ACC-11", nm))
+    for i in range(35):
+        vote("11", i, "FOR", series="S1")
+        vote("11", i, "AGAINST", series="S2")
+    for i in range(100, 110):
+        for sid, how in (("S1", "FOR"), ("S2", "AGAINST")):
+            vote("11", i, how, series=sid, fmt="proxyedge", pnum="1")
+    out = screens.s6_internal_split(_build(c, path, tmp_path))
+    [r] = [x for x in out["candidates"] if x["theme"] == "climate"]
+    assert r["n_ballots"] == 35 and r["n_split"] == 35
+    assert r["with_legacy_ballots"] == 45 and r["with_legacy_split"] == 45
+
+
+def test_s6_floor_applies_to_non_legacy_figure(tmp_path):
+    c, path, inst, vote = _ledger(tmp_path, "s6leg2")
+    inst("hh", ["11"])
+    for sid, nm in (("S1", "Acme Growth Fund"), ("S2", "Acme Value Fund")):
+        c.execute("INSERT INTO fund_series (series_id, accession, name) VALUES (?,?,?)",
+                  (sid, "ACC-11", nm))
+    for i in range(20):
+        vote("11", i, "FOR", series="S1")
+        vote("11", i, "AGAINST", series="S2")
+    for i in range(100, 120):
+        for sid, how in (("S1", "FOR"), ("S2", "AGAINST")):
+            vote("11", i, how, series=sid, fmt="proxyedge", pnum="1")
+    assert _s6(_build(c, path, tmp_path)) == []
+
+
+DIVERGE = [
+    "Portfolio managers may vote differently on the same matter for different funds.",
+    "Different portfolio managers may reach different voting decisions.",
+    "We are not required to vote consistently across all funds.",
+    "The funds may vote the same proxy differently.",
+]
+
+
+def test_divergence_clause_detects_and_rejects():
+    for s in DIVERGE:
+        assert screens.divergence_clause(s), s
+    assert not screens.divergence_clause("We vote all shares in accordance with this policy.")
+    assert not screens.divergence_clause("Votes may differ from the board recommendation.")
+
+
+class _FakePolicy:
+    def policy_search(self, query, institution=None, limit=40, adviser=None):
+        rows = [
+            {"commitment_id": 7, "text": "We vote all shares alike.", "captured": "2023-01-01",
+             "url": "u"},
+            {"commitment_id": 7, "text": DIVERGE[0], "captured": "2023-01-01", "url": "u"},
+            {"commitment_id": 9, "text": DIVERGE[0], "captured": "2025-01-01", "url": "u2"}]
+        return {"result": rows}
+
+
+def test_policy_flag_quotes_latest_sentence_and_version():
+    f = screens.policy_divergence(_FakePolicy(), "hh", None)
+    assert f["policy_allows_divergence"] is True
+    assert f["policy_sentence"] == DIVERGE[0]
+    assert f["policy_version_id"] == 9 and f["policy_captured"] == "2025-01-01"
+
+    class Empty:
+        def policy_search(self, *a, **k):
+            return {"result": []}
+    assert screens.policy_divergence(Empty(), "hh", None)["policy_allows_divergence"] is False
+
+
+def test_fund_split_tool_matches_s6_and_is_citable(tmp_path):
+    from glasshouse import desk
+    eng = _s6_multi(tmp_path, "s6fs", [("Acme Growth Fund", "FOR"), ("Acme Value Fund", "AGAINST"),
+                                       ("Acme Core Fund", "AGAINST")])
+    assert "fund_split" in engine.TOOLS and "fund_split" in engine.VOTE_TOOLS
+    env = eng.fund_split(institution="hh", theme="climate")
+    e = env["result"]["entities"]["hh"]
+    assert e["n_ballots"] == 35 and e["n_split"] == 35
+    assert e["series"]["S0"]["for"] == 35 and e["series"]["S1"]["against"] == 35
+    assert env["caveats"] and env["tool"] == "fund_split"
+    [r] = [c for c in screens.s6_internal_split(eng)["candidates"] if c["theme"] == "climate"]
+    assert r["n_split"] == e["n_split"] and r["n_ballots"] == e["n_ballots"]
+    ok, msg = desk._check(eng, {"type": "stat", "tool": "fund_split",
+                                "args": {"institution": "hh", "theme": "climate"},
+                                "path": "entities.hh.series.S0.for", "equals": 35})
+    assert ok, msg
+    ok, _ = desk._check(eng, {"type": "stat", "tool": "fund_split",
+                              "args": {"institution": "hh", "theme": "climate"},
+                              "path": "entities.hh.series.S0.for", "equals": 34})
+    assert not ok
+
+
+def test_divergence_clause_rejects_vote_differently_from_recommendation():
+    assert not screens.divergence_clause(
+        "The rationale for a portfolio manager's voting decision is recorded, including "
+        "whether the vote has been voted differently from the service provider.")
+    assert screens.divergence_clause("Teams may choose to vote differently on a proxy.")
+
+
+def test_s6_pattern_needs_five_split_ballots(tmp_path):
+    r = _pat(tmp_path, "s6few", [("A One Fund", "FOR"), ("A Two Fund", "FOR"),
+                                 ("B One Fund", "AGAINST"), ("B Two Fund", "AGAINST")], n=35)
+    assert r["pattern"] == "team_split"
+    assert screens._s6_pattern([{"for": [{"series_id": "a"}], "against": [{"series_id": "b"},
+                                                                         {"series_id": "c"}]}]
+                               )[0] == "mixed"

@@ -1165,7 +1165,7 @@ def s4_unexplained_shift(eng: engine.Engine, year: int | None = None,
 
 # ------------------------------------------------------------------------- S6
 
-S6_INDEX = re.compile(r"\b(?:index|idx|etf|s&p|russell|msci|nasdaq|total\s+(?:stock\s+)?market"
+S6_INDEX = re.compile(r"\b(?:index|idx|s&p|russell|msci|ftse|nasdaq|total\s+(?:stock\s+)?market"
                       r"|dow\s+jones)\b", re.IGNORECASE)
 
 
@@ -1221,68 +1221,130 @@ def _merge_mix(mixes) -> dict:
     return dict(sorted(tot.items()))
 
 
+S6_PATTERN_RANK = {"team_split": 0, "mixed": 1, "outlier_fund": 2}
+LONE_SHARE = 0.60
+MIN_PATTERN_BALLOTS = 5
+TEAM_SHARE = 0.50
+
+DIVERGE_RX = (
+    re.compile(r"\b(?:may|can|might|could|will)\s+(?:\w+\s+){0,3}?vote\s+(?:the\s+same\s+\w+\s+)?"
+               r"differently\b", re.IGNORECASE),
+    re.compile(r"\bdifferently\s+on\s+the\s+same\b", re.IGNORECASE),
+    re.compile(r"\bdifferent\s+portfolio\s+managers?\b", re.IGNORECASE),
+    re.compile(r"\bnot\s+required\s+to\s+vote\s+(?:consistently|uniformly|the\s+same)",
+               re.IGNORECASE),
+)
+
+
+def divergence_clause(sentence: str | None) -> bool:
+    """A policy sentence that lets portfolio managers or funds vote the same item
+    differently. Needs a voting word as well, to keep 'different portfolio managers' out of
+    unrelated sentences."""
+    return bool(sentence and re.search(r"\bvot", sentence, re.IGNORECASE)
+                and any(rx.search(sentence) for rx in DIVERGE_RX))
+
+
+def policy_divergence(eng, institution: str, adviser: str | None) -> dict:
+    """Latest archived policy sentence of this institution/adviser that allows divergent
+    votes (read-only policy_search). No hit is not evidence the policy forbids it: the
+    archive may be missing or reworded."""
+    try:
+        rows = eng.policy_search(
+            "differently OR (portfolio AND managers AND vote) OR consistently",
+            institution=institution, adviser=adviser, limit=400)["result"]
+    except ValueError:
+        rows = []
+    hits = [r for r in rows if divergence_clause(r["text"])]
+    if not hits:
+        return {"policy_allows_divergence": False,
+                "policy_note": "no divergence clause found in the archived policy text; "
+                               "absence in the archive is not evidence the policy forbids it"}
+    # a clause about funds of funds only is the weaker evidence: prefer any other
+    h = max(hits, key=lambda r: (not re.search(r"funds?\s+of\s+funds", r["text"], re.I),
+                                 r["captured"] or "", r["commitment_id"]))
+    return {"policy_allows_divergence": True, "policy_sentence": h["text"],
+            "policy_version_id": h["commitment_id"], "policy_captured": h["captured"],
+            "policy_url": h.get("url")}
+
+
+def _s6_pattern(split: list) -> tuple[str, dict | None, list]:
+    """Which series drive a candidate's split ballots (all non-legacy). A series is `lone`
+    on a ballot when it is the only one on its side and the other side has >= 2."""
+    n = len(split)
+    st: dict = defaultdict(lambda: {"for": 0, "against": 0, "lone": 0, "lone_for": 0,
+                                    "lone_against": 0, "sib_for": 0, "sib_n": 0})
+    for e in split:
+        fs, as_ = [x["series_id"] for x in e["for"]], [x["series_id"] for x in e["against"]]
+        for side, mine, other in (("for", fs, as_), ("against", as_, fs)):
+            for sid in mine:
+                st[sid][side] += 1
+                if len(mine) == 1 and len(other) >= 2:
+                    st[sid]["lone"] += 1
+                    st[sid]["lone_" + side] += 1
+        for sid in fs + as_:
+            sib = [x for x in fs + as_ if x != sid]
+            st[sid]["sib_n"] += len(sib)
+            st[sid]["sib_for"] += sum(1 for x in sib if x in fs)
+    rows = []
+    for sid, v in st.items():
+        k = v["for"] + v["against"]
+        rows.append({"series_id": sid, "for": v["for"], "against": v["against"],
+                     "for_rate": round(v["for"] / k, 4),
+                     "siblings_for_rate": round(v["sib_for"] / v["sib_n"], 4)
+                     if v["sib_n"] else None,
+                     "lone_share": round(v["lone"] / n, 4),
+                     "lone_side": ("FOR" if v["lone_for"] >= v["lone_against"] else "AGAINST")
+                     if v["lone"] else None})
+    rows.sort(key=lambda r: (-r["lone_share"], -(r["for"] + r["against"]), r["series_id"]))
+    top = rows[0] if rows else None
+    if n < MIN_PATTERN_BALLOTS:      # recurrence on a handful of ballots proves nothing
+        return "mixed", None, rows
+    if top and top["lone_share"] >= LONE_SHARE:
+        return "outlier_fund", top, rows
+    recur_f = sum(1 for v in st.values() if v["for"] / n >= TEAM_SHARE)
+    recur_a = sum(1 for v in st.values() if v["against"] / n >= TEAM_SHARE)
+    return ("team_split" if recur_f >= 2 and recur_a >= 2 else "mixed"), None, rows
+
+
 def s6_internal_split(eng: engine.Engine, year: int | None = None,
                       include_ambiguous: bool = False) -> dict:
     """Ballots where one entity's fund series voted opposite ways. Direction of the proposal
     does not matter for a split, so ambiguous-polarity wordings are kept (the flag is accepted
     for CLI symmetry). The data marks neither pass-through nor client-directed voting, so
     those cannot be ruled out here; a series whose own lines disagree (split within one fund
-    or across share classes) is left out of both sides and counted."""
+    or across share classes) is left out of both sides and counted. Counts come from
+    `Engine.split_scan`, the scan behind the `fund_split` tool. The headline `n_ballots` /
+    `n_split` and the 30-ballot floor exclude legacy rows; `with_legacy_*` include them."""
     names = eng.series_names()
     out, benign_ex = [], []
     aside = {"fund_type": 0, "esg_funds_only": 0}
     n_benign = n_within = n_catch = collapsed = mixed = n_dupe = 0
+    policy_cache: dict = {}
     for theme in engine.THEMES:
-        join, w, p = eng._where(theme=theme, year=year)
-        raw = eng.db.execute(
-            f"SELECT p.*, {engine._ENTITY.format('p')} ent FROM proposals p {join} "
-            f"WHERE {w} ORDER BY p.proposal_id", p).fetchall()
-        prefer: dict = defaultdict(set)
-        for r in raw:
-            prefer[r["ballot_key"]].add(r["ent"])
-        cb = engine.collapse_ballots(raw, {k: len(v) for k, v in prefer.items()})
-        collapsed += len(raw) - len(cb)
-        mixed += sum(1 for b in cb if b["position"] == "MIXED")
-        keep = []
-        for b in cb:
-            if is_catch_all(b["row"]["ent"]):
-                n_catch += 1
-            else:
-                keep.append(b)
-        pids = {r["proposal_id"]: r for b in keep for r in b["rows"]}
-        lines = eng.bulk_fund_lines(pids, names)
-        seen: set = set()
+        scan = eng.split_scan(theme, year=year, skip_entity=is_catch_all)
+        collapsed += scan["collapsed"]
+        mixed += scan["mixed"]
+        n_catch += scan["n_catch"]
+        n_dupe += scan["n_dupe"]
         stat: dict = defaultdict(lambda: {"n": 0, "split": [], "benign": 0, "within": 0,
-                                          "legacy": 0})
-        for b in sorted(keep, key=lambda b: b["row"]["proposal_id"]):
-            r, ent = b["row"], b["row"]["ent"]
-            k = (ent, engine.proposal_key(r))
-            if k in seen:
-                n_dupe += 1
-                continue
-            seen.add(k)
-            pos: dict = defaultdict(set)
-            for row in b["rows"]:
-                for ln in lines.get(row["proposal_id"], ()):
-                    hv = (ln["how_voted"] or "").upper()
-                    if hv in ("FOR", "AGAINST", "WITHHOLD"):
-                        pos[ln["fund_series"]].add("FOR" if hv == "FOR" else "AGAINST")
-            within = {s for s, v in pos.items() if len(v) > 1}
-            f_ids = {s for s, v in pos.items() if v == {"FOR"}}
-            a_ids = {s for s, v in pos.items() if v == {"AGAINST"}}
-            if len(f_ids) + len(a_ids) < 2:
-                continue
+                                          "legacy": 0, "n_all": 0, "split_all": 0})
+        for b in scan["ballots"]:
+            r, ent = b["row"], b["ent"]
             st = stat[ent]
+            n_within += bool(b["within"])
+            st["n_all"] += 1
+            st["legacy"] += b["legacy"]
+            if b["f_ids"] and b["a_ids"]:
+                st["split_all"] += 1
+            if b["legacy"]:
+                continue
             st["n"] += 1
-            st["within"] += bool(within)
-            n_within += bool(within)
-            legacy = r["weight_basis"] == "lines"
-            st["legacy"] += legacy
-            if f_ids and a_ids:
-                fs, as_ = _series_side(f_ids, names), _series_side(a_ids, names)
+            st["within"] += bool(b["within"])
+            if b["f_ids"] and b["a_ids"]:
+                fs, as_ = _series_side(b["f_ids"], names), _series_side(b["a_ids"], names)
                 ex = {"proposal_id": r["proposal_id"], "ballot_key": r["ballot_key"],
                       "issuer_name": r["issuer_name"], "meeting_date": r["meeting_date"],
-                      "for": fs, "against": as_, "legacy": legacy}
+                      "for": fs, "against": as_, "legacy": False}
                 reason = _set_aside_reason(fs, as_)
                 if reason:
                     st["benign"] += 1
@@ -1297,29 +1359,40 @@ def s6_internal_split(eng: engine.Engine, year: int | None = None,
             n, sp = st["n"], st["split"]
             if n < MIN_BALLOTS or not sp:
                 continue
-            n_ex = n - st["legacy"]
-            sp_ex = [e for e in sp if not e["legacy"]]
             share = len(sp) / n
             ex3 = sorted(sp, key=lambda e: (-(len(e["for"]) + len(e["against"])),
                                             e["proposal_id"]))[:3]
+            pattern, drv, frows = _s6_pattern(sp)
+            for fr in frows:
+                fr["name"] = (names.get(fr["series_id"]) or (None,))[0]
+            driver = None if drv is None else {
+                "series_id": drv["series_id"], "name": drv["name"],
+                "side": drv["lone_side"], "lone_share": drv["lone_share"]}
+            inst, adv = _split_entity(ent)
+            if ent not in policy_cache:
+                policy_cache[ent] = policy_divergence(eng, inst, adv)
             out.append({
                 "screen": "S6", "entity": ent, "theme": theme, "year": year or "all",
                 "n_ballots": n, "n_split": len(sp), "split_share": round(share, 4),
+                "with_legacy_ballots": st["n_all"], "with_legacy_split": st["split_all"],
+                "pattern": pattern, "driver": driver, "series_rates": frows[:8],
                 "n_benign_index_vs_active": st["benign"],
                 "n_ballots_with_within_series_disagreement": st["within"],
                 "entity_rate": round(share, 4), "peer_median": 0.0, "n_peers": 0,
                 "gap_pp": round(share * 100, 2), "score": round(share * 100, 2),
-                "includes_legacy": bool(st["legacy"]), "n_legacy_ballots": st["legacy"],
-                "n_ballots_ex_legacy": n_ex, "n_split_ex_legacy": len(sp_ex),
-                "split_share_ex_legacy": round(len(sp_ex) / n_ex, 4) if n_ex else None,
-                "holds_without_legacy": n_ex >= MIN_BALLOTS and bool(sp_ex),
+                "includes_legacy": False, "n_legacy_ballots": st["legacy"],
+                "holds_without_legacy": True,
+                **policy_cache[ent],
                 "class_mix": {k: _merge_mix(e["class_mix"][k] for e in sp)
                               for k in ("for", "against")},
                 "caveat": S6_CAVEAT,
                 "examples": ex3, "example_proposal_ids": [e["proposal_id"] for e in ex3],
-                "reproduce": [f"glasshouse ask fund_votes proposal_id={e['proposal_id']}"
-                              for e in ex3]})
-    out.sort(key=lambda c: (-c["split_share"], -c["n_ballots"], c["entity"], c["theme"]))
+                "reproduce": [f"glasshouse ask fund_split institution={inst} theme={theme}"
+                              + (f" adviser={adv}" if adv else ""),
+                              *[f"glasshouse ask fund_votes proposal_id={e['proposal_id']}"
+                                for e in ex3]]})
+    out.sort(key=lambda c: (S6_PATTERN_RANK[c["pattern"]], -c["split_share"], -c["n_ballots"],
+                            c["entity"], c["theme"]))
     return {"screen": "S6", "year": year, "candidates": out, "matched_funds": [],
             "n_benign_index_vs_active": n_benign, "n_set_aside": aside,
             "caveat": S6_CAVEAT, "benign_examples": benign_ex,
@@ -1375,11 +1448,19 @@ def _render_s6(r: dict, shown: list) -> list[str]:
              f"ballots had a series disagreeing with itself (left out of both sides)",
              "CAVEAT: " + r.get("caveat", S6_CAVEAT),
              f"{'share':>6} {'entity':<24} {'theme':<14} {'n':>5} {'split':>6} {'benign':>6} "
-             f"{'leg':>4} {'w/o':>5}"]
+             f"{'w/leg n':>8} {'w/leg s':>8} {'pattern':<12} policy"]
     for c in shown:
         lines.append(f"{c['split_share']:>6.3f} {c['entity'][:24]:<24} {c['theme'][:14]:<14} "
                      f"{c['n_ballots']:>5} {c['n_split']:>6} {c['n_benign_index_vs_active']:>6} "
-                     f"{c['n_legacy_ballots']:>4} {str(c['holds_without_legacy']):>5}")
+                     f"{c['with_legacy_ballots']:>8} {c['with_legacy_split']:>8} "
+                     f"{c['pattern']:<12} {'allows' if c['policy_allows_divergence'] else '-'}")
+        d = c["driver"]
+        if d:
+            lines.append(f"{'':>6} driver {d['series_id']} {d['name']}: lone {d['side']} on "
+                         f"{d['lone_share']:.0%} of split ballots")
+        if c["policy_allows_divergence"]:
+            lines.append(f"{'':>6} policy v{c['policy_version_id']} ({c['policy_captured']}): "
+                         f"\"{c['policy_sentence'][:160]}\"")
         lines.append(f"{'':>6} class mix FOR {c['class_mix']['for']} | AGAINST "
                      f"{c['class_mix']['against']}  [{S6_CAVEAT}]")
         for e in c["examples"]:
