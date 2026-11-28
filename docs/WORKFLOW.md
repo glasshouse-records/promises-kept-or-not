@@ -49,6 +49,8 @@ well. It exits 1 with the problem lines when a page failed to capture or a
 source went stale — that output is the brief for `source-medic`. A line saying
 `NEW VERSION` is a policy that changed: that is a lead for the journalist.
 
+After every `glasshouse engine build` that follows an ingest or a release, run `glasshouse screen all --save` and then `glasshouse screen diff`: the NEW, GONE and CHANGED screen candidates since the previous snapshot (`data/screens/`) are the leads to look at; a candidate that merely moved rank is not listed.
+
 ## Continuing in a fresh session
 
 Type `/next`. It reads the roadmap and carries on from the top open item, so a

@@ -64,16 +64,20 @@ changes over `n_peers` firms (>= 2 required). Hit: both sides >= 30 ballots, the
 
 from __future__ import annotations
 
+import ast
 import difflib
 import json
 import math
 import re
 import statistics
+import subprocess
 from collections import defaultdict
 from datetime import date, timedelta
+from pathlib import Path
 
 from . import engine
 from .contradictions import THEMES as POLICY_THEMES
+from .http import DATA_DIR
 from .ledger import NON_LEGACY_VOTE_SQL, iso_meeting_date
 
 MIN_BALLOTS = 30
@@ -147,6 +151,24 @@ def firm_of(ent: str, firm_keys: dict[str, set]) -> str:
     return f"adviser:{next(iter(keys))}" if len(keys) == 1 else f"institution:{inst}"
 
 
+def _firm_groups(rows: list, firm_keys: dict[str, set], extra=()) -> list[list]:
+    """Candidate rows grouped by (firm, theme, *extra fields): one adviser filed under two
+    institutions (`harris_oakmark` and `natixis/HARRIS_ASSOCIATES`) is one entity, not two.
+    Groups come out in first-seen order, members in input order."""
+    groups: dict = {}
+    for r in rows:
+        groups.setdefault((firm_of(r["entity"], firm_keys), r["theme"],
+                           *(r[k] for k in extra)), []).append(r)
+    return list(groups.values())
+
+
+def _merged(best: dict, members: list) -> dict:
+    """`best` (the member kept) reporting every entity and institution of the group."""
+    best["entities"] = sorted({m["entity"] for m in members})
+    best["institution_ids"] = sorted({_split_entity(m["entity"])[0] for m in members})
+    return best
+
+
 def _reproduce_peers(ent: str, theme: str, year: int) -> str:
     inst, adv = _split_entity(ent)
     cmd = f"glasshouse ask peers theme={theme} year={year} min_managers={MIN_MANAGERS}"
@@ -180,7 +202,10 @@ def s3_peer_outliers(eng: engine.Engine, year: int | None = None,
     out, low_match = [], []
     firm_keys = _firm_keys(eng)
     catch_pids, catch_ents, amb_pids, dup_dropped = set(), set(), set(), []
-    collapsed_rows = mixed_ballots = 0     # share-class rows folded into one ballot; MIXED ballots
+    # proposal ids of share-class rows folded into their ballot, and of MIXED ballots: sets,
+    # because one ballot tagged with two themes is read once per theme
+    collapsed_pids: set = set()
+    mixed_pids: set = set()
     for theme in engine.THEMES:
         join, w, p = eng._where(theme=theme, year=year)
         raw = eng.db.execute(
@@ -190,8 +215,9 @@ def s3_peer_outliers(eng: engine.Engine, year: int | None = None,
         for r in raw:
             prefer[r["ballot_key"]].add(r["ent"])
         cb = engine.collapse_ballots(raw, {k: len(v) for k, v in prefer.items()})
-        collapsed_rows += len(raw) - len(cb)
-        mixed_ballots += sum(1 for b in cb if b["position"] == "MIXED")
+        kept = {b["row"]["proposal_id"] for b in cb}
+        collapsed_pids |= {r["proposal_id"] for r in raw} - kept
+        mixed_pids |= {b["row"]["proposal_id"] for b in cb if b["position"] == "MIXED"}
         rows = [{"pid": b["row"]["proposal_id"], "y": b["row"]["year"],
                  "bk": b["row"]["ballot_key"], "d": b["row"]["description"],
                  "ent": b["row"]["ent"], "pos": b["position"],
@@ -282,7 +308,7 @@ def s3_peer_outliers(eng: engine.Engine, year: int | None = None,
             "excluded_catch_all_entities": len(catch_ents),
             "n_ambiguous_excluded": len(amb_pids),
             "duplicate_firm_entities_dropped": len(dup_dropped),
-            "share_class_rows_collapsed": collapsed_rows, "mixed": mixed_ballots}
+            "share_class_rows_collapsed": len(collapsed_pids), "mixed": len(mixed_pids)}
 
 
 # ------------------------------------------------------------------------- S5
@@ -434,7 +460,7 @@ def s5_esg_funds(eng: engine.Engine, year: int | None = None,
     empty = {"screen": "S5", "year": year, "candidates": [], "matched_funds": matched,
              "summary": _s5_summary([]), "n_collapsed_duplicates": 0,
              "excluded_catch_all": 0, "excluded_catch_all_entities": 0,
-             "n_ambiguous_excluded": 0}
+             "n_ambiguous_excluded": 0, "mixed_series_ballots": 0}
     if not insts:
         return empty
     iso = iso_meeting_date("v.meeting_date")
@@ -554,7 +580,8 @@ def s5_esg_funds(eng: engine.Engine, year: int | None = None,
             "excluded_catch_all": len(catch_pids),
             "excluded_catch_all_entities": len(catch_ents),
             "n_ambiguous_excluded": len(amb_pids),
-            "share_class_rows_collapsed": collapsed_total, "mixed": mixed_total}
+            "share_class_rows_collapsed": collapsed_total,
+            "mixed_series_ballots": mixed_total}
 
 
 def _s5_summary(cands: list) -> str:
@@ -693,7 +720,7 @@ def _version_groups(eng: engine.Engine):
 
 def s2_say_vs_do(eng: engine.Engine, year: int | None = None,
                  include_ambiguous: bool = False) -> dict:
-    out, amb_pids, catch_pids = [], set(), set()
+    out, amb_pids, catch_pids, catch_ents = [], set(), set(), set()
     n_gap = n_stance = collapsed_rows = mixed_ballots = 0
     groups, unpaired = _version_groups(eng)
     firm_keys = _firm_keys(eng)
@@ -730,6 +757,7 @@ def s2_say_vs_do(eng: engine.Engine, year: int | None = None,
                         continue
                     if is_catch_all(r["ent"]):
                         catch_pids.add(r["proposal_id"])
+                        catch_ents.add(r["ent"])
                     elif not include_ambiguous and AMBIGUOUS_POLARITY.search(r["description"] or ""):
                         amb_pids.add(r["proposal_id"])
                         amb_rows.append(r)
@@ -808,7 +836,7 @@ def s2_say_vs_do(eng: engine.Engine, year: int | None = None,
             "n_stance_versions": n_stance, "n_archive_gap_excluded": n_gap,
             "n_no_peer_control": n_no_control,
             "n_unpaired_skipped": unpaired,
-            "excluded_catch_all": len(catch_pids), "excluded_catch_all_entities": 0,
+            "excluded_catch_all": len(catch_pids), "excluded_catch_all_entities": len(catch_ents),
             "n_ambiguous_excluded": len(amb_pids),
             "share_class_rows_collapsed": collapsed_rows, "mixed": mixed_ballots}
 
@@ -833,6 +861,7 @@ def _theme_ballots(eng: engine.Engine, theme: str, include_ambiguous: bool, stat
             continue
         if is_catch_all(r["ent"]):
             stats["catch"].add(r["proposal_id"])
+            stats.setdefault("catch_ents", set()).add(r["ent"])
             continue
         if not include_ambiguous and AMBIGUOUS_POLARITY.search(r["description"] or ""):
             stats["amb"].add(r["proposal_id"])
@@ -1005,7 +1034,8 @@ def s1_walk_back(eng: engine.Engine, year: int | None = None,
     return {"screen": "S1", "year": year, "candidates": out, "matched_funds": [],
             "n_version_pairs": n_pairs, "n_archive_gap_excluded": n_gap,
             "n_unpaired_skipped": n_unpaired, "n_reflowed_not_removed": n_reflow,
-            "excluded_catch_all": len(stats["catch"]), "excluded_catch_all_entities": 0,
+            "excluded_catch_all": len(stats["catch"]),
+            "excluded_catch_all_entities": len(stats.get("catch_ents", ())),
             "n_ambiguous_excluded": len(stats["amb"]),
             "share_class_rows_collapsed": stats["collapsed"], "mixed": stats["mixed"]}
 
@@ -1089,7 +1119,7 @@ def s4_unexplained_shift(eng: engine.Engine, year: int | None = None,
     stats = {"collapsed": 0, "mixed": 0, "catch": set(), "amb": set()}
     firm_keys = _firm_keys(eng)
     vcache: dict = {}
-    out, gaps = [], []
+    out, gaps, rows = [], [], []
     n_pairs = n_explained = n_bad_date = 0
     for theme in engine.THEMES:
         by_bk = _theme_ballots(eng, theme, include_ambiguous, stats)
@@ -1147,18 +1177,28 @@ def s4_unexplained_shift(eng: engine.Engine, year: int | None = None,
                     "holds_without_legacy": _s4_hit(side(sa, False), side(sb, False)) is not None,
                     "example_proposal_ids": sorted(b["pids"])[:3], "note": S4_NOTE,
                     "reproduce": [_reproduce_peers(ent, theme, sb)]}
-                if inr:
-                    n_explained += 1
-                elif cov == "gap":
-                    gaps.append(row)
-                else:
-                    out.append(row)
+                row["_state"] = "explained" if inr else cov
+                rows.append(row)
+    # one adviser filed under two institutions is one entity: its policy is explained if any
+    # filing's is, an archive gap if any filing has one, else unexplained
+    for g in _firm_groups(rows, firm_keys, ("season_a", "season_b")):
+        states = {r["_state"] for r in g}
+        pool = max(g, key=lambda c: (c["n_ballots"], c["score"], c["entity"]))
+        if "explained" in states:
+            n_explained += 1
+            continue
+        _merged(pool, g)
+        pool["policy_coverage"] = "gap" if "gap" in states else "ok"
+        (gaps if "gap" in states else out).append(pool)
+    for r in out + gaps:
+        r.pop("_state", None)
     out.sort(key=lambda c: (-c["score"], c["entity"], c["theme"], c["season_b"]))
     gaps.sort(key=lambda c: (-c["score"], c["entity"], c["theme"], c["season_b"]))
     return {"screen": "S4", "year": year, "candidates": out, "matched_funds": [],
             "archive_gap": gaps, "n_archive_gap": len(gaps), "n_season_pairs": n_pairs,
             "n_policy_version_in_range": n_explained, "n_non_iso_date_ballots": n_bad_date,
-            "excluded_catch_all": len(stats["catch"]), "excluded_catch_all_entities": 0,
+            "excluded_catch_all": len(stats["catch"]),
+            "excluded_catch_all_entities": len(stats.get("catch_ents", ())),
             "n_ambiguous_excluded": len(stats["amb"]),
             "share_class_rows_collapsed": stats["collapsed"], "mixed": stats["mixed"]}
 
@@ -1169,8 +1209,44 @@ S6_INDEX = re.compile(r"\b(?:index|idx|s&p|russell|msci|ftse|nasdaq|total\s+(?:s
                       r"|dow\s+jones)\b", re.IGNORECASE)
 
 
-def _series_side(ids: set, names: dict) -> list:
-    return [{"series_id": s, "name": (names.get(s) or (None,))[0]} for s in sorted(ids)]
+def _legacy_heading_names(eng: engine.Engine) -> dict[str, str]:
+    """series_id -> fund heading printed in a legacy N-PX and mapped to that series by the SEC
+    series dataset (`legacy_parse.series_fallback`), for series no filing names. Display only:
+    it never feeds the fund-class logic. The most-used heading wins; rows mapped by the
+    single-fund rule carry no series id and are skipped."""
+    best: dict[str, tuple] = {}
+    try:
+        rows = eng.ledger.execute("SELECT series_fallback FROM legacy_parse "
+                                  "WHERE series_fallback IS NOT NULL AND series_fallback != ''")
+    except Exception:
+        return {}
+    for r in rows:
+        try:
+            items = ast.literal_eval(r[0])
+        except (ValueError, SyntaxError):
+            continue
+        for h, sid, n in items:
+            if sid and h and (sid not in best or (n, h) > best[sid]):
+                best[sid] = (n, h)
+    return {sid: h for sid, (_, h) in best.items()}
+
+
+def series_label(x: dict) -> str:
+    """`S000123 Fund Name`; a name from a legacy heading says so; `unknown` when none."""
+    if x.get("name"):
+        return f"{x['series_id']} {x['name']}"
+    if x.get("name_fallback"):
+        return f"{x['series_id']} {x['name_fallback']} (legacy heading)"
+    return f"{x['series_id']} unknown"
+
+
+def _series_side(ids: set, names: dict, fallback: dict | None = None) -> list:
+    out = []
+    for s in sorted(ids):
+        nm = (names.get(s) or (None,))[0]
+        out.append({"series_id": s, "name": nm,
+                    "name_fallback": None if nm else (fallback or {}).get(s)})
+    return out
 
 
 S6_ESG = re.compile(r"\b(?:SRI|World\s+Selection|Fossil\w*|Carbon|Ethical)\b",
@@ -1316,6 +1392,7 @@ def s6_internal_split(eng: engine.Engine, year: int | None = None,
     `Engine.split_scan`, the scan behind the `fund_split` tool. The headline `n_ballots` /
     `n_split` and the 30-ballot floor exclude legacy rows; `with_legacy_*` include them."""
     names = eng.series_names()
+    fallback = _legacy_heading_names(eng)
     out, benign_ex = [], []
     aside = {"fund_type": 0, "esg_funds_only": 0}
     n_benign = n_within = n_catch = collapsed = mixed = n_dupe = 0
@@ -1341,7 +1418,8 @@ def s6_internal_split(eng: engine.Engine, year: int | None = None,
             st["n"] += 1
             st["within"] += bool(b["within"])
             if b["f_ids"] and b["a_ids"]:
-                fs, as_ = _series_side(b["f_ids"], names), _series_side(b["a_ids"], names)
+                fs = _series_side(b["f_ids"], names, fallback)
+                as_ = _series_side(b["a_ids"], names, fallback)
                 ex = {"proposal_id": r["proposal_id"], "ballot_key": r["ballot_key"],
                       "issuer_name": r["issuer_name"], "meeting_date": r["meeting_date"],
                       "for": fs, "against": as_, "legacy": False}
@@ -1365,8 +1443,10 @@ def s6_internal_split(eng: engine.Engine, year: int | None = None,
             pattern, drv, frows = _s6_pattern(sp)
             for fr in frows:
                 fr["name"] = (names.get(fr["series_id"]) or (None,))[0]
+                fr["name_fallback"] = None if fr["name"] else fallback.get(fr["series_id"])
             driver = None if drv is None else {
                 "series_id": drv["series_id"], "name": drv["name"],
+                "name_fallback": drv["name_fallback"],
                 "side": drv["lone_side"], "lone_share": drv["lone_share"]}
             inst, adv = _split_entity(ent)
             if ent not in policy_cache:
@@ -1391,13 +1471,16 @@ def s6_internal_split(eng: engine.Engine, year: int | None = None,
                               + (f" adviser={adv}" if adv else ""),
                               *[f"glasshouse ask fund_votes proposal_id={e['proposal_id']}"
                                 for e in ex3]]})
+    firm_keys = _firm_keys(eng)
+    out = [_merged(max(g, key=lambda c: (c["n_ballots"], c["split_share"], c["entity"])), g)
+           for g in _firm_groups(out, firm_keys)]
     out.sort(key=lambda c: (S6_PATTERN_RANK[c["pattern"]], -c["split_share"], -c["n_ballots"],
                             c["entity"], c["theme"]))
     return {"screen": "S6", "year": year, "candidates": out, "matched_funds": [],
             "n_benign_index_vs_active": n_benign, "n_set_aside": aside,
             "caveat": S6_CAVEAT, "benign_examples": benign_ex,
             "n_within_series_disagreement": n_within, "n_duplicate_items": n_dupe,
-            "excluded_catch_all": n_catch, "excluded_catch_all_entities": 0,
+            "excluded_catch_all": n_catch, "excluded_catch_all_entities": None,
             "n_ambiguous_excluded": 0,
             "share_class_rows_collapsed": collapsed, "mixed": mixed}
 
@@ -1422,6 +1505,11 @@ def run(eng: engine.Engine, which: str = "all", year: int | None = None,
     return res
 
 
+def _ent_label(c: dict) -> str:
+    """The entity, or `a+b` when one adviser was filed under several institutions."""
+    return "+".join(c["entities"]) if len(c.get("entities", ())) > 1 else c["entity"]
+
+
 def _render_s4(r: dict, shown: list) -> list[str]:
     lines = [f"{r['n_season_pairs']} consecutive-season pairs checked; "
              f"{r['n_policy_version_in_range']} shifts had a policy version in range (not "
@@ -1430,7 +1518,7 @@ def _render_s4(r: dict, shown: list) -> list[str]:
              f"{'score':>8} {'entity':<24} {'theme':<14} {'seasons':<10} {'a':>13} {'b':>13} "
              f"{'peer mv':>8} {'np':>3} {'gap_pp':>7} {'cov':>4} {'leg':>4} {'w/o':>5}"]
     for c in shown:
-        lines.append(f"{c['score']:>8.1f} {c['entity'][:24]:<24} {c['theme'][:14]:<14} "
+        lines.append(f"{c['score']:>8.1f} {_ent_label(c)[:24]:<24} {c['theme'][:14]:<14} "
                      f"{c['season_a']}>{c['season_b']:<5} {c['rate_a']:>6.3f} n={c['n_a']:<4} "
                      f"{c['rate_b']:>6.3f} n={c['n_b']:<4} {c['peer_median_move_pp']:>8.1f} "
                      f"{c['n_peers']:>3} {c['gap_pp']:>7.1f} {c['policy_coverage']:>4} "
@@ -1450,13 +1538,13 @@ def _render_s6(r: dict, shown: list) -> list[str]:
              f"{'share':>6} {'entity':<24} {'theme':<14} {'n':>5} {'split':>6} {'benign':>6} "
              f"{'w/leg n':>8} {'w/leg s':>8} {'pattern':<12} policy"]
     for c in shown:
-        lines.append(f"{c['split_share']:>6.3f} {c['entity'][:24]:<24} {c['theme'][:14]:<14} "
+        lines.append(f"{c['split_share']:>6.3f} {_ent_label(c)[:24]:<24} {c['theme'][:14]:<14} "
                      f"{c['n_ballots']:>5} {c['n_split']:>6} {c['n_benign_index_vs_active']:>6} "
                      f"{c['with_legacy_ballots']:>8} {c['with_legacy_split']:>8} "
                      f"{c['pattern']:<12} {'allows' if c['policy_allows_divergence'] else '-'}")
         d = c["driver"]
         if d:
-            lines.append(f"{'':>6} driver {d['series_id']} {d['name']}: lone {d['side']} on "
+            lines.append(f"{'':>6} driver {series_label(d)}: lone {d['side']} on "
                          f"{d['lone_share']:.0%} of split ballots")
         if c["policy_allows_divergence"]:
             lines.append(f"{'':>6} policy v{c['policy_version_id']} ({c['policy_captured']}): "
@@ -1465,8 +1553,8 @@ def _render_s6(r: dict, shown: list) -> list[str]:
                      f"{c['class_mix']['against']}  [{S6_CAVEAT}]")
         for e in c["examples"]:
             lines.append(f"{'':>6} {e['proposal_id']}: FOR "
-                         f"{'; '.join(str(s['name']) for s in e['for'][:3])} | AGAINST "
-                         f"{'; '.join(str(s['name']) for s in e['against'][:3])}")
+                         f"{'; '.join(series_label(s) for s in e['for'][:3])} | AGAINST "
+                         f"{'; '.join(series_label(s) for s in e['against'][:3])}")
     return lines
 
 
@@ -1512,15 +1600,19 @@ def render(res: dict, top: int | None = None) -> str:
                      f"{'; showing top ' + str(len(shown)) if shown else ''}")
         if r.get("summary"):
             lines.append(r["summary"])
-        lines.append(f"excluded: {r.get('excluded_catch_all', 0)} proposals of "
-                     f"{r.get('excluded_catch_all_entities', 0)} catch-all entities "
-                     f"(UNRESOLVED/EXTERNAL/unlabelled); {r.get('n_ambiguous_excluded', 0)} "
+        ne = r.get("excluded_catch_all_entities")
+        lines.append(f"excluded: {r.get('excluded_catch_all', 0)} proposals"
+                     + (f" of {ne} catch-all entities" if ne else "")
+                     + f" (UNRESOLVED/EXTERNAL/unlabelled); {r.get('n_ambiguous_excluded', 0)} "
                      f"ambiguous-polarity proposals (--include-ambiguous keeps them)"
                      + (f"; {r['duplicate_firm_entities_dropped']} duplicate-firm entity-years"
                         if "duplicate_firm_entities_dropped" in r else "")
                      + f"; {r.get('share_class_rows_collapsed', 0)} share-class rows folded "
-                       f"into their ballot, {r.get('mixed', 0)} MIXED ballots left out "
-                       "(classes voted differently)"
+                       f"into their ballot, "
+                     + (f"{r['mixed_series_ballots']} MIXED series-ballots left out "
+                        "(one series' classes voted differently)" if "mixed_series_ballots" in r
+                        else f"{r.get('mixed', 0)} MIXED ballots left out "
+                             "(classes voted differently)")
                      + (f"; {len(r['low_match'])} rows under the {MIN_MATCH_RATE:.0%} "
                         f"match guard held out as low_match" if "low_match" in r else ""))
         if n in ("S1", "S2"):
@@ -1546,4 +1638,113 @@ def render(res: dict, top: int | None = None) -> str:
                          f"({len(r['matched_funds'])}); check by eye:")
             lines += [f"   {m['institution']:<22} {m['series_id']:<12} {m['series_name']}"
                       for m in r["matched_funds"]]
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ snapshots and diff
+
+SNAPSHOT_DIR = DATA_DIR / "screens"
+RATE_TOL = 5e-4          # rates are stored to 4 decimals; a move this small is rounding
+
+# Natural key of a candidate: stable across engine rebuilds (entity, theme and the screen's own
+# identity such as version ids, seasons or the series), never a list position or a score.
+_KEY_FIELDS = {
+    "S1": ("entity", "theme", "from_version", "to_version"),
+    "S2": ("entity", "theme", "version_id"),
+    "S3": ("entity", "theme", "year"),
+    "S4": ("entity", "theme", "season_a", "season_b"),
+    "S5": ("kind", "entity", "series_id", "theme", "by_year", "year"),
+    "S6": ("entity", "theme", "year"),
+}
+# What "changed" means per screen: the counts and rates the reader sees.
+_CMP_N = {"S1": ("n_before", "n_after"), "S2": ("n_ballots",), "S3": ("n_ballots",),
+          "S4": ("n_a", "n_b"), "S5": ("n_ballots",), "S6": ("n_ballots", "n_split")}
+_CMP_RATE = {"S1": ("rate_before", "rate_after"), "S2": ("entity_rate",),
+             "S3": ("entity_rate", "peer_median"), "S4": ("rate_a", "rate_b"),
+             "S5": ("entity_rate", "peer_median"), "S6": ("split_share",)}
+
+
+def candidate_key(c: dict) -> tuple:
+    return (c["screen"], *(c.get(k) for k in _KEY_FIELDS[c["screen"]]))
+
+
+def engine_built_at(eng: engine.Engine) -> str:
+    row = eng.db.execute("SELECT value FROM meta WHERE key = 'built_at'").fetchone()
+    return row[0] if row else "unknown"
+
+
+def git_commit() -> str:
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+                             cwd=Path(__file__).resolve().parent, timeout=10)
+        return out.stdout.strip() if out.returncode == 0 else "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def make_snapshot(res: dict, built_at: str, commit: str) -> dict:
+    return {"engine_built_at": built_at, "git_commit": commit,
+            "screens": {n: {"n_candidates": len(r["candidates"]), "candidates": r["candidates"]}
+                        for n, r in res.items()}}
+
+
+def save_snapshot(snap: dict, directory: Path = SNAPSHOT_DIR) -> Path:
+    """`<engine build date>.json`; a second build the same day gets `-HHMMSS` appended, so
+    no earlier snapshot is overwritten (the same build saved twice rewrites its own file)."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    built = snap["engine_built_at"]
+    path = directory / f"{built[:10]}.json"
+    if path.exists() and json.loads(path.read_text()).get("engine_built_at") != built:
+        path = directory / f"{built[:10]}-{re.sub(r'[^0-9]', '', built[11:19])}.json"
+    path.write_text(json.dumps(snap, indent=1, ensure_ascii=False))
+    return path
+
+
+def list_snapshots(directory: Path = SNAPSHOT_DIR) -> list[Path]:
+    return sorted(Path(directory).glob("*.json"), key=lambda p: p.stem)
+
+
+def _moved(screen: str, a: dict, b: dict) -> bool:
+    if any(a.get(k) != b.get(k) for k in _CMP_N[screen]):
+        return True
+    return any(abs((a.get(k) or 0) - (b.get(k) or 0)) > RATE_TOL for k in _CMP_RATE[screen])
+
+
+def diff_snapshots(old: dict, new: dict) -> dict:
+    """Per screen: candidates NEW since `old`, GONE from it, and CHANGED (same key, different
+    n or a rate off by more than rounding). Only screens present in both are compared."""
+    out = {}
+    for n in new["screens"]:
+        if n not in old["screens"]:
+            continue
+        o = {candidate_key(c): c for c in old["screens"][n]["candidates"]}
+        w = {candidate_key(c): c for c in new["screens"][n]["candidates"]}
+        keep = [*_CMP_N[n], *_CMP_RATE[n]]
+        out[n] = {
+            "new": [w[k] for k in w if k not in o],
+            "gone": [o[k] for k in o if k not in w],
+            "changed": [{"key": list(k), "entity": w[k]["entity"], "theme": w[k]["theme"],
+                         "before": {f: o[k].get(f) for f in keep},
+                         "after": {f: w[k].get(f) for f in keep}}
+                        for k in w if k in o and _moved(n, o[k], w[k])]}
+    return out
+
+
+def render_diff(d: dict, old: dict | None = None, new: dict | None = None) -> str:
+    lines = []
+    if old and new:
+        lines.append(f"{old['engine_built_at']} ({old['git_commit'][:8]}) -> "
+                     f"{new['engine_built_at']} ({new['git_commit'][:8]})")
+    for n, r in d.items():
+        lines.append(f"== {n}: {len(r['new'])} NEW, {len(r['gone'])} GONE, "
+                     f"{len(r['changed'])} CHANGED")
+        for tag, items in (("NEW", r["new"]), ("GONE", r["gone"])):
+            lines += [f"  {tag:<7} {_ent_label(c)} | {c['theme']} | "
+                      f"{'/'.join(str(c.get(k)) for k in _KEY_FIELDS[n][2:] if k not in ('theme',))}"
+                      for c in items]
+        for c in r["changed"]:
+            moves = ", ".join(f"{f} {c['before'][f]} -> {c['after'][f]}"
+                              for f in c["before"] if c["before"][f] != c["after"][f])
+            lines.append(f"  CHANGED {c['entity']} | {c['theme']} | {moves}")
     return "\n".join(lines)

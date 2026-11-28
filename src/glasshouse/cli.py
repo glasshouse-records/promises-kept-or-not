@@ -1065,8 +1065,33 @@ def cmd_screen(args) -> int:
     from pathlib import Path
 
     from . import engine, screens
+    if args.which == "diff":
+        snaps = screens.list_snapshots()
+        if not snaps:
+            print("error: no snapshots in data/screens/ (run `screen all --save`)", file=sys.stderr)
+            return 2
+        try:
+            if args.against:
+                old_p, new_p = Path(args.against), snaps[-1]
+            elif len(snaps) >= 2:
+                old_p, new_p = snaps[-2], snaps[-1]
+            else:
+                print("error: need two snapshots to diff (or --against FILE)", file=sys.stderr)
+                return 2
+            old, new = json.loads(old_p.read_text()), json.loads(new_p.read_text())
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"{old_p.name} -> {new_p.name}")
+        print(screens.render_diff(screens.diff_snapshots(old, new), old, new))
+        return 0
+    if args.save and (args.which != "all" or args.year or args.include_ambiguous):
+        print("error: --save needs a default `screen all` (no --year / --include-ambiguous)",
+              file=sys.stderr)
+        return 2
     try:
-        res = screens.run(engine.Engine(), args.which, year=args.year,
+        eng = engine.Engine()
+        res = screens.run(eng, args.which, year=args.year,
                           include_ambiguous=args.include_ambiguous)
     except (ValueError, FileNotFoundError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -1074,6 +1099,10 @@ def cmd_screen(args) -> int:
     print(screens.render(res, top=args.top))
     if args.json:
         Path(args.json).write_text(json.dumps(res, indent=1, ensure_ascii=False))
+    if args.save:
+        path = screens.save_snapshot(screens.make_snapshot(
+            res, screens.engine_built_at(eng), screens.git_commit()))
+        print(f"snapshot saved: {path}")
     return 0
 
 
@@ -1439,7 +1468,11 @@ def main(argv: list[str] | None = None) -> int:
     ask.set_defaults(func=cmd_ask)
     scr = sub.add_parser("screen", help="insight screens over the engine (S1 walk-back, S2 say vs do, "
                          "S3 peer outlier, S4 unexplained shift, S5 ESG-labelled funds, S6 internal split): ranked leads, never findings")
-    scr.add_argument("which", choices=["S1", "S2", "S3", "S4", "S5", "S6", "all"])
+    scr.add_argument("which", choices=["S1", "S2", "S3", "S4", "S5", "S6", "all", "diff"],
+                     help="a screen, `all`, or `diff` (latest snapshot vs the previous one)")
+    scr.add_argument("--save", action="store_true",
+                     help="with `all`: write data/screens/<engine build date>.json")
+    scr.add_argument("--against", help="with `diff`: the older snapshot file to compare with")
     scr.add_argument("--year", type=int)
     scr.add_argument("--include-ambiguous", action="store_true",
                      help="keep proposals whose direction is uncertain (default: excluded, counted)")

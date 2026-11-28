@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from test_engine_share_class import FOUR, _env, _v
+
 from glasshouse import engine, ledger, screens
 
 
@@ -1367,3 +1369,165 @@ def test_s6_pattern_needs_five_split_ballots(tmp_path):
     assert screens._s6_pattern([{"for": [{"series_id": "a"}], "against": [{"series_id": "b"},
                                                                          {"series_id": "c"}]}]
                                )[0] == "mixed"
+
+
+# ------------------------------------------------- repeatable runs: snapshot and diff
+
+def _cand(screen, **kw):
+    base = {"screen": screen, "entity": "alpha", "theme": "climate", "year": 2024}
+    return base | kw
+
+
+def _snap(**per_screen):
+    return screens.make_snapshot(
+        {s: {"candidates": c, "n_candidates": len(c)} for s, c in per_screen.items()},
+        built_at="2026-11-28T10:00:00+00:00", commit="abc123")
+
+
+def test_candidate_key_is_the_natural_key_not_the_position():
+    s4 = _cand("S4", season_a=2023, season_b=2024)
+    s1 = _cand("S1", from_version=3, to_version=4)
+    assert screens.candidate_key(s4) == screens.candidate_key(dict(s4, n_a=99, score=1.0))
+    assert screens.candidate_key(s1) != screens.candidate_key(dict(s1, to_version=5))
+    s5 = _cand("S5", kind="series", series_id="S000001", by_year=False, pooled=True, year="2024")
+    assert screens.candidate_key(s5) != screens.candidate_key(dict(s5, series_id="S000002"))
+
+
+def test_diff_lists_new_gone_and_changed_and_ignores_rounding_and_order():
+    a1, a2 = _cand("S3", n_ballots=40, entity_rate=0.1000), _cand("S3", entity="beta", n_ballots=40,
+                                                                  entity_rate=0.2)
+    old = _snap(S3=[a1, a2], S6=[])
+    # a2 gone; a1 re-ranked with a rounding-level rate wobble: unchanged
+    wobble = dict(a1, entity_rate=0.10004)
+    new_c = _cand("S3", entity="gamma", n_ballots=31, entity_rate=0.3)
+    d = screens.diff_snapshots(old, _snap(S3=[new_c, wobble], S6=[]))
+    assert [screens.candidate_key(c) for c in d["S3"]["new"]] == [screens.candidate_key(new_c)]
+    assert [c["entity"] for c in d["S3"]["gone"]] == ["beta"]
+    assert d["S3"]["changed"] == [] and d["S6"] == {"new": [], "gone": [], "changed": []}
+    changed = screens.diff_snapshots(old, _snap(S3=[dict(a1, n_ballots=41), a2], S6=[]))
+    [ch] = changed["S3"]["changed"]
+    assert ch["entity"] == "alpha" and ch["before"]["n_ballots"] == 40 and ch["after"]["n_ballots"] == 41
+    rate = screens.diff_snapshots(old, _snap(S3=[dict(a1, entity_rate=0.15), a2], S6=[]))
+    assert len(rate["S3"]["changed"]) == 1
+    assert "NEW" in screens.render_diff(d) and "GONE" in screens.render_diff(d)
+
+
+def test_snapshot_saved_under_the_engine_build_date_with_commit(tmp_path):
+    res = {"S3": {"candidates": [_cand("S3", n_ballots=40, entity_rate=0.1)], "n_candidates": 1}}
+    snap = screens.make_snapshot(res, built_at="2026-11-28T10:00:00+00:00", commit="abc123")
+    p = screens.save_snapshot(snap, tmp_path)
+    assert p.name == "2026-11-28.json"
+    got = json.loads(p.read_text())
+    assert got["engine_built_at"] == "2026-11-28T10:00:00+00:00" and got["git_commit"] == "abc123"
+    # a rebuild the same day does not overwrite the earlier snapshot
+    snap2 = screens.make_snapshot(res, built_at="2026-11-28T15:30:00+00:00", commit="abc123")
+    p2 = screens.save_snapshot(snap2, tmp_path)
+    assert p2 != p and p.exists()
+    assert screens.list_snapshots(tmp_path) == [p, p2]
+
+
+def test_engine_built_at_reads_the_build_meta(tmp_path):
+    eng = _s6_engine(tmp_path, "bt")
+    assert screens.engine_built_at(eng).startswith("20")
+
+
+# ------------------------------------------------- S6 unnamed series, one firm, cosmetics
+
+def test_s6_unnamed_series_shows_id_and_a_name_from_the_legacy_headings(tmp_path):
+    c, path, inst, vote = _ledger(tmp_path, "s6u")
+    inst("hh", ["11"])
+    for sid, nm in (("S1", "Acme Growth Fund"), ("S2", None), ("S3", None)):
+        c.execute("INSERT INTO fund_series (series_id, accession, name) VALUES (?,?,?)",
+                  (sid, "ACC-11", nm))
+    c.execute("INSERT INTO legacy_parse (accession, document, series_fallback) VALUES (?,?,?)",
+              ("ACC-11", "doc", repr([("ACME FRONTIER FUND", "S2", 12), ("ACME ONE", "", 3)])))
+    for i in range(35):
+        vote("11", i, "FOR", series="S1")
+        vote("11", i, "AGAINST", series="S2")
+        vote("11", i, "AGAINST", series="S3")
+    eng = _build(c, path, tmp_path)
+    out = screens.s6_internal_split(eng)
+    [r] = [x for x in out["candidates"] if x["theme"] == "climate"]
+    ag = {s["series_id"]: s for s in r["examples"][0]["against"]}
+    assert ag["S2"]["name"] is None and ag["S2"]["name_fallback"] == "ACME FRONTIER FUND"
+    assert ag["S3"]["name"] is None and ag["S3"]["name_fallback"] is None
+    text = screens.render({"S6": out | {"n_candidates": len(out["candidates"])}})
+    assert "S2 ACME FRONTIER FUND (legacy heading)" in text and "S3 unknown" in text
+    json.dumps(out)
+
+
+def _two_filings_of_one_adviser(tmp_path, name):
+    """hm (single adviser key) and nx (two keys) both carry HARRIS_ASSOCIATES."""
+    c, path, inst, vote = _ledger(tmp_path, name)
+    inst("hm", ["11"])
+    inst("nx", ["22", "33"])
+    for acc, sids in (("ACC-11", ("A", "B")), ("ACC-22", ("C", "D"))):
+        for s in sids:
+            c.execute("INSERT INTO fund_series (series_id, accession, name) VALUES (?,?,?)",
+                      (s, acc, f"Fund {s}"))
+    for i in range(35):
+        vote("11", i, "FOR", series="A")
+        vote("11", i, "AGAINST", series="B")
+        vote("22", i, "FOR", series="C")
+        vote("22", i, "AGAINST", series="D")
+    vote("33", 0, "FOR")                      # nx is multi-adviser: entity nx/HARRIS_ASSOCIATES
+    reg = {"hm": {"npx_ciks": [{"cik": "11", "adviser_key": "HARRIS_ASSOCIATES"}]},
+           "nx": {"npx_ciks": [{"cik": "22", "adviser_key": "HARRIS_ASSOCIATES"},
+                               {"cik": "33", "adviser_key": "OTHER"}]}}
+    return _build(c, path, tmp_path, reg)
+
+
+def test_s6_one_adviser_under_two_institutions_is_one_entity(tmp_path):
+    out = screens.s6_internal_split(_two_filings_of_one_adviser(tmp_path, "s6m"))
+    cl = [x for x in out["candidates"] if x["theme"] == "climate"]
+    assert len(cl) == 1
+    assert cl[0]["institution_ids"] == ["hm", "nx"]
+    assert sorted(cl[0]["entities"]) == ["hm", "nx/HARRIS_ASSOCIATES"]
+
+
+def test_s4_one_adviser_under_two_institutions_is_one_entity_and_not_its_own_peer(tmp_path):
+    c, path, inst, vote = _ledger(tmp_path, "s4m")
+    for iid, ciks in (("alpha", ["1"]), ("alpha2", ["5", "6"]), ("beta", ["2"]),
+                      ("gamma", ["3"]), ("delta", ["4"])):
+        inst(iid, ciks)
+    for i in range(40):
+        for cik in "12345":
+            vote(cik, i, "FOR", "05/20/2023")
+    for i in range(100, 140):
+        for cik in "15":
+            vote(cik, i, "AGAINST", "05/20/2024")
+        for cik in "234":
+            vote(cik, i, "FOR", "05/20/2024")
+    vote("6", 0, "FOR", "05/20/2024")
+    reg = {"alpha": {"npx_ciks": [{"cik": "1", "adviser_key": "ALPHA_CO"}]},
+           "alpha2": {"npx_ciks": [{"cik": "5", "adviser_key": "ALPHA_CO"},
+                                   {"cik": "6", "adviser_key": "OTHER"}]}}
+    out = screens.s4_unexplained_shift(_build(c, path, tmp_path, reg))
+    rows = out["candidates"] + out["archive_gap"]
+    cl = [x for x in rows if x["theme"] == "climate"]
+    assert len(cl) == 1
+    assert cl[0]["institution_ids"] == ["alpha", "alpha2"] and cl[0]["n_peers"] == 3
+
+
+def test_render_header_omits_the_entity_clause_it_cannot_count(tmp_path):
+    res = screens.run(_s4_engine(tmp_path, "hdr"), "all")
+    text = screens.render(res)
+    assert "of 0 catch-all entities" not in text
+
+
+def test_s3_share_class_rows_collapsed_counts_a_two_theme_ballot_once(tmp_path):
+    votes = []
+    for i in range(35):
+        d = f"Report on Climate and Human Rights Risk {i}"
+        votes += [_v(c, how="AGAINST", desc=d, iid="alpha") for c in FOUR]
+        votes += [_v(FOUR[0], how="FOR", desc=d, iid=x) for x in ("beta", "gamma")]
+    eng = _env(tmp_path, votes, insts=("alpha", "beta", "gamma", "delta"))
+    res = screens.s3_peer_outliers(eng)
+    assert res["share_class_rows_collapsed"] == 35 * 3     # not 2 themes x 105
+
+
+def test_s5_mixed_is_named_for_what_it_counts(tmp_path):
+    res = screens.s5_esg_funds(_s6_engine(tmp_path, "s5mx"))
+    assert "mixed_series_ballots" in res and "mixed" not in res
+    text = screens.render({"S5": res | {"n_candidates": 0}})
+    assert "MIXED series-ballots" in text
