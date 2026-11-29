@@ -12,7 +12,7 @@ CFG = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "institut
 N = CFG["institutions"]["columbia"]
 # cik -> (expected key, `from` date = earliest SAI read, evidence accession)
 ADDED = {
-    "1413032": ("CMIA", "2022-05-01", "0001193125-22-125641"),   # Columbia Funds Variable Series Trust II
+    "1413032": ("CMIA", "2021-05-01", "0001193125-21-135923"),   # Columbia Funds Variable Series Trust II
 }
 LEFT_OUT = set()
 
@@ -29,7 +29,7 @@ def test_added_registrants_resolve_from_their_sai_date():
     for cik, (key, frm, _acc) in ADDED.items():
         assert _key(cik, "2026-06-30") == key, cik
         assert _key(cik, frm) == key, cik
-        assert _key(cik, "2021-01-01") is None, cik   # before any SAI read: unlabelled
+        assert _key(cik, "2020-12-31") is None, cik   # before any SAI read: unlabelled
         day_before = (date.fromisoformat(frm) - timedelta(days=1)).isoformat()
         assert _key(cik, day_before) is None, cik
 

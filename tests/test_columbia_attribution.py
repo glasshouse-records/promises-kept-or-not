@@ -15,8 +15,12 @@ from glasshouse import engine
 
 CFG = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "institutions.yaml").read_text())
 COL = CFG["institutions"]["columbia"]
-TRUSTS = {"773757": "2023-03-01", "1352280": "2023-03-01", "1097519": "2023-06-01",
-          "2110": "2023-05-01", "1551950": "2023-03-01", "1450501": "2023-08-01"}
+# Extended back 2026-11-29 from SAIs of 2020-2021 that say the same sentence with CMIA as the Investment Manager:
+# 773757 and 1097519 SAI dated 2020-08-01 (0001193125-20-200926, -20-200652), 1450501 2020-08-01 (-20-200832),
+# 1352280 and 1551950 2021-03-01 (-21-056035, -21-056064). Columbia Acorn Trust (2110) is NOT extended: its 2021 and
+# 2022 SAIs (0001193125-21-136063, -22-126760) name Columbia Wanger Asset Management as the Investment Manager.
+TRUSTS = {"773757": "2020-08-01", "1352280": "2021-03-01", "1097519": "2020-08-01",
+          "2110": "2023-05-01", "1551950": "2021-03-01", "1450501": "2020-08-01"}
 PYRFORD = "S000074123"
 # Added 2026-11-18 (second pass): CIK -> first date CMIA is keyed (each from the SAI / N-CSR read).
 # 815425 Variable Insurance Trust: SAI dated 2023-05-01 (0001193125-23-117412), Investment Manager = CMIA.
@@ -24,8 +28,12 @@ PYRFORD = "S000074123"
 # Management (CWAM) until 2025-07-07, so CMIA only from the SAI dated 2026-05-01 (0001193125-26-179394).
 # 99614 Tri-Continental, 1471420 Seligman Premium Technology: closed-end, N-CSR Item 7 filed 2023-03-03.
 # 1413032 Variable Series Trust II (sweep 2026-11-21): combined SAI dated 2022-05-01 (0001193125-22-125641).
-MORE = {"815425": "2023-05-01", "929521": "2026-05-01", "99614": "2023-03-03", "1471420": "2023-03-03",
-        "1413032": "2022-05-01"}
+# 2026-11-29: 815425 and 1413032 SAIs dated 2021-05-01 (0001193125-21-135939, -21-135923); closed-end funds N-CSR
+# filed 2021-03-02 (0001683863-21-001247, -21-001246); 929521 from 2025-07-07, the Novation of Management Agreement
+# effective date in the SAI supplement dated 2025-07-02 (0001193125-25-154509) that replaces CWAM with CMIA as the
+# Investment Manager throughout the SAI (dated 2025-05-01, 0001193125-25-095486, delegation sentence unchanged).
+MORE = {"815425": "2021-05-01", "929521": "2025-07-07", "99614": "2021-03-02", "1471420": "2021-03-02",
+        "1413032": "2021-05-01"}
 ALL = {**TRUSTS, **MORE}
 
 
@@ -64,9 +72,17 @@ def test_pyrford_series_is_carved_out_until_the_exception_is_dropped():
 
 def test_variable_series_trust_is_not_keyed_while_wanger_was_the_investment_manager():
     rules = engine.normalize_rules(_entry("929521"))
-    assert engine.resolve_key(rules, "S000008981", "2025-11-15") is None   # CMIA took over 2025-07-07; SAI evidence from 2026-05-01
-    assert engine.resolve_key(rules, "S000008981", "2024-11-15") is None   # Columbia Wanger Asset Management voted
+    assert engine.resolve_key(rules, "S000008981", "2025-07-06") is None   # Columbia Wanger Asset Management voted
+    assert engine.resolve_key(rules, "S000008981", "2024-11-15") is None
+    assert engine.resolve_key(rules, "S000008981", "2025-07-07") == "CMIA"   # supplement 0001193125-25-154509 effective date
+    assert engine.resolve_key(rules, "S000008981", "2025-11-15") == "CMIA"
     assert engine.resolve_key(rules, "S000008981", "2026-05-01") == "CMIA"
+
+
+def test_acorn_trust_stays_unlabelled_before_2023_because_cwam_was_its_investment_manager():
+    rules = engine.normalize_rules(_entry("2110"))
+    assert engine.resolve_key(rules, "S000000001", "2022-11-15") is None
+    assert engine.resolve_key(rules, "S000000001", "2023-05-01") == "CMIA"
 
 
 def test_new_registrants_cite_an_edgar_filing_and_carry_no_series_overrides():
