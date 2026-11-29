@@ -1580,22 +1580,7 @@ class Engine:
             ents[r["ballot_key"]].add(r["ent"])
         prefer = {k: len(v) for k, v in ents.items()}
         ballots = collapse_ballots(raw, prefer)
-        # a ballot filed under several class keys matches another manager's ballot when ANY
-        # of its keys does: union the keys of each collapsed ballot (union-find)
-        parent: dict[str, str] = {}
-
-        def find(k):
-            parent.setdefault(k, k)
-            while parent[k] != k:
-                parent[k] = parent[parent[k]]
-                k = parent[k]
-            return k
-        for b in ballots:
-            ks = [find(m["ballot_key"]) for m in b["rows"]]
-            for k in ks[1:]:
-                parent[k] = ks[0]
-        for a, c in link_wordings(ballots):     # one-to-one wording variants (ISS vs long)
-            parent[find(c)] = find(a)
+        find = ballot_linker(ballots)
         by_ballot, undecided = defaultdict(dict), defaultdict(lambda: defaultdict(int))
         mixed = defaultdict(lambda: defaultdict(int))
         for b in ballots:
@@ -1652,8 +1637,10 @@ class Engine:
 
     def _peer_median(self, table: dict, target_iid) -> dict:
         """Median support_rate over comparable advisers, by the S3 definition: catch-all
-        entities out, a peer needs >= screens.MIN_OVERLAP shared proposals, one firm once
-        (the entity with most shared proposals). The target institution's own rows, and
+        entities out, a peer needs >= screens.MIN_OVERLAP shared proposals, each voting
+        adviser key once (`screens.firm_of`: separate guideline documents of one institution,
+        e.g. DFA, DFA_SOCIAL, DFA_SUSTAINABILITY, stay separate peers; only one adviser key
+        filed under several institutions collapses, to the entity with most shared proposals). The target institution's own rows, and
         any entity of the same firm, are excluded."""
         from . import screens  # lazy: screens imports this module
         firm_keys = screens._firm_keys(self)
@@ -1673,8 +1660,10 @@ class Engine:
                 "n_peers": len(rates), "peers": sorted(e for e, _ in keep.values()),
                 "rule": f"median of each comparable adviser's support_rate; excludes "
                         f"catch-all entities ({', '.join(sorted(CATCH_ALL))}), requires "
-                        f">= {floor} shared proposals, counts one firm once (the entity "
-                        "with most shared proposals), excludes the target institution's "
+                        f">= {floor} shared proposals, counts each voting adviser key once "
+                        "(an adviser key filed under several institutions: the entity with most "
+                        "shared proposals; separate guideline documents of one institution "
+                        "stay separate peers), excludes the target institution's "
                         "own firm when `institution` is given; same definition as screen S3"}
 
     def ballot(self, proposal_id: int) -> dict:
@@ -2769,6 +2758,33 @@ def link_wordings(ballots: list[dict]) -> list[tuple[str, str]]:
                      & _ballot_tokens(" ".join(groups[1]["descs"])))):
             out.append(tuple(sorted(min(g["keys"]) for g in groups)))
     return out
+
+
+def ballot_linker(ballots: list[dict]):
+    """`find(ballot_key) -> root key`: the ONE cross-manager matching rule. A ballot filed
+    under several class keys matches another manager's ballot when ANY of its keys does
+    (union-find over the keys of each collapsed ballot), and `link_wordings` joins one-to-one
+    wording variants. Shared by `peers` and the screens so they count the same ballots; an
+    unknown key is its own root."""
+    parent: dict[str, str] = {}
+
+    def find(k):
+        if k not in parent:
+            return k
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+    for b in ballots:
+        for m in b["rows"]:
+            parent.setdefault(m["ballot_key"], m["ballot_key"])
+    for b in ballots:
+        ks = [find(m["ballot_key"]) for m in b["rows"]]
+        for k in ks[1:]:
+            parent[find(k)] = ks[0]
+    for a, c in link_wordings(ballots):
+        parent[find(c)] = find(a)
+    return find
 
 
 def collapse_ballots(rows, prefer: dict | None = None) -> list[dict]:

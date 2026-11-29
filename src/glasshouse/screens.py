@@ -218,8 +218,10 @@ def s3_peer_outliers(eng: engine.Engine, year: int | None = None,
         kept = {b["row"]["proposal_id"] for b in cb}
         collapsed_pids |= {r["proposal_id"] for r in raw} - kept
         mixed_pids |= {b["row"]["proposal_id"] for b in cb if b["position"] == "MIXED"}
+        find = engine.ballot_linker(cb)       # the same cross-manager links as `peers`
         rows = [{"pid": b["row"]["proposal_id"], "y": b["row"]["year"],
-                 "bk": b["row"]["ballot_key"], "d": b["row"]["description"],
+                 "bk": find(b["row"]["ballot_key"]), "own_bk": b["row"]["ballot_key"],
+                 "d": b["row"]["description"],
                  "ent": b["row"]["ent"], "pos": b["position"],
                  "wb": b["row"]["weight_basis"]}
                 for b in cb if b["position"] in ("FOR", "AGAINST")]
@@ -237,9 +239,10 @@ def s3_peer_outliers(eng: engine.Engine, year: int | None = None,
                 continue
             decided[r["y"]][r["ent"]].add(r["pid"])
             if r["bk"] is not None:
-                ballots[r["y"]][r["bk"]][r["ent"]] = (r["pos"], r["pid"], r["wb"] == "lines")
+                ballots[r["y"]][r["bk"]][r["ent"]] = (r["pos"], r["pid"], r["wb"] == "lines",
+                                                      r["own_bk"])
         for y, bks in ballots.items():
-            # one firm once: of several entities of one firm keep the one with most ballots
+            # each adviser key once: of several entities of one adviser key keep the one with most ballots
             size = defaultdict(int)
             for v in bks.values():
                 for e in v:
@@ -273,7 +276,7 @@ def s3_peer_outliers(eng: engine.Engine, year: int | None = None,
                     ex = _vs_peers(ent, exb, by_ent)
                 ex_gap = (ex[0] - ex[1]) * 100 if ex and ex[2] >= MIN_PEERS else None
                 deviating = sorted(
-                    (mine[bk][1], bk) for bk in allb
+                    (mine[bk][1], mine[bk][3]) for bk in allb
                     if (mine[bk][0] == "FOR") != (_rate(
                         v[0] for e2, v in shared[bk].items() if e2 != ent) > 0.5))
                 ex_ids = deviating[:3]
@@ -673,7 +676,8 @@ def _peer_control(eligible: list, own_firm: str, firm_keys: dict, by_bk: dict):
     firms voted FOR/AGAINST."""
     own, peers = [], defaultdict(list)
     for b in eligible:
-        keys = [k for k in {r["ballot_key"] for r in b["rows"]} if k in by_bk]
+        link = getattr(by_bk, "find", lambda k: k)
+        keys = [k for k in {link(r["ballot_key"]) for r in b["rows"]} if k in by_bk]
         if not keys:
             continue
         bk = max(sorted(keys), key=lambda k: len(by_bk[k]))
@@ -841,6 +845,11 @@ def s2_say_vs_do(eng: engine.Engine, year: int | None = None,
             "share_class_rows_collapsed": collapsed_rows, "mixed": mixed_ballots}
 
 
+class _Linked(defaultdict):
+    """bk -> {entity: ballot}; `.find` maps any ballot_key to the root key it is filed under."""
+    find = staticmethod(lambda k: k)
+
+
 def _theme_ballots(eng: engine.Engine, theme: str, include_ambiguous: bool, stats: dict) -> dict:
     """bk -> {entity: ballot} for the theme's decided, non catch-all, non ambiguous ballots
     (share classes collapsed as S3 does); each ballot is a dict of position/date/legacy/pid."""
@@ -854,7 +863,8 @@ def _theme_ballots(eng: engine.Engine, theme: str, include_ambiguous: bool, stat
     cb = engine.collapse_ballots(raw, {k: len(v) for k, v in prefer.items()})
     stats["collapsed"] += len(raw) - len(cb)
     stats["mixed"] += sum(1 for b in cb if b["position"] == "MIXED")
-    by_bk: dict = defaultdict(dict)
+    by_bk = _Linked(dict)
+    by_bk.find = find = engine.ballot_linker(cb)     # same cross-manager links as `peers`
     for b in cb:
         r = b["row"]
         if b["position"] not in ("FOR", "AGAINST") or r["ballot_key"] is None:
@@ -866,8 +876,9 @@ def _theme_ballots(eng: engine.Engine, theme: str, include_ambiguous: bool, stat
         if not include_ambiguous and AMBIGUOUS_POLARITY.search(r["description"] or ""):
             stats["amb"].add(r["proposal_id"])
             continue
-        by_bk[r["ballot_key"]][r["ent"]] = {
-            "bk": r["ballot_key"], "pos": b["position"], "date": r["meeting_date"],
+        root = find(r["ballot_key"])
+        by_bk[root][r["ent"]] = {
+            "bk": root, "pos": b["position"], "date": r["meeting_date"],
             "legacy": r["weight_basis"] == "lines", "pid": r["proposal_id"],
             "inst": r["institution_id"], "adv": r["adviser"], "ent": r["ent"]}
     return by_bk
