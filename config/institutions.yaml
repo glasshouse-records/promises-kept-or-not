@@ -6691,7 +6691,7 @@ institutions:
       - "Affiliates voting under their own policy: MacKay Shields, NYL Investors, Candriam, IndexIQ Advisors, Ausbil. EXTERNAL (unaffiliated, no archived policy): Epoch ('TD Epoch'), Winslow, Wellington, CBRE, Cushing, Fiera, PineStone, Janus Henderson, FIAM, American Century, Newton, Brown Advisory, Segall Bryant & Hamill, Dimensional, Schroders, MFS, T. Rowe Price, Mellon, PIMCO, Markston."
       - "UNRESOLVED: series with more than one voter in one vote table (Income Builder, Balanced), series the SAI never names (WMC Value, WMC Small Companies) and the gaps between SAIs when the voter changes (S&P 500 Index Fund / Portfolio, Hedge Multi-Strategy, ESG Multi-Asset)."
       - "Not ingested (left out): NYLIM MacKay Muni Income Opportunities Fund (1995668, votes are trustee elections of other registered funds), NYLIM MacKay DefinedTerm Muni Opportunities Fund (1518557, notice reports only), NYLIM's own institutional-manager N-PX (1133639) and IndexIQ Advisors LLC (1415996), and the legacy-HTML N-PX before 2024 (not ingested without --legacy). The fund-of-funds allocation series vote underlying registered funds; the Manager retained them (NYLIM) but they are not operating-company votes."
-      - "Policy text: newyorklifeinvestments.com redirects to nylim.com and answers honest clients (robots.txt allows everything except /assets/noindex). Four policies are archived: NYLIM's own PDF (website label plus the SAI's 'Manager's Proxy Voting Guidelines', which are different documents and never mixed), NYL Investors' PDF, IndexIQ Advisors' PDF (now 404; Wayback only) and the MacKay Shields summary printed in the SAI. Candriam, Ausbil and the unaffiliated advisers' summaries are printed in the SAI but not proposed as labels."
+      - "Policy text: newyorklifeinvestments.com redirects to nylim.com and answers honest clients (robots.txt allows everything except /assets/noindex). Four policies are archived: NYLIM's own PDF (website label plus the SAI's 'Manager's Proxy Voting Guidelines', which are different documents and never mixed), NYL Investors' PDF, IndexIQ Advisors' PDF (now 404; Wayback only) and the MacKay Shields summary printed in the SAI. The Candriam, Ausbil and ETF-Trust NYLIM summaries printed in the SAIs are archived as labels; the unaffiliated advisers' summaries are printed in the SAI but not proposed as labels."
     commitments:
       # NYLIM's own policy (website). 200 application/pdf, 10 pages, ModDate 2026-04-02, last-modified 2026-07-07; the www.newyorklifeinvestments.com URL redirects to nylim.com. Wayback holds this URL: 2021-05-12 (200), 2022-05-12, 2023-03-14, 2023-12-16, 2024-09-20, 2024-10-09, 2025-08-16; the nylim.com host 2026-03-08 and 2026-08-20. The 2021-05-12 capture reads 'NEW YORK LIFE INVESTMENT MANAGEMENT LLC PROXY VOTING POLICY AND PROCEDURES ... ("New York Life Investments") (the "Adviser")'.
       - label: nylim-proxy-voting-policy-and-procedures
@@ -6819,6 +6819,45 @@ institutions:
           end:
             - "The Trust is required to disclose annually"
           strip_page_numbers: true
+      # Candriam summary printed in the NYLIM Funds Trust SAI (CIK 1469192; the Funds and VP Trust SAIs print the same text), from its own sentence to the heading of the next
+      # sub-adviser (CBRE; the heading is renamed MainStay / NYLI / NYLIM, VP or not). Dry run 2026-11-29 over 25 SAIs 2023-26: bullet glyphs ('·' vs '•') and the SAI's own page
+      # numbers are stripped so they make no edition; 3 genuine editions remain (2023-02-23; 2024-02-26: the principle 'One share, one vote' is replaced by 'The protection and
+      # safeguarding of shareholder rights' and 'and ask questions at general meetings' is added; 2026-02-26: rewritten, 5.1k -> 6.5k characters: ISS custom policy, proxy
+      # adviser oversight, Proxy Voting Committee mission) and 3 reprints declared below. The other 2024 SAIs alternate between two grammar variants of the 2024-02-26 text.
+      - label: candriam-proxy-voting-policy-as-printed-in-sai-trust
+        adviser: "Candriam"
+        adviser_key: "CANDRIAM"
+        sai_appendix:
+          cik: "0001469192"
+          forms: ["485BPOS"]
+          since: "2023-01-01"
+          start:
+            - "Candriam's proprietary proxy voting policy is defined by"
+            - "Candriam’s proprietary proxy voting policy is defined by"
+          end:
+            - "MainStay CBRE Global Infrastructure"
+            - "MainStay VP CBRE Global Infrastructure"
+            - "NYLI CBRE Global Infrastructure"
+            - "NYLI VP CBRE Global Infrastructure"
+            - "NYLIM CBRE Global Infrastructure"
+            - "NYLIM VP CBRE Global Infrastructure"
+          strip_page_numbers: true
+          strip_patterns:
+            - '(?<=[A-Za-z.,;:"”’)]) \d{2,3}(?= [A-Za-z“"''·•])'
+            - '[·•]'
+          reprints:
+            - accession: "0001741773-23-002580"
+              same_as_previous: true
+              reason: "'a world's leading provider' -> 'the world's leading provider' and the final full stop dropped; no wording change vs the 2023-02-23 edition (diffed 2026-11-29)"
+              checked: "2026-11-29"
+            - accession: "0001741773-24-001397"
+              same_as_previous: true
+              reason: "grammar only vs the 2024-02-26 edition: 'what we consider' -> 'what Candriam considers', 'head' -> 'has', 're-assess' -> 're-assesses', ISS' -> ISS's, 'our Proxy Voting Committee' -> 'Candriam's Proxy Voting Committee'; the following SAIs of 2024-25 flip between the two forms (diffed 2026-11-29)"
+              checked: "2026-11-29"
+            - accession: "0001469192-26-000109"
+              same_as_previous: true
+              reason: "punctuation only vs the 2026-02-26 edition: a full stop after 'Proxy Voting Committee' and the stray words 'Voting Committee' dropped from 'by Candriam, Voting Committee has a fourfold mission'; no wording change (diffed 2026-11-29)"
+              checked: "2026-11-29"
       # MacKay Shields summary (2,094 characters, identical text in 33 SAIs of 1469192 from 2022-08-29 and in 787441 from 2023-02-23). The long 2021-22 text ('1. Introduction MacKay Shields LLC ...') is a different edition and is not captured by this label.
       - label: mackay-shields-proxy-voting-summary-as-printed-in-sai-trust
         adviser: "MacKay Shields LLC"
