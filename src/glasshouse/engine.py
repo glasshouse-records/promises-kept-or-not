@@ -1591,6 +1591,8 @@ class Engine:
             ks = [find(m["ballot_key"]) for m in b["rows"]]
             for k in ks[1:]:
                 parent[k] = ks[0]
+        for a, c in link_wordings(ballots):     # one-to-one wording variants (ISS vs long)
+            parent[find(c)] = find(a)
         by_ballot, undecided = defaultdict(dict), defaultdict(lambda: defaultdict(int))
         mixed = defaultdict(lambda: defaultdict(int))
         for b in ballots:
@@ -2688,6 +2690,52 @@ def share_class_key(r) -> tuple:
             or r["weight_basis"] == "lines"):      # 2022-23 legacy: items are told apart by
         return ("single", r["proposal_id"])        # printed number, which this table lacks
     return (r["institution_id"], r["adviser"], c[:6], iss, r["meeting_date"], desc)
+
+
+_SUBTOPIC = (("lobby", re.compile(r"lobby", re.I)),
+             ("political", re.compile(r"politic|contribution|expenditure|spending", re.I)))
+
+
+def _subtopics(descs) -> frozenset:
+    """Which sub-topic(s) of a lobbying/political-spend wording: 'lobbying' and 'political
+    contributions' are separate proposals that often share a meeting."""
+    return frozenset(n for n, rx in _SUBTOPIC for d in descs if rx.search(d or ""))
+
+
+def link_wordings(ballots: list[dict]) -> list[tuple[str, str]]:
+    """Pairs of ballot keys that word ONE shareholder proposal differently (an ISS short
+    title vs the issuer's long title). Precision first: two wordings link only when they
+    share issuer (CUSIP[:6] + normalised name), meeting date, theme tags and direction AND
+    are the only two wordings for that meeting+theme (one-to-one; three or more = ambiguity,
+    no link) AND no manager filed both (one that did proves two items). Wordings already
+    joined by a share-class ballot count as one. Stored rows are never rewritten."""
+    meetings: dict[tuple, list[dict]] = defaultdict(list)
+    for b in ballots:
+        r = b["row"]
+        c = (r["cusip"] or "").strip().upper()
+        iss = norm(r["issuer_name"])
+        if len(c) < SHARE_CLASS_MIN_CUSIP or not iss or not r["meeting_date"] or not r["themes"]:
+            continue
+        meetings[(c[:6], iss, r["meeting_date"], r["themes"], r["oppositional"])].append(b)
+    out = []
+    for bs in meetings.values():
+        groups: list[dict] = []                 # wordings, merged where a ballot joins keys
+        for b in bs:
+            keys = {m["ballot_key"] for m in b["rows"]}
+            ents = {m["ent"] for m in b["rows"]}
+            descs = {m["description"] for m in b["rows"]}
+            hit = [g for g in groups if g["keys"] & keys]
+            for g in hit:
+                groups.remove(g)
+            groups.append({"keys": keys.union(*(g["keys"] for g in hit)),
+                           "ents": ents.union(*(g["ents"] for g in hit)),
+                           "descs": descs.union(*(g["descs"] for g in hit))})
+        if (len(groups) == 2 and not groups[0]["ents"] & groups[1]["ents"]
+                and _subtopics(groups[0]["descs"]) == _subtopics(groups[1]["descs"])
+                and (_ballot_tokens(" ".join(groups[0]["descs"]))
+                     & _ballot_tokens(" ".join(groups[1]["descs"])))):
+            out.append(tuple(sorted(min(g["keys"]) for g in groups)))
+    return out
 
 
 def collapse_ballots(rows, prefer: dict | None = None) -> list[dict]:
