@@ -268,7 +268,7 @@ def doc_format(text: str) -> str | None:
     HTML, 'issueno' (legacy "Issue No." layout), 'issueno_html' (the same as HTML tables),
     'regvoted' ("Registrant Voted" text), 'regvoted_html' (the same as HTML tables),
     'fedflat' (Federated's one-row-per-vote table), 'dodgecox' (Dodge & Cox's table),
-    ProxyEdge."""
+    'voteinstr' (the "Vote Instruction" HTML table; quarantined, no ingest yet), ProxyEdge."""
     converted = None if is_iss_text(text) else courier_html_to_text(text)
     if is_iss_text(text) or converted is not None:
         # The ISS and "Issue No." layouts share the Ticker / Security ID / Meeting Date
@@ -288,13 +288,16 @@ def doc_format(text: str) -> str | None:
         return "fedflat"
     if is_dodgecox(text):
         return "dodgecox"
+    from . import legacy_voteinstr  # lazy: it imports legacy_issueno, which imports this
+    if legacy_voteinstr.is_voteinstr(text):
+        return "voteinstr"
     if "Agenda Number:" in text:
         return "proxyedge"
     return None
 
 
 def detect_format(docs: dict[str, str]) -> str | None:
-    """'iss', 'iss_html', 'issueno', 'issueno_html', 'regvoted', 'regvoted_html', 'fedflat', 'dodgecox', 'proxyedge', or None (none, or a mix we will not guess about)."""
+    """'iss', 'iss_html', 'issueno', 'issueno_html', 'regvoted', 'regvoted_html', 'fedflat', 'dodgecox', 'voteinstr', 'proxyedge', or None (none, or a mix we will not guess about)."""
     found = {f for f in map(doc_format, docs.values()) if f}
     return found.pop() if len(found) == 1 else None
 

@@ -450,3 +450,28 @@ LEGACY_DODGECOX(_REJECTED)) maps Management -> Mgmt, Shareholder -> ShrHoldr, On
 Year, Three Years -> 3 Years, sets meeting_status Voted, drops None / Did Not Vote votes and
 types the bare security id by length (9 CUSIP, 12 ISIN), then `legacy_issueno.to_vote_rows`.
 Quarantined until review and a hand sample.
+
+## Vote Instruction HTML-table layout (2026-11-29): First Trust ETF IV, 0001445546-23-005285
+
+One filing (three funds, 2.5 MB, one parser `ingest/legacy_voteinstr.py`, format `voteinstr`,
+quarantined: not in `PROMOTED_LEGACY_FORMATS`, no second parser, no ingest wiring). The same
+filing also holds 108 meetings in a second layout (SEC captions: text | proponent | Voted |
+vote | against-management, `CUSIP:` and `Shareholder meeting date:`). That layout is counted
+(`other_layout_meeting`) and never read.
+
+**Approaches.** (1) Reuse the ISS/regvoted HTML parsers: rejected, they need item numbers and a
+management recommendation, neither printed here. (2) Two parsers + agreement gate like the
+other layouts: deferred, the layout is one filing and the table structure is unambiguous
+(every row is one `<tr>` of five values); the dry-run drop counts stand in until a human
+decides to ingest. (3) One parser keyed on the printed header row (chosen).
+
+Rules (V1-V4; the module docstring is the normative text):
+- V1 Recognised iff one row's non-empty cells are exactly Proponent | Proposal Text | Vote
+  Instruction | Voted | Vote Against Management.
+- V2 Fund = a `<p>` with `border-top: Black` or a bordered one-value banner row; a table end
+  clears it. V3 Meeting = issuer, `Ticker:`, `Primary CUSIP:`, `Meeting Date: DD-Mon-YY`,
+  header; a deviation or an impossible date kills the meeting (two real typos in the filing:
+  `24-May-2023`, `23-May 23`; never repaired).
+- V4 A proposal has exactly five values, closed vocabularies; `Voted = No` is dropped. No
+  recommendation is printed, so `rec` is '' (never inferred); Yes/No against-management is kept
+  as printed in `for_against`.
