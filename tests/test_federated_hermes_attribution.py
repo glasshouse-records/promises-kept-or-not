@@ -113,7 +113,11 @@ def test_no_cik_is_registered_under_two_institutions():
 
 
 def test_policy_has_a_website_pdf_and_one_sai_printed_label_both_keyed_federated_hermes():
-    docs = {d["label"]: d for d in FH["commitments"]}
+    all_docs = {d["label"]: d for d in FH["commitments"]}
+    # HIML's own policy is a separate label keyed HERMES_HIML (tests/test_hermes_himl_label.py)
+    assert set(all_docs) - {"hermes-global-voting-policy-and-guidelines"} == {
+        "federated-advisors-proxy-voting-policies", "federated-hermes-proxy-voting-policies-as-printed-in-sai"}
+    docs = {k: v for k, v in all_docs.items() if v["adviser_key"] != "HERMES_HIML"}
     assert len(docs) == 2
     sai = [d for d in docs.values() if d["label"].endswith("-as-printed-in-sai")]
     web = [d for d in docs.values() if not d["label"].endswith("-as-printed-in-sai")]
@@ -127,7 +131,7 @@ def test_policy_has_a_website_pdf_and_one_sai_printed_label_both_keyed_federated
     assert cfg["end"] == ["Proxy Voting Report A report on"], "stop before the N-PX availability paragraph, after the policy's last sentence"
     assert cfg["strip_patterns"], "page numbers print inside the policy"
     assert not any(d.get("adviser_key") == "HERMES_HIML" for d in docs.values()), \
-        "HIML's own policy is not archived, so nothing may pair with HERMES_HIML"
+        "the Federated US adviser labels must never carry the HIML key"
 
 
 def _sai(page_a=38, page_b=39, ratio="15%", tail="shall be voted."):
