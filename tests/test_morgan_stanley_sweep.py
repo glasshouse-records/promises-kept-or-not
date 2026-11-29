@@ -79,7 +79,14 @@ def test_added_registrants_are_keyed_calvert_from_the_sai_and_unlabelled_before(
 
 def test_calvert_key_does_not_leak_into_the_msim_registrants():
     for c in BEFORE:
-        assert "CALVERT" not in engine.rule_keys(engine.normalize_rules(_entry(c))), c
+        keys = engine.rule_keys(engine.normalize_rules(_entry(c)))
+        if c == "1676326":   # the ETF Trust: CALVERT only for its six own-SAI Calvert series (test_morgan_stanley_attribution)
+            assert keys == {"MSIM", "CALVERT"}
+            rules = engine.normalize_rules(_entry(c))
+            assert {s for s, spec in rules["series"].items() if "CALVERT" in {r[0] for r in spec}} == {
+                f"S0000779{n}" for n in range(58, 64)}
+        else:
+            assert "CALVERT" not in keys, c
 
 
 def test_the_calvert_policy_commitment_is_keyed_calvert():

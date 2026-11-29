@@ -5,7 +5,8 @@ funds, the N-CSR Item 7 / Item 12) says the Board delegated proxy voting to MSIM
 (Morgan Stanley Investment Management Inc.) and prints MSIM's policy; sub-advisers named are MSIM
 affiliates covered by that policy. Rules are DATED from the earliest SAI/N-CSR read, never an open
 default. The Morgan Stanley ETF Trust mixes MSIM-voted series with six Calvert index/bond ETFs that
-follow Calvert's own policy (named in the SAI), so it is keyed per series and Calvert stays unlabelled.
+follow Calvert's own policy; they have their own SAI (497 0001133228-23-000212, dated 2023-01-24, six
+funds) saying the Adviser engaged Calvert to vote, so they are keyed CALVERT per series from that date.
 """
 from datetime import date, timedelta
 from pathlib import Path
@@ -25,6 +26,8 @@ ETF = "1676326"
 # Calvert fund registrants added 2026-11-21 (keyed CALVERT, see tests/test_morgan_stanley_sweep.py)
 CALVERT_REGISTRANTS = {"356682", "708950", "1121624", "319676", "884110", "1105446", "743773"}
 CALVERT_ETFS = {"S000077958", "S000077959", "S000077960", "S000077961", "S000077962", "S000077963"}
+# Date of the six-fund Calvert ETF SAI (497 0001133228-23-000212): "The Adviser has engaged Calvert to provide proxy voting services".
+CALVERT_ETF_FIRST = "2023-01-24"
 # Series of the Morgan Stanley ETF Trust keyed MSIM, each from the effective date of its own earliest SAI read.
 ETF_SERIES = {"S000082246": "2023-10-07", "S000082247": "2023-10-07", "S000082248": "2023-10-07",
               "S000082250": "2023-10-07", "S000082252": "2023-10-07",
@@ -57,7 +60,7 @@ def test_msim_is_keyed_only_from_the_earliest_filing_read():
         assert engine.resolve_key(rules, "S000000001", _day_before(first)) is None
 
 
-def test_etf_trust_is_keyed_per_series_and_calvert_etfs_stay_unlabelled():
+def test_etf_trust_is_keyed_per_series_and_calvert_etfs_are_keyed_calvert_from_their_own_sai():
     e = _entry(ETF)
     assert not e.get("adviser_key_history"), "a registrant-level rule would label the Calvert ETFs MSIM"
     rules = engine.normalize_rules(e)
@@ -65,9 +68,10 @@ def test_etf_trust_is_keyed_per_series_and_calvert_etfs_stay_unlabelled():
         assert engine.resolve_key(rules, sid, first) == "MSIM", sid
         assert engine.resolve_key(rules, sid, _day_before(first)) is None, sid
         assert engine.resolve_key(rules, sid, "2026-06-30") == ("MSIM" if first <= "2026-06-30" else None), sid
-    for sid in CALVERT_ETFS:
-        assert sid not in rules["series"]
-        assert engine.resolve_key(rules, sid, "2025-11-15") is None, sid   # follows Calvert's own policy
+    for sid in CALVERT_ETFS:   # never MSIM; CALVERT only from the date of their own SAI
+        assert engine.resolve_key(rules, sid, CALVERT_ETF_FIRST) == "CALVERT", sid
+        assert engine.resolve_key(rules, sid, "2026-06-30") == "CALVERT", sid
+        assert engine.resolve_key(rules, sid, _day_before(CALVERT_ETF_FIRST)) is None, sid
     assert engine.resolve_key(rules, "S000099999", "2025-11-15") is None   # an unknown series is never keyed
 
 
