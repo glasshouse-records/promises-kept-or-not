@@ -81,6 +81,22 @@ THEMES: dict[str, dict[str, list[str]]] = {
 _SENTENCE_SPLIT = re.compile(r"(?<=[.;])\d{0,3}\s+")
 
 
+def _cache_is_current(src: Path, txt: Path, sha: Path, src_sha: str) -> bool:
+    """The cached text belongs to the source's CURRENT bytes. The marker is the
+    source sha256 beside the cache. A cache with no marker (written before the
+    marker existed) is adopted, and marked, only if it is not older than its
+    source; re-extracting all of them would cost minutes of pypdf for nothing."""
+    try:
+        if sha.exists():
+            return sha.read_text().strip() == src_sha
+        if txt.stat().st_mtime >= src.stat().st_mtime:
+            sha.write_text(src_sha)
+            return True
+    except OSError:
+        return False
+    return False
+
+
 def extract_text(pdf_path: Path) -> str:
     """Plain text of a commitment PDF (best-effort; pypdf). Cached as a
     sibling .txt so policy diffs and quote lookups are cheap."""
@@ -88,7 +104,9 @@ def extract_text(pdf_path: Path) -> str:
     # RAW HTML for html sources (25,479 chars of BNY page source for 2,851
     # chars of policy), which the commitment scorer then read as prose.
     txt_path = pdf_path.with_suffix(pdf_path.suffix + ".v2.txt")
-    if txt_path.exists():
+    sha_path = pdf_path.with_suffix(pdf_path.suffix + ".v2.sha256")
+    src_sha = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+    if txt_path.exists() and _cache_is_current(pdf_path, txt_path, sha_path, src_sha):
         return txt_path.read_text(errors="replace")
     if pdf_path.suffix.lower() in (".html", ".htm", ".xhtml"):
         from .ingest.commitments import html_to_text
@@ -107,7 +125,9 @@ def extract_text(pdf_path: Path) -> str:
             # detector pass from ~26s past ten minutes.
             text = ""
     try:
+        sha_path.unlink(missing_ok=True)         # never a marker without its text
         txt_path.write_text(text)
+        sha_path.write_text(src_sha)
     except OSError as exc:                       # read-only archive: still usable
         logger.warning("could not cache extracted text for %s: %s", pdf_path.name, exc)
     return text
