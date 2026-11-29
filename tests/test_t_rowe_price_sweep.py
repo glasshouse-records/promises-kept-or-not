@@ -98,3 +98,18 @@ def test_existing_entries_untouched():
     assert _key("773485", "S000002073", "2025-06-30") == "TRPA"
     assert _key("902259", "S000002085", "2025-06-30") == "TRPA"
     assert _key("931151", "S000002086", "2025-06-30") == "TRPA"
+
+
+SAI_VOTING_SENTENCE = ("Price Investment Management is authorized to trade securities and make discretionary "
+                       "investment and voting decisions with respect to all or a portion of the fund's portfolio")
+
+
+def test_trpim_windows_cite_the_explicit_voting_sentence():
+    # 2023-2026 SAIs (e.g. Mid-Cap Growth 485BPOS 0001741773-23-001267, 0001741773-24-001701,
+    # 0001741773-25-000617, 0001999371-26-004102) state TRPIM's voting authority outright, and append
+    # TRPIM's own proxy voting policy; the notes must quote it so the 2022-04-28 window is evidenced, not inferred.
+    trpim_ciks = [c for c, (k, _) in REGISTRANT_KEY.items() if k == "TRPIM"] + ["1012968", "918294"]
+    for cik in trpim_ciks:
+        note = _entry(cik)["voting_note"]
+        assert SAI_VOTING_SENTENCE in note, cik
+        assert "2023, 2024, 2025 and 2026" in note, cik
