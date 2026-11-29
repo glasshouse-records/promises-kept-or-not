@@ -297,7 +297,11 @@ _CLIMATE = r"(?:emissions?|ghg|greenhouse|climate|net[\s-]?zero|decarboni[sz]ati
 _ROLLBACK_COST = re.compile(
     r"\bnet[\s-]?zero\s+bus\w*\s+performance\s+risks?\b"
     r"|\bcosts?\s+(?:and|&)\s+benefits?\b[^.]{0,60}\b" + _CLIMATE
-    + r"|\baggressive\s+(?:emissions?|ghg|climate|net[\s-]?zero)", re.IGNORECASE)
+    + r"|\baggressive\s+(?:emissions?|ghg|climate|net[\s-]?zero)"
+    # 'Assess and Report on Financial Risks and Costs of Climate Commitments': the COST of
+    # the commitments, not a report on climate risk or on their impact.
+    r"|\bcosts?\s+of\s+(?:[\w'’]+\s+){0,3}?(?:climate|net[\s-]?zero|emissions?|ghg)\s+"
+    r"(?:commitments?|goals?|targets?|pledges?)\b", re.IGNORECASE)
 # Anti-DEI rollback wording the shared detector misses (ROADMAP h3). Scoped to the
 # DEI acronym / "diversity, equity" so a pro-diversity title never matches.
 _DEI = r"(?:\bd\.?e\.?i\b\.?|diversity[,\s]+equity)"

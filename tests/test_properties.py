@@ -154,3 +154,18 @@ def test_distinct_cusip6_never_collapse(rows):
         r["proposal_id"] = i + 1
         r["cusip"] = f"{i:06d}105"          # every first-6 differs
     assert len(collapse_ballots(rows)) == len(rows)
+
+
+# ── ballot key: titles differing past the 14th word never share a key ──
+
+from glasshouse.engine import _ballot_key  # noqa: E402
+
+_word = st.from_regex(r"[a-z]{4,9}", fullmatch=True)
+
+
+@given(st.lists(_word, min_size=14, max_size=20, unique=True), _word, _word)
+def test_titles_differing_after_token_14_never_share_a_ballot_key(base, x, y):
+    assume(x != y and x not in base and y not in base)
+    a = _ballot_key("000111222", "ACME", "2024-05-20", " ".join(base + [x]))
+    b = _ballot_key("000111222", "ACME", "2024-05-20", " ".join(base + [y]))
+    assert a != b

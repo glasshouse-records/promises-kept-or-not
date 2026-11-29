@@ -350,6 +350,22 @@ def test_anti_esg_climate_cost_framing_is_rollback_and_pro_climate_reports_are_n
         assert not engine.is_rollback(pro), pro
 
 
+def test_costs_of_climate_commitments_is_rollback_and_genuine_climate_asks_are_not():
+    """Real engine wording: 'Assess and Report on Financial Risks and Costs of Climate
+    Commitments' frames climate action as a cost, like the NextEra patterns above."""
+    for anti in ("Assess and Report on Financial Risks and Costs of Climate Commitments",
+                 "REPORT ON THE COSTS OF NET ZERO COMMITMENTS",
+                 "Report on Costs of the Company's Climate Targets"):
+        assert engine.is_rollback(anti), anti
+    for pro in ("Report on Climate Risk",
+                "Report on Physical Climate Risks",
+                "Report on Impact of Climate Transition on Asset Retirement Obligations",
+                "Report on Impact of Data Centers on Climate Commitments",
+                "Shareholder Proposal Regarding Consistency of Capex with Climate Commitments",
+                "Report on the Cost of Climate Change to the Company"):
+        assert not engine.is_rollback(pro), pro
+
+
 def test_anti_dei_rollback_wording_is_flagged_and_pro_diversity_is_not():
     """ROADMAP h3: Colgate 2026-05-08 'Remove DEI from Board Candidate Considerations'
     sat in board-diversity unflagged, so BIS voting AGAINST read as voting against
