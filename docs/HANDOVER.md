@@ -22,7 +22,10 @@ version 2026-11-20.2, adding VanEck, WisdomTree, Global X and ProShares,
 doi:10.5281/zenodo.24405538;
 version 2026-11-23, adding the 2022-23 voting year (11,165,549 lines read from text and
 HTML N-PX by two agreeing parsers) and 23 further institutions, 48,230,383 vote lines in
-all, doi:10.5281/zenodo.24486060) and the code at
+all, doi:10.5281/zenodo.24486060;
+version 2026-11-29, the frozen data (49,563,257 vote lines, 12,211,684 of them 2022-23 legacy
+lines; 64 institutions with votes, 61 with every kind of vote; 451 policy versions of 61
+institutions; 580,106 13-F holdings; 14,922 enforcement actions), doi:10.5281/zenodo.24657219) and the code at
 https://github.com/glasshouse-records/promises-kept-or-not, both credited to
 "Glasshouse". Nothing else has been sent or shown to anyone; the drafts below
 are still private.

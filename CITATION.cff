@@ -21,14 +21,14 @@ keywords:
   - shareholder voting
   - ESG accountability
   - financial transparency
-version: "2026-11-23"
-date-released: "2026-11-24"
-doi: 10.5281/zenodo.24486060
+version: "2026-11-29"
+date-released: "2026-11-29"
+doi: 10.5281/zenodo.24657219
 repository-code: "https://github.com/glasshouse-records/promises-kept-or-not"
 identifiers:
   - type: doi
-    value: 10.5281/zenodo.24486060
-    description: "This version (2026-11-23)"
+    value: 10.5281/zenodo.24657219
+    description: "This version (2026-11-29)"
   - type: doi
     value: 10.5281/zenodo.24321606
     description: "All versions (concept DOI)"

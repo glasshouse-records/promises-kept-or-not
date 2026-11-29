@@ -11,8 +11,8 @@ On top sit an evidence engine (`glasshouse ask`, cited queries) and a checker
 (`glasshouse desk verify`, which re-runs every claim in a draft). The dataset is
 the product.
 
-**Status, 2026-11-24:** published. Data: Zenodo,
-[doi:10.5281/zenodo.24486060](https://doi.org/10.5281/zenodo.24486060) (latest version, 2026-11-23;
+**Status, 2026-11-29:** published. Data: Zenodo,
+[doi:10.5281/zenodo.24657219](https://doi.org/10.5281/zenodo.24657219) (latest version, 2026-11-29;
 all versions: [10.5281/zenodo.24321606](https://doi.org/10.5281/zenodo.24321606)).
 Code: <https://github.com/glasshouse-records/promises-kept-or-not>.
 The `findings` table is empty: no claim has passed human review. Drafts in
@@ -20,18 +20,18 @@ The `findings` table is empty: no claim has passed human review. Drafts in
 
 ## What is in it
 
-Figures below are from the release `v2026-11-23` (its `DATASHEET.md` and
+Figures below are from the release `v2026-11-29` (its `DATASHEET.md` and
 `COVERAGE.json` are authoritative). Counts drift; the commands print current ones.
 
 | Layer | Table(s) | What it holds, honestly |
 |---|---|---|
-| Archived policy versions | `commitments`, `policy_versions` | 533 captures of proxy-voting documents of 61 institutions, 441 distinct text versions (144 from Wayback, 100 our own fetch, 197 printed in fund SAIs on EDGAR). Hashes, dates, URLs; no policy text. Dated by the capture day, or for SAI-printed text by the SAI's filing date (text was public by then). 179 of the 244 non-SAI versions also carry the date the manager's own software wrote the file. Gaps exist. |
-| Proxy votes | `votes`, `fund_series`, `voting_advisers`, `voting_scope_notes` | US-registered funds only, from N-PX. 48,230,383 vote lines from 64 institutions, de-duplicated (`is_duplicate = 0`). 37,064,834 come from SEC XML N-PX; 37,060,017 of those have meetings in the three seasons July 2023 to June 2026 (2023-24, 2024-25, 2025-26; July to June). 11,165,549 are 2022-23 lines read from text and HTML N-PX filings by two agreeing parsers (`votes.legacy_format` set; 11,158,041 meetings in 2022-23, 7,508 in 2021-22). Those legacy lines are partial (some layouts are not parsed; see the DATASHEET "Known gaps"), carry no share counts and no vote category, and their decisions are line-weighted, not share-weighted; do not compare their rates with 2023-26. Only the funds on file, not whole firms. |
-| Director votes (DERIVED) | `director_decisions` | 4,931,301 rows: one per director-nominee item per manager and adviser. Rebuilt from `votes` by `glasshouse engine build`. 2022-23 meetings are not in it (legacy lines have no category). |
-| Say-on-pay (DERIVED) | `pay_decisions` | 416,500 rows: one per say-on-pay item per manager and adviser, approval and frequency items (`kind`; frequency items are not for/against). Same rebuild. |
-| Shareholder proposals (DERIVED) | `proposal_decisions` | 320,149 rows: one per (manager, adviser, company, meeting, proposal), including 2022-23 (line-weighted, `weight_basis`). Same rebuild. Other management items (auditors, capital structure) are in `votes` but not here. |
+| Archived policy versions | `commitments`, `policy_versions` | 549 captures of proxy-voting documents of 61 institutions, 451 distinct text versions (from Wayback, our own fetch, and text printed in fund SAIs on EDGAR). Hashes, dates, URLs; no policy text. Dated by the capture day, or for SAI-printed text by the SAI's filing date (text was public by then). Many non-SAI versions also carry the date the manager's own software wrote the file (`policy_versions.authored`). Gaps exist. |
+| Proxy votes | `votes`, `fund_series`, `voting_advisers`, `voting_scope_notes` | US-registered funds only, from N-PX. 49,563,257 vote lines from 64 institutions, de-duplicated (`is_duplicate = 0`); 61 of the 64 have every kind of vote. The rest, 37,351,573, come from SEC XML N-PX, almost all with meetings in the three seasons July 2023 to June 2026 (2023-24, 2024-25, 2025-26; July to June; per-season counts in the DATASHEET). 12,211,684 are 2022-23 lines read from text and HTML N-PX filings by two agreeing parsers (`votes.legacy_format` set; 12,201,372 with meetings in 2022-23, 10,055 in 2021-22, 257 in 2023-24). Those legacy lines are partial (some layouts are not parsed; see the DATASHEET "Known gaps"), carry no share counts and no vote category, and their decisions are line-weighted, not share-weighted; do not compare their rates with 2023-26. Only the funds on file, not whole firms. |
+| Director votes (DERIVED) | `director_decisions` | 4,897,079 rows: one per director-nominee item per manager and adviser. Rebuilt from `votes` by `glasshouse engine build`. 2022-23 meetings are not in it (legacy lines have no category). |
+| Say-on-pay (DERIVED) | `pay_decisions` | 413,960 rows: one per say-on-pay item per manager and adviser, approval and frequency items (`kind`; frequency items are not for/against). Same rebuild. |
+| Shareholder proposals (DERIVED) | `proposal_decisions` | 327,436 rows: one per (manager, adviser, company, meeting, proposal), including 2022-23 (line-weighted, `weight_basis`). Same rebuild. Other management items (auditors, capital structure) are in `votes` but not here. |
 | Holdings | `holdings` | 580,106 rows from 13-F (long US equity only) and two N-PORT filings. Mostly one quarter (2026-03-31). BlackRock also has 2023-06-30 to 2024-06-30; Vanguard 2025-09-30 to 2026-03-31. A snapshot, not a time series. |
-| Enforcement record | `enforcement_actions` | 14,887 rows. 12,533 are OFAC sanctions designations (names on a list, not findings about any manager). 236 are curated snapshots. 489 are `unverified`. 30 are `allegation` (dockets). Each row has a `resolution_type` from a closed list. |
+| Enforcement record | `enforcement_actions` | 14,922 rows. Most are OFAC sanctions designations (names on a list, not findings about any manager; `resolution_type` = `sanction_designation`). 236 are curated snapshots. 491 are `unverified`. 30 are `allegation` (dockets). Each row has a `resolution_type` from a closed list. |
 | Findings | `findings` | 0 rows. |
 
 Votes parsed by a single HTML parser (`vote_source = legacy_html`, for example
@@ -43,7 +43,7 @@ not parsed, so Fidelity's 2022-23 record there is incomplete.
 ### Who is covered
 
 Run `glasshouse ask coverage` for the live table. The table below is every
-institution in the release `v2026-11-23`, largest by vote lines first: vote lines,
+institution in the release `v2026-11-23` (an earlier release than the latest, `v2026-11-29`; its vote lines, policy versions and some adviser groups have since changed, so for current figures use the `v2026-11-29` DATASHEET coverage table), largest by vote lines first: vote lines,
 dates and kinds are the DATASHEET's coverage table (shipped rows), policy versions are
 `COVERAGE.json`'s count, registrants and adviser groups come from `ask coverage` on
 the ledger that built the release. "Pay only" means the shipped votes are say-on-pay
@@ -123,10 +123,10 @@ partial 2022-23 legacy lines; vote lines of different eras are not comparable
 | Wells Fargo & Company | 0 | — | no votes | — | — | 0 |
 
 Citigroup, Allianz (PIMCO) and Wells Fargo have holdings and
-enforcement rows but no votes or policy versions. Votes before an institution's first archived policy capture have no archived policy. For three
-institutions `COVERAGE.json` counts fewer versions than the shipped `policy_versions`
-table holds rows (Lazard 13 against 14, New York Life 17 against 21, Parnassus 7
-against 12); the 441 total is the table's row count. Per-institution scope notes
+enforcement rows but no votes or policy versions. Votes before an institution's first archived policy capture have no archived policy. In
+release v2026-11-29 the per-institution `COVERAGE.json` counts sum to the
+`policy_versions` row count, 451. (In v2026-11-23 three institutions were undercounted;
+see docs/CORRECTIONS.md.) Per-institution scope notes
 (who votes which series, what is not ingested): `facts/voting_scope_notes.csv`.
 
 ## Three things to know before comparing a policy with votes
@@ -164,11 +164,11 @@ company runs. Never sum `shares_voted` without `is_duplicate = 0` (the release
 ## Quickstart A: the release bundle (about ten minutes)
 
 No network needed once you hold the bundle. Download it from Zenodo
-([doi:10.5281/zenodo.24486060](https://doi.org/10.5281/zenodo.24486060), release 2026-11-23). Nothing
+([doi:10.5281/zenodo.24657219](https://doi.org/10.5281/zenodo.24657219), release 2026-11-29). Nothing
 here assumes any library is installed. Check the files with the shell alone:
 
 ```sh
-cd data/releases/v2026-11-23
+cd data/releases/v2026-11-29
 shasum -a 256 -c MANIFEST.sha256 | grep -vc OK   # Linux: sha256sum -c ... ; prints 0 when every file is OK
 ```
 
@@ -264,7 +264,7 @@ Restore and build were timed on the maintainer's laptop into an empty
   shareholder proposals: 1,368 matching restored, 1,417 in the full ledger).
   Every other number in those results matched; ids (`proposal_id`) differ because
   they are not stable across rebuilds.
-- **Policy text is not in the bundle.** The policy captures (89 in the v2026-11-17 bundle that was timed here; 533 in v2026-11-23) are restored with their
+- **Policy text is not in the bundle.** The policy captures (89 in the v2026-11-17 bundle that was timed here; 549 in v2026-11-29) are restored with their
   URLs, hashes and Wayback timestamps, but the engine has no policy sentences:
   `policy_search` and `policy_diff` return nothing and say so. Re-fetch the public
   wording with `glasshouse ingest commitments --wayback`, then `glasshouse engine
@@ -349,8 +349,8 @@ quotations not in the archived text, and words that assert motive or wrongdoing.
 Cite the version you used:
 
 > Glasshouse (2026). *Glasshouse — institutional accountability evidence dataset
-> (say vs. do)*, version 2026-11-23 [Data set]. Zenodo.
-> https://doi.org/10.5281/zenodo.24486060
+> (say vs. do)*, version 2026-11-29 [Data set]. Zenodo.
+> https://doi.org/10.5281/zenodo.24657219
 
 To refer to the dataset in general (every version), use
 https://doi.org/10.5281/zenodo.24321606. The bundle's `DATASHEET.md` records the

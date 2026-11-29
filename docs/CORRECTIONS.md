@@ -28,6 +28,7 @@ not re-checked per institution. No other file is affected.
 **Fix.** Coverage now counts over the same key as the shipped file (label and
 text), pinned by a test that compares it with the shipped rows. The next release
 carries the corrected figures; published Zenodo files are not changed.
+First corrected in published version 2026-11-29 (doi:10.5281/zenodo.24657219), because the 2026-11-27 build was never published.
 
 ## 2026-11-19: votes restated by an N-PX/A shipped twice
 
