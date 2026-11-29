@@ -455,6 +455,10 @@ def build_datasheet(conn: sqlite3.Connection) -> str:
           for s in season_coverage(conn)],
         "", "## Known gaps (2022-23 legacy lines)",
         *[f"- {g}" for g in known_gaps(conn)],
+        "", "## Known gaps (per manager)",
+        "", "Funds, registrants, years and voting advisers that are not on file or are "
+        "shipped without a voting-adviser label are listed manager by manager in "
+        "`docs/KNOWN-GAPS.md` in the code repository (data frozen 2026-11-29).",
         "", "## Tables", "",
     ]
     for res in pkg["resources"]:

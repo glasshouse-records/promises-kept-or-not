@@ -135,3 +135,10 @@ def test_season_coverage_never_invents_a_season_from_an_unreadable_date(conn):
     assert set(seasons) == {"2023-24", dataset.UNREADABLE_DATE_SEASON}
     assert seasons[dataset.UNREADABLE_DATE_SEASON]["xml_lines"] == 4
     assert seasons["2023-24"]["xml_lines"] == 2
+
+
+def test_datasheet_points_to_the_per_manager_known_gaps_document(conn):
+    """The data freeze moved every open coverage follow-up into docs/KNOWN-GAPS.md;
+    a reader of the bundle must be told it exists, or absence reads as a clean record."""
+    sheet = dataset.build_datasheet(conn)
+    assert "docs/KNOWN-GAPS.md" in sheet
