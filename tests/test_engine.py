@@ -1705,3 +1705,37 @@ def test_an_ordinary_say_on_pay_item_is_not_a_frequency_item():
 def test_coverage_lists_pay_items_per_institution_without_frequency(eng):
     row = next(r for r in eng.coverage()["result"]["institutions"] if r["institution"] == "alpha")
     assert row["pay_items_by_year"] == {2024: 1, 2025: 1}
+
+
+def test_peers_peer_median_is_citable_and_follows_the_s3_definition(eng, monkeypatch):
+    from glasshouse import screens
+    monkeypatch.setattr(screens, "MIN_OVERLAP", 1)
+    r = eng.peers(query="climate transition", min_managers=2)["result"]
+    pm = r["peer_median"]
+    assert pm["rate"] == 1.0 and pm["n_peers"] == 3 and "catch-all" in pm["rule"]
+    # the target's own rows are left out of its peer median
+    own = eng.peers(query="climate transition", min_managers=2, institution="alpha")
+    assert own["result"]["peer_median"]["peers"] == ["beta", "gamma"]
+    assert own["result"]["peer_median"]["rate"] == 1.0
+    assert own["result"]["peer_median"]["n_peers"] == 2
+    # thin rows are excluded by the S3 threshold
+    monkeypatch.setattr(screens, "MIN_OVERLAP", 2)
+    assert eng.peers(query="climate transition",
+                     min_managers=2)["result"]["peer_median"]["rate"] is None
+    # desk verify cites peers→peer_median.rate
+    monkeypatch.setattr(screens, "MIN_OVERLAP", 1)
+    ok, detail = desk._check(eng, {"type": "stat", "tool": "peers", "path": "peer_median.rate",
+                                   "args": {"query": "climate transition", "min_managers": 2},
+                                   "equals": 1.0})
+    assert ok and "peer_median.rate = 1.0" in detail
+
+
+def test_peer_median_excludes_catch_alls_and_counts_a_firm_once(eng, monkeypatch):
+    from glasshouse import screens
+    monkeypatch.setattr(screens, "MIN_OVERLAP", 1)
+    row = lambda n, r: {"shared_proposals": n, "support_rate": r}   # noqa: E731
+    table = {"a/KEYA": row(40, 0.2), "b/KEYB": row(50, 0.4), "c/EXTERNAL": row(90, 0.9),
+             "d/unlabelled": row(90, 0.9), "e/UNRESOLVED": row(90, 0.9),
+             "f/KEYA": row(10, 0.8)}                  # same firm as a/KEYA: counted once
+    pm = eng._peer_median(table, None)
+    assert pm["peers"] == ["a/KEYA", "b/KEYB"] and pm["rate"] == 0.3 and pm["n_peers"] == 2

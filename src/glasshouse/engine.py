@@ -35,6 +35,7 @@ import json
 import logging
 import re
 import sqlite3
+import statistics
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -542,6 +543,8 @@ def _norm_cik(cik) -> str:
 UNLABELLED = "unlabelled"
 UNDATED = "UNDATED"     # a vote line whose meeting date cannot place it in a dated rule
 EXTERNAL = "EXTERNAL"   # series advised by an outside manager: no archived policy governs it
+# Adviser keys that are catch-all buckets, not a manager (shared with screens.CATCH_ALL).
+CATCH_ALL = frozenset({"UNRESOLVED", EXTERNAL, UNLABELLED})
 
 
 def _ro(path: Path) -> sqlite3.Connection:
@@ -1628,14 +1631,17 @@ class Engine:
                                  if o["shared_proposals"] else None)
         table = dict(sorted(out.items(), key=lambda kv: (kv[1]["support_rate"] is None,
                                                          kv[1]["support_rate"] or 0)))
+        peer_median = self._peer_median(table, self._inst(institution))
         table = self._only_group(table, institution, adviser)
         return _env("peers", _clean(theme=theme, query=query, year=year, since=since,
                                     until=until, min_managers=min_managers,
                                     institution=institution, adviser=adviser),
                     {"shared_proposals": len(shared), "candidate_proposals": len(by_ballot),
-                     "managers": table,
+                     "managers": table, "peer_median": peer_median,
                      **_collapse_note(len(raw), ballots)},
                     [*_ENTITY_NOTE, SHARE_CLASS_CAVEAT, *self._basis("proposals", "p", join, w, p),
+                     "`peer_median.rule` states which rows enter the peer median; cite "
+                     "`peer_median.rate`, never a median computed by hand from `managers`.",
                      "Proposals are matched across managers by company, meeting date and "
                      "wording. Matching is strict, so some identical proposals go "
                      "unmatched; no two different proposals are merged.",
@@ -1643,6 +1649,33 @@ class Engine:
                      "rows are comparable in kind but not over identical sets.",
                      "`split_or_unvoted_not_counted` proposals are outside that manager's "
                      "rate; if it is large relative to `shared_proposals`, say so."])
+
+    def _peer_median(self, table: dict, target_iid) -> dict:
+        """Median support_rate over comparable advisers, by the S3 definition: catch-all
+        entities out, a peer needs >= screens.MIN_OVERLAP shared proposals, one firm once
+        (the entity with most shared proposals). The target institution's own rows, and
+        any entity of the same firm, are excluded."""
+        from . import screens  # lazy: screens imports this module
+        firm_keys = screens._firm_keys(self)
+        floor = screens.MIN_OVERLAP
+        own = {screens.firm_of(e, firm_keys) for e in table
+               if target_iid and screens._split_entity(e)[0] == target_iid}
+        eligible = [(e, v) for e, v in table.items()
+                    if v["support_rate"] is not None and not screens.is_catch_all(e)
+                    and v["shared_proposals"] >= floor
+                    and not (target_iid and screens._split_entity(e)[0] == target_iid)
+                    and screens.firm_of(e, firm_keys) not in own]
+        keep: dict[str, tuple] = {}
+        for e, v in sorted(eligible, key=lambda x: (-x[1]["shared_proposals"], x[0])):
+            keep.setdefault(screens.firm_of(e, firm_keys), (e, v))
+        rates = [v["support_rate"] for _, v in keep.values()]
+        return {"rate": round(statistics.median(rates), 4) if rates else None,
+                "n_peers": len(rates), "peers": sorted(e for e, _ in keep.values()),
+                "rule": f"median of each comparable adviser's support_rate; excludes "
+                        f"catch-all entities ({', '.join(sorted(CATCH_ALL))}), requires "
+                        f">= {floor} shared proposals, counts one firm once (the entity "
+                        "with most shared proposals), excludes the target institution's "
+                        "own firm when `institution` is given; same definition as screen S3"}
 
     def ballot(self, proposal_id: int) -> dict:
         """One proposal: how every tracked manager voted on it."""

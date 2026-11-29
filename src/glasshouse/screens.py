@@ -93,7 +93,7 @@ MIN_MATCH_RATE = 0.5
 
 # Adviser keys that are catch-all buckets, not a manager: never a peer, never a comparison
 # group, never an entity. (engine.UNLABELLED, engine.EXTERNAL, and the config key UNRESOLVED.)
-CATCH_ALL = frozenset({"UNRESOLVED", engine.EXTERNAL, engine.UNLABELLED})
+CATCH_ALL = engine.CATCH_ALL
 
 # Proposal wordings whose direction is uncertain (does FOR mean more or less of the theme?):
 # direction uncertain, check sponsor. Excluded from S3/S5 rates by default and counted;
