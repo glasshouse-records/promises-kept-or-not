@@ -12,8 +12,14 @@ V2  A fund heading is a `<p>` whose style has `border-top: Black`, or a one-valu
     whitespace collapsed. A table end clears the fund.
 V3  A meeting is five consecutive rows: issuer; `Ticker: X` (X may be empty); `Primary CUSIP: X`
     (letters/digits); `Meeting Date: DD-Mon-YY` (a real date); the V1 header. Any deviation
-    kills the meeting (counted). A meeting that opens with `Shareholder meeting date:` is the
-    filing's other layout (SEC captions, text before proponent): counted, never read.
+    kills the meeting (counted).
+C1  The filing's second table (SEC captions) is dispatched per meeting by its CUSIP line:
+    `CUSIP: X` (not `Primary CUSIP:`) then `Shareholder meeting date: DD-Mon-YY`, then the
+    header row CAPTION_HEADER (the five SEC caption sentences: matter | proposed by | cast? |
+    how cast | for/against management). Each meeting matches exactly one contract; an identity
+    of one with the header of the other is `drop_meeting_layout`, never read.
+C2  A caption row has five values in the order text, proponent, Voted, vote, against; the same
+    closed vocabularies and drops as V4 apply.
 V4  A proposal row has exactly five non-empty values: proponent (Management | Shareholder),
     proposal text, vote instruction (closed list), Voted (Yes | No), Vote Against Management
     (Yes | No). Anything else is dropped and counted. Voted = No: nothing was cast, dropped.
@@ -33,6 +39,11 @@ from datetime import datetime
 
 LEGACY_FORMAT = "voteinstr"
 HEADER = ("Proponent", "Proposal Text", "Vote Instruction", "Voted", "Vote Against Management")
+CAPTION_HEADER = ("Brief identification of matter voted on",
+                  "Whether the matter voted on was proposed by the issuer or by a security holder",
+                  "Whether the Fund cast its vote on the matter",
+                  "How the Fund cast its vote on the matter",
+                  "Whether the Fund voted for or against management")
 VOTES = ("For", "Against", "Abstain", "Withhold", "One Year", "Two Years", "Three Years")
 _PROPONENTS = ("Management", "Shareholder")
 _YES_NO = ("Yes", "No")
@@ -105,8 +116,8 @@ def _run(text: str) -> tuple[list[dict], Counter]:
     stats: Counter = Counter()
     out: list[dict] = []
     fund: str | None = None
-    ident: dict | None = None        # the meeting being identified: issuer, ticker, sid, date
-    mode: dict | None = None         # the open V meeting (identity fields), or None
+    ident: dict | None = None        # the meeting being identified: issuer, ticker, sid, date, lay
+    mode: dict | None = None         # the open meeting (identity fields + layout), or None
 
     def kill(reason: str) -> None:
         nonlocal ident, mode
@@ -124,31 +135,38 @@ def _run(text: str) -> tuple[list[dict], Counter]:
         if len(vals) == 1 and banner:
             fund, ident, mode = vals[0], None, None
             continue
-        if tuple(vals) == HEADER:
+        if tuple(vals) in (HEADER, CAPTION_HEADER):
+            lay = "V" if tuple(vals) == HEADER else "C"
             if ident is not None and "skip" in ident:
                 ident = None
-            elif ident is not None and len(ident) == 4 and fund:
-                mode = ident
+            elif ident is not None and "date" in ident and fund:
+                if ident["lay"] == lay:
+                    mode = ident
+                    stats["meetings"] += 1
+                else:                       # identity of one table, header of the other
+                    stats["drop_meeting_layout"] += 1
                 ident = None
-                stats["meetings"] += 1
             else:
                 kill("drop_meeting_identity" if fund else "drop_meeting_no_fund")
             continue
         if len(vals) == 1:
             v = vals[0]
-            if ident is not None and "skip" in ident:          # a dead or other-layout meeting
+            if ident is not None and "skip" in ident:          # a dead meeting
                 if v.startswith(("Shareholder meeting date:", "Meeting Date:", "Ticker:")):
                     continue
             elif ident is not None:                            # a meeting is being identified
-                steps = len(ident)
-                want = {1: "Ticker:", 2: "Primary CUSIP:", 3: "Meeting Date:"}[steps]
+                steps = len([k for k in ident if k != "lay"])
+                if steps == 2:                                 # the CUSIP line names the layout
+                    lay = ("V" if v.startswith("Primary CUSIP:")
+                           else "C" if v.startswith("CUSIP:") else None)
+                    want = {"V": "Primary CUSIP:", "C": "CUSIP:"}.get(lay, "Primary CUSIP:")
+                    if lay:
+                        ident["lay"] = lay
+                else:
+                    want = {1: "Ticker:", 3: ("Meeting Date:" if ident.get("lay") == "V"
+                                              else "Shareholder meeting date:")}[steps]
                 got = _label(vals, want)
                 if got is None:
-                    if steps == 2 and v.startswith("CUSIP:"):  # SEC-caption layout: not read
-                        ident = {"skip": True}
-                        mode = None
-                        stats["other_layout_meeting"] += 1
-                        continue
                     if v.startswith(("Ticker:", "Primary CUSIP:", "CUSIP:", "Meeting Date:",
                                      "Shareholder meeting date:")):
                         kill("drop_meeting_identity")
@@ -170,11 +188,14 @@ def _run(text: str) -> tuple[list[dict], Counter]:
             ident, mode = {"issuer": v}, None                  # a fresh issuer line
             continue
         if mode is None:
-            continue                                           # other layout, or furniture
+            continue                                           # furniture
         if len(vals) != 5:
             stats["drop_row_columns"] += 1
             continue
-        who, prop, vote, voted, against = vals
+        if mode["lay"] == "V":
+            who, prop, vote, voted, against = vals
+        else:
+            prop, who, voted, vote, against = vals
         if (who not in _PROPONENTS or vote not in VOTES or voted not in _YES_NO
                 or against not in _YES_NO):
             stats["drop_row_vocabulary"] += 1

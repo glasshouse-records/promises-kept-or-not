@@ -43,6 +43,7 @@ def _doc(*parts, fund="First Trust Demo ETF"):
 
 def test_real_excerpt_is_recognised():
     assert V.is_voteinstr(TEXT)
+    assert V.CAPTION_HEADER[0] == "Brief identification of matter voted on"
     assert legacy_iss.doc_format(TEXT) == "voteinstr"
     assert legacy_iss.detect_format({"a.htm": TEXT}) == "voteinstr"
 
@@ -79,7 +80,8 @@ def test_real_excerpt_rows():
     assert all(tuple(r) == KEYS for r in rows)
     funds = {r["fund_heading"] for r in rows}
     assert funds == {"First Trust EIP Carbon impact etf",
-                     "First Trust North American Energy infrastructure FUND"}
+                     "First Trust North American Energy infrastructure FUND",
+                     "FT CBOE Vest S&P 500\u00ae Dividend Aristocrats Target Income ETF\u00ae"}
     njr = [r for r in rows if r["issuer_name"] == "New Jersey Resources Corporation"]
     assert [r["proposal_text"] for r in njr][:2] == ["Elect Director Michael A. O'Sullivan",
                                                      "Elect Director Jane M. Kenny"]
@@ -90,8 +92,14 @@ def test_real_excerpt_rows():
     assert first["for_against"] == "No" and first["proposal_id"] == ""
     epd = [r for r in rows if r["ticker"] == "EPD"]
     assert epd and epd[0]["meeting_date"] == "11/22/2022"
-    assert not [r for r in rows if r["ticker"] == "LIN"]          # other layout: not read
-    assert st["meetings"] == 2 and st["other_layout_meeting"] == 1
+    lin = [r for r in rows if r["ticker"] == "LIN"]               # the SEC-caption layout
+    assert [r["proposal_text"] for r in lin][:2] == ["Elect Director Stephen F. Angel",
+                                                     "Elect Director Sanjiv Lamba"]
+    assert len(lin) == 6 and {r["fund_heading"] for r in lin} == {
+        "FT CBOE Vest S&P 500\u00ae Dividend Aristocrats Target Income ETF\u00ae"}
+    assert (lin[0]["security_id"], lin[0]["meeting_date"]) == ("G5494J103", "07/25/2022")
+    assert (lin[0]["proponent"], lin[0]["vote"], lin[0]["for_against"]) == ("Management", "For", "No")
+    assert st["meetings"] == 3 and st["other_layout_meeting"] == 0
     assert st["rows"] == len(rows)
 
 
@@ -162,6 +170,82 @@ def test_no_activity_paragraph_is_not_a_proposal():
 def test_parse_is_deterministic_and_stats_match_rows():
     assert V.parse(TEXT) == V.parse(TEXT)
     assert V.parse_stats(TEXT)["rows"] == len(V.parse(TEXT))
+
+
+# -- the SEC-caption table of the same filing (contract C) ---------------------
+
+def _caphdr():
+    return _tr(*V.CAPTION_HEADER[:1], "&nbsp;", *V.CAPTION_HEADER[1:2], "&nbsp;",
+               *V.CAPTION_HEADER[2:3], "&nbsp;", *V.CAPTION_HEADER[3:4], "&nbsp;",
+               *V.CAPTION_HEADER[4:])
+
+
+def _cap_prop(text="Elect Director A", who="Management", voted="Yes", vote="For", against="No"):
+    return _tr(text, "&nbsp;", who, "&nbsp;", voted, "&nbsp;", vote, "&nbsp;", against)
+
+
+def _cap_meeting(issuer="Cap Co", tick="CAP", cusip="G5494J103", date="25-Jul-22", props=(),
+                 hdr=None):
+    return (_tr(issuer) + _tr(f"Ticker: {tick}") + _tr(f"CUSIP: {cusip}")
+            + _tr(f"Shareholder meeting date: {date}") + _tr("&nbsp;")
+            + (hdr or _caphdr()) + "".join(props))
+
+
+def test_caption_meeting_is_read_in_its_own_column_order():
+    doc = _doc(_cap_meeting(props=[_cap_prop(), _cap_prop("Report on X", "Shareholder",
+                                                          "Yes", "Against", "No")]))
+    rows = V.parse(doc)
+    assert [(r["proposal_text"], r["proponent"], r["vote"], r["for_against"]) for r in rows] == [
+        ("Elect Director A", "Management", "For", "No"),
+        ("Report on X", "Shareholder", "Against", "No")]
+    assert (rows[0]["issuer_name"], rows[0]["ticker"], rows[0]["security_id"],
+            rows[0]["meeting_date"]) == ("Cap Co", "CAP", "G5494J103", "07/25/2022")
+    assert V.parse_stats(doc)["meetings"] == 1
+
+
+def test_both_layouts_in_one_document_dispatch_per_meeting_without_double_reading():
+    doc = _doc(_meeting(props=[_prop(text="V one")]), _cap_meeting(props=[_cap_prop("C one")]),
+               _meeting("Again", props=[_prop(text="V two")]))
+    rows = V.parse(doc)
+    assert [r["proposal_text"] for r in rows] == ["V one", "C one", "V two"]
+    assert V.parse_stats(doc)["meetings"] == 3
+
+
+def test_a_header_of_the_wrong_layout_kills_the_meeting():
+    # V identity (Primary CUSIP / Meeting Date) with the caption header, and the reverse
+    v_ident_cap_hdr = (_tr("Acme") + _tr("Ticker: A") + _tr("Primary CUSIP: 000000000")
+                       + _tr("Meeting Date: 25-Jan-23") + _caphdr() + _cap_prop())
+    cap_ident_v_hdr = (_tr("Acme") + _tr("Ticker: A") + _tr("CUSIP: 000000000")
+                       + _tr("Shareholder meeting date: 25-Jan-23") + _hdr() + _prop())
+    for bad in (v_ident_cap_hdr, cap_ident_v_hdr):
+        doc = _doc(bad, _cap_meeting("Good", props=[_cap_prop()]))
+        assert [r["issuer_name"] for r in V.parse(doc)] == ["Good"]
+        assert V.parse_stats(doc)["drop_meeting_identity"] >= 1 or \
+            V.parse_stats(doc)["drop_meeting_layout"] >= 1
+
+
+def test_caption_bad_identity_kills_the_meeting():
+    for bad in (_cap_meeting(date="24-May-2023", props=[_cap_prop()]),
+                _cap_meeting(date="31-Feb-23", props=[_cap_prop()]),
+                _cap_meeting(cusip="", props=[_cap_prop()])):
+        doc = _doc(bad, _cap_meeting("Good", props=[_cap_prop()]))
+        assert [r["issuer_name"] for r in V.parse(doc)] == ["Good"]
+
+
+def test_caption_unknown_values_dropped_and_not_voted_counted():
+    doc = _doc(_cap_meeting(props=[_cap_prop(who="Issuer"), _cap_prop(vote="Maybe"),
+                                   _cap_prop(voted="Maybe"), _cap_prop(against="Maybe"),
+                                   _cap_prop(voted="No"), _cap_prop("Kept")]))
+    assert [r["proposal_text"] for r in V.parse(doc)] == ["Kept"]
+    st = V.parse_stats(doc)
+    assert st["drop_row_vocabulary"] == 4 and st["drop_not_voted"] == 1
+
+
+def test_caption_column_order_is_not_confused_with_the_other_layout():
+    # a caption row (text, proponent, voted, vote, against) must never be read as
+    # (proponent, text, vote, voted, against)
+    doc = _doc(_meeting(props=[_cap_prop()]))
+    assert V.parse(doc) == [] and V.parse_stats(doc)["drop_row_vocabulary"] == 1
 
 
 # -- quarantine ----------------------------------------------------------------

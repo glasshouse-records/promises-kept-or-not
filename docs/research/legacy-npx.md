@@ -475,3 +475,14 @@ Rules (V1-V4; the module docstring is the normative text):
 - V4 A proposal has exactly five values, closed vocabularies; `Voted = No` is dropped. No
   recommendation is printed, so `rec` is '' (never inferred); Yes/No against-management is kept
   as printed in `for_against`.
+
+### Vote Instruction amendment C (2026-11-29): the SEC-caption table of the same filing
+
+The 108 other meetings of 0001445546-23-005285 print `CUSIP:` / `Shareholder meeting date:`
+and a header of the five SEC caption sentences, columns text | proponent | Voted | vote |
+against management. No other legacy parser's header matches it (checked: iss, iss_html,
+issueno, regvoted, fedflat, dodgecox all need other labels), so it is a new contract in the
+same module, dispatched per meeting (rules C1/C2 in the module docstring). Dry-run on the
+cached filing: 261 meetings (153 + 108), 5,347 rows, five funds, 11 rows dropped for a
+missing vote cell, 2 meetings dropped for the typo dates; no meeting is read twice. Identical
+rows inside one meeting are the filing's own (no item numbers are printed).
