@@ -120,7 +120,7 @@ Votes join to their filing by `votes.accession = filings.accession`, and to the 
 
 ### Measured accuracy (random-sample audit)
 
-[TO BE FILLED from docs/ACCURACY.md]
+A seeded random sample of the shipped vote lines was re-checked against the SEC filing each line cites (seed 20261130; docs/ACCURACY.md) <!-- ACCURACY.md: Reproduce -->. For 400 lines drawn from the 37,351,573 lines read from XML N-PX filings, an independent parser written for the audit (sharing no code with ingestion) compared CUSIP, meeting date, vote description, vote cast, shares voted, management recommendation and fund series: all 400 matched, giving an exact Clopper-Pearson 95% upper bound on the error rate of 0.92% <!-- ACCURACY.md: Results, xml -->. For 100 lines drawn from the 12,211,684 lines read from 2022-23 text filings, a weaker check (issuer name and vote cast present in the cited filing's meeting block) found all 100 consistent, an upper bound of 3.62% <!-- ACCURACY.md: Results, legacy -->. The first pass of the check reported 12 non-matching lines; on inspection, 10 were filings the SEC server did not return in time and 2 were say-on-pay frequency votes printed as "One Year" and stored as "1 YEAR"; the checker was corrected and the retry matched every line. The audit measures agreement with the filings, not the filings' own accuracy, and did not sample adviser attributions.
 
 ## Usage Notes
 

@@ -140,3 +140,14 @@ def test_unreachable_filing_is_unchecked_not_an_error(tmp_path):
                     "fields": "fetch_error:RetryError", "url": "u", "strength": "full"})
     s = audit.build_summary(tmp_path)["strata"]["xml"]
     assert s["checked"] == 2 and s["errors"] == 0 and s["unchecked"] == 1
+
+
+def test_accuracy_doc_states_only_what_was_sampled():
+    """No label claim when no labels were drawn; the reproduce line carries the real sizes."""
+    from glasshouse import audit
+    s = {"seed": 7, "release": "2026-11-29", "sizes": {"xml": 400, "legacy": 100, "labels": 0},
+         "strata": {"xml": {"frame_size": 10, "checked": 400, "errors": 0,
+                            "error_rate": 0.0, "upper_95": 0.0092}}}
+    doc = audit.render_accuracy(s, "data/audit/x/")
+    assert "human judged" not in doc and "not sampled" in doc
+    assert "--n 400 --n-legacy 100 --n-labels 0 --seed 7" in doc

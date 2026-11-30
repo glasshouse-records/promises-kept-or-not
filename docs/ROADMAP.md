@@ -134,15 +134,16 @@ Goal: turn the engine from "can answer a question" into "surfaces the questions 
 
 ## 6. Trust, use and upkeep (opened 2026-11-30, data stays frozen)
 Goal: make the published dataset credible, easy to use and maintainable, without adding coverage.
-- [ ] (a) Measured accuracy: seeded random sample of shipped vote lines (XML, 2022-23 legacy) and adviser labels, checked against the SEC filings by an independent parser; error rate with a 95% upper bound in docs/ACCURACY.md, then in the DATASHEET.
-- [ ] (b) Zero-install browser explorer over the release (DuckDB-WASM, static, GitHub Pages later; enabling Pages is the owner's).
-- [ ] (c) One planned update a year: `scripts/annual.sh` (dry-run by default) + docs/ANNUAL-UPDATE.md, aligned to the 31 August N-PX deadline.
-- [ ] (d) One-page review sheet per draft (`python -m glasshouse.desk_sheet --all`), to make owner review fast.
-- [ ] (e) Journal data descriptor (Scientific Data format) in docs/paper/; submission is the owner's.
-- [ ] (f) Engine query server reopens a rebuilt engine.db (it served stale numbers for days).
-- [ ] (g) Wire the new modules into the `glasshouse` CLI once (a)-(d) land.
-- [ ] (h) Public error-report form (GitHub issue template) feeding docs/CORRECTIONS.md.
-- [ ] (i) Draft right-of-reply policy (how a named manager responds before any finding is used); the decision is the owner's.
+- [x] (a) 2026-11-30 Measured accuracy (daf9fc8 + fixes): seed 20261130, 400 XML lines all match (95% upper bound 0.92%), 100 legacy lines all consistent under the weaker text check (3.62%); first pass flagged 12, all checker faults (10 SEC timeouts, 2 'One Year' vs '1 YEAR'), fixed with tests. docs/ACCURACY.md; filled into the paper. Was: Measured accuracy: seeded random sample of shipped vote lines (XML, 2022-23 legacy) and adviser labels, checked against the SEC filings by an independent parser; error rate with a 95% upper bound in docs/ACCURACY.md, then in the DATASHEET.
+- [x] (b) 2026-11-30 (21b44f6, b111071) checked in a real browser at desktop and 375px dark; 64 institutions, catch-all keys last and labelled. `glasshouse explore`. Hosting on GitHub Pages is the owner's switch. Was: Zero-install browser explorer over the release (DuckDB-WASM, static, GitHub Pages later; enabling Pages is the owner's).
+- [x] (c) 2026-11-30 (504a0ec, 7a0fc51) dry-run checked by hand: order, locks, no side effects; upload steps match the 2026-11-29 procedure. Was: One planned update a year: `scripts/annual.sh` (dry-run by default) + docs/ANNUAL-UPDATE.md, aligned to the 31 August N-PX deadline.
+- [x] (d) 2026-11-30 (98b8191, 3925523) 11 sheets; stale label numbers flagged, reproduce commands, 12 key claims max. `glasshouse desk sheet --all`. Was: One-page review sheet per draft (`python -m glasshouse.desk_sheet --all`), to make owner review fast.
+- [x] (e) 2026-11-30 (923034f) every number sourced in an HTML comment; accuracy section filled. Was: Journal data descriptor (Scientific Data format) in docs/paper/; submission is the owner's.
+- [x] (f) 2026-11-30 (422c81b) reopens on inode/mtime/size change, test replaces the file. Was: Engine query server reopens a rebuilt engine.db (it served stale numbers for days).
+- [x] (g) 2026-11-30 `glasshouse audit|explore|desk sheet` pass through to the modules (test_cli_passthrough). Was: Wire the new modules into the `glasshouse` CLI once (a)-(d) land.
+- [x] (h) 2026-11-30 `.github/ISSUE_TEMPLATE/data-error.yml`; README and CORRECTIONS point to it. Was: Public error-report form (GitHub issue template) feeding docs/CORRECTIONS.md.
+- [x] (i) 2026-11-30 docs/RIGHT-OF-REPLY.md drafted; open choices marked [OWNER DECIDES]. Was: Draft right-of-reply policy (how a named manager responds before any finding is used); the decision is the owner's.
+- [ ] (j) Adviser-attribution audit: `audit sample --n-labels 100` (the sampler took over 10 min on the real ledger; speed it up), then a reviewer judges each label's cited evidence.
 - Later, at the yearly update only: LEI identifiers for managers and companies; vote outcomes (passed/failed).
 
 ## Owner only (waiting, never auto-actioned)
