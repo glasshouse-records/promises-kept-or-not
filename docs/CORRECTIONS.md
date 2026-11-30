@@ -10,7 +10,7 @@ Each confirmed report is recorded here.
 
 ## 2026-11-30: voting-choice funds carried a single adviser key
 
-**What was wrong.** In v2026-11-29 and earlier, lines of 29 voting-choice fund series
+**What was wrong.** In v2026-11-29 and earlier, lines of 32 voting-choice fund series
 (Vanguard Investor Choice participants) carried a single adviser key (VANGUARD, VPM or
 VCM) although shareholders could direct their pro-rata share of each vote to other
 policies (Company Board-Aligned, Egan-Jones Wealth-Focused, Glass Lewis ESG, Mirror).
@@ -19,21 +19,22 @@ voted under Vanguard's own policy. Evidence: SAI Appendix B
 (https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm) and the
 497 supplements cited per fund in `config/institutions.yaml`.
 
-**Which releases, how many lines.** v2026-11-29 and earlier: `<N lines>` lines of 29
-series carried the wrong key. Each series is UNRESOLVED from the earliest SEC filing
+**Which releases, how many lines.** v2026-11-29 and earlier: 1,346,775 shipped lines of 32
+series (of 5,745,763 Vanguard lines; 2.7% of all 49,563,257) carried a key that
+claimed one policy: 392,078 VANGUARD, 738,517 VPM, 216,180 VCM. Each series is UNRESOLVED from the earliest SEC filing
 that names it as participating (2023-02-01, 2023-12-05, 2024-11-18, 2025-05-29,
 2025-10-21 or 2026-01-14); dates are filing dates, not pilot windows, so lines in the
 gaps between pilots are UNRESOLVED too.
 
 **Effect.** Only the `adviser_key` of those lines and the groupings built on it
 (engine tools, policy-versus-vote comparisons for Vanguard) were affected; the votes
-themselves (issuer, proposal, shares, how voted) are as filed. Three further funds
-that Appendix B lists as "S&P Mid-Cap 600" (the Small-Cap 600 funds S000030017,
-S000030018, S000030019) were not re-keyed because the name in the filing does not match
-a fund; they are listed in the registry notes.
+themselves (issuer, proposal, shares, how voted) are as filed. Three of the 32 are
+listed in Appendix B and the 497 as "S&P Mid-Cap 600", a name no Vanguard fund has;
+they are the trust's only 600 funds (Small-Cap 600: S000030017, S000030018, S000030019)
+and are included, since removing a label cannot make a false claim.
 
 **Fix.** Participating series now resolve to UNRESOLVED from their participation date,
-pinned by `tests/test_voting_choice_attribution.py`. The next release carries the
+pinned by `tests/test_voting_choice_attribution.py`. Release v2026-11-30 carries the
 corrected keys; published Zenodo files are not changed.
 
 ## 2026-11-24: COVERAGE.json undercounted policy versions
