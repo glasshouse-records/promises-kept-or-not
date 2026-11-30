@@ -139,8 +139,7 @@ def sample_labels(conn, n: int, seed: int, institutions: dict | None = None,
     rules, split = release.adviser_context(conn, institutions)
     if not split:
         return [], 0
-    cond = f"({shipped_sql()})"
-    _, lo, hi = conn.execute(f"SELECT COUNT(*), MIN(id), MAX(id) FROM votes WHERE {cond}").fetchone()
+    lo, hi = conn.execute("SELECT MIN(id), MAX(id) FROM votes").fetchone()   # rowid bounds, instant
     rng = random.Random(f"{seed}:labels")
     out: list[dict] = []
     seen: set[int] = set()
