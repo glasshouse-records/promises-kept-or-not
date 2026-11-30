@@ -13,19 +13,62 @@ Nothing here publishes or sends. A filed draft is an unverified lead until
 
 from __future__ import annotations
 
+import inspect
 import json
+import os
 import re
 
 from . import desk, engine
 
 
+class EngineHandle:
+    """Holds the Engine and reopens it when `engine build` replaces engine.db
+    (a new inode), so a long-lived server never serves a deleted file."""
+
+    def __init__(self, engine_path=engine.ENGINE_PATH, ledger_path=engine.DB_PATH):
+        self._paths = (engine_path, ledger_path)
+        self._eng = None
+        self._sig = None
+
+    def _stat(self):
+        st = os.stat(self._paths[0])
+        return (st.st_ino, st.st_mtime_ns, st.st_size)
+
+    def current(self) -> engine.Engine:
+        sig = self._stat()  # one stat per call
+        if self._eng is None or sig != self._sig:
+            old = self._eng
+            self._eng = engine.Engine(*self._paths)
+            self._sig = sig
+            if old is not None:
+                old.db.close()
+                old.ledger.close()
+        return self._eng
+
+
 def main() -> None:
+    import functools
+
     from mcp.server.fastmcp import FastMCP
 
     mcp = FastMCP("glasshouse-engine")
-    eng = engine.Engine()
+    handle = EngineHandle()
+    handle.current()  # fail fast if not built
+
+    def bind(name: str):
+        method = getattr(engine.Engine, name)
+
+        @functools.wraps(method)
+        def tool(*args, **kwargs):
+            return getattr(handle.current(), name)(*args, **kwargs)
+        return tool
+
     for name in engine.TOOLS:
-        mcp.tool(name=name)(getattr(eng, name))
+        fn = bind(name)
+        # drop `self` from the advertised signature
+        sig = inspect.signature(fn)
+        fn.__signature__ = sig.replace(parameters=list(sig.parameters.values())[1:])
+        mcp.tool(name=name)(fn)
 
     @mcp.tool()
     def file_draft(draft_json: str) -> str:
