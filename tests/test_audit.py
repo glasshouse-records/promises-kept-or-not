@@ -151,3 +151,23 @@ def test_accuracy_doc_states_only_what_was_sampled():
     doc = audit.render_accuracy(s, "data/audit/x/")
     assert "human judged" not in doc and "not sampled" in doc
     assert "--n 400 --n-legacy 100 --n-labels 0 --seed 7" in doc
+
+
+def test_unsupported_label_is_not_a_pass(tmp_path):
+    """A label the evidence cannot prove is reported, and a strict bound counts it as wrong;
+    UNCHECKED labels are left out of the denominator."""
+    import csv
+    import json
+    (tmp_path / "meta.json").write_text(json.dumps({"seed": 1, "strata": {}, "labels": 4}))
+    (tmp_path / "results.csv").write_text("stratum,status\n")
+    with open(tmp_path / "labels.csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, ["vote_id", "verdict"])
+        w.writeheader()
+        w.writerows([{"vote_id": 1, "verdict": "CORRECT"}, {"vote_id": 2, "verdict": "CORRECT"},
+                     {"vote_id": 3, "verdict": "UNSUPPORTED"}, {"vote_id": 4, "verdict": "UNCHECKED"}])
+    a = audit.build_summary(tmp_path)["strata"]["attribution"]
+    assert a["checked"] == 3 and a["errors"] == 0 and a["unsupported"] == 1 and a["unchecked"] == 1
+    assert a["upper_95_strict"] == audit.clopper_pearson_upper(1, 3) > a["upper_95"]
+    doc = audit.render_accuracy({"seed": 1, "sizes": {"labels": 4},
+                                 "strata": {"attribution": a}}, "d/")
+    assert "1 could not be proven" in doc

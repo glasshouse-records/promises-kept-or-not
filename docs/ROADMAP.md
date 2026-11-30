@@ -143,7 +143,8 @@ Goal: make the published dataset credible, easy to use and maintainable, without
 - [x] (g) 2026-11-30 `glasshouse audit|explore|desk sheet` pass through to the modules (test_cli_passthrough). Was: Wire the new modules into the `glasshouse` CLI once (a)-(d) land.
 - [x] (h) 2026-11-30 `.github/ISSUE_TEMPLATE/data-error.yml`; README and CORRECTIONS point to it. Was: Public error-report form (GitHub issue template) feeding docs/CORRECTIONS.md.
 - [x] (i) 2026-11-30 docs/RIGHT-OF-REPLY.md drafted; open choices marked [OWNER DECIDES]. Was: Draft right-of-reply policy (how a named manager responds before any finding is used); the decision is the owner's.
-- [ ] (j) Adviser-attribution audit: `audit sample --n-labels 100` (the sampler took over 10 min on the real ledger; speed it up), then a reviewer judges each label's cited evidence.
+- [x] (j) 2026-11-30 100 labels (seed 20261130, 46 rules, 19 families; the draw takes 3 min, no speed-up needed) judged by a reviewer against fund-specific SEC filings: 95 proven, 0 contradicted, 5 not provable (all Vanguard Investor Choice funds); bound 3.62%, 11.28% counting the 5 as wrong. In docs/ACCURACY.md; follow-ups in KNOWN-GAPS. Was: Adviser-attribution audit: `audit sample --n-labels 100`, then a reviewer judges each label's cited evidence.
+- [ ] (k) Possible data error, reopens the freeze only if confirmed: Vanguard Investor Choice series (2026 SAI Appendix B) keep a single VANGUARD/VPM/VCM key although shareholders may direct their votes to other policies; iShares' equivalent is UNRESOLVED. Measure how many shipped lines, check how the N-PX reports investor-directed shares, and if they cannot be told apart key those series UNRESOLVED from the date each joined (registry change, test first), recorded in CORRECTIONS.md for the next version.
 - Later, at the yearly update only: LEI identifiers for managers and companies; vote outcomes (passed/failed).
 
 ## Owner only (waiting, never auto-actioned)

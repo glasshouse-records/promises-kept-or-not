@@ -432,18 +432,33 @@ def build_summary(d: Path) -> dict:
                      "weaker: issuer name and vote word present in the filing text"}
     lp = d / "labels.csv"
     if lp.exists():
-        judged = [r for r in csv.DictReader(open(lp, newline="")) if r["verdict"].strip()]
-        wrong = sum(r["verdict"].strip().upper() in ("INCORRECT", "WRONG", "NO") for r in judged)
+        verdicts = [r["verdict"].strip().upper() for r in csv.DictReader(open(lp, newline=""))
+                    if r["verdict"].strip()]
+        judged = [v for v in verdicts if v != "UNCHECKED"]   # no evidence read: not in denominator
+        wrong = sum(v in ("INCORRECT", "WRONG", "NO") for v in judged)
+        unsup = sum(v == "UNSUPPORTED" for v in judged)     # evidence silent: never a pass
         if judged:
             out["strata"]["attribution"] = {
-                "checked": len(judged), "errors": wrong, "error_rate": wrong / len(judged),
+                "checked": len(judged), "errors": wrong, "unsupported": unsup,
+                "unchecked": len(verdicts) - len(judged), "error_rate": wrong / len(judged),
                 "upper_95": clopper_pearson_upper(wrong, len(judged)),
+                "upper_95_strict": clopper_pearson_upper(wrong + unsup, len(judged)),
                 "check": "human reviewer judged the cited evidence"}
     return out
 
 
 def _pct(x: float) -> str:
     return f"{100 * x:.2f}%"
+
+
+def _attribution_note(s: dict) -> str:
+    a = s["strata"].get("attribution")
+    if not a:
+        return ""
+    return (f"Adviser attribution: of {a['checked']} labels judged, {a['errors']} were contradicted "
+            f"by the evidence and {a.get('unsupported', 0)} could not be proven either way. Counting "
+            f"those as wrong too, the 95% upper bound is {_pct(a.get('upper_95_strict', a['upper_95']))}."
+            "\n\n")
 
 
 def render_accuracy(s: dict, dir_name: str) -> str:
@@ -480,7 +495,7 @@ cited filing (NOT_FOUND). The upper bound is the exact Clopper-Pearson 95% inter
 with 0 errors in 400 lines it is about 0.92%, so even a clean sample cannot rule out errors below
 that rate.
 
-## How the lines were checked
+{_attribution_note(s)}## How the lines were checked
 
 - XML lines: a separate small parser (not the ingest code) finds the matching record in the filing
   and compares CUSIP, meeting date, vote description, how voted, shares voted, management
