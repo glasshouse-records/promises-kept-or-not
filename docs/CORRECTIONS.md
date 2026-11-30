@@ -4,6 +4,10 @@ Every error found in a published release is recorded here: what was wrong, which
 releases carry it, how big it is, and which release fixes it. Published files on
 Zenodo cannot be changed, so earlier versions stay as they were; use the latest.
 
+Found an error? Report it with the "Report a data error" form on the code
+repository's Issues page (github.com/glasshouse-records/promises-kept-or-not/issues/new/choose).
+Each confirmed report is recorded here.
+
 ## 2026-11-24: COVERAGE.json undercounted policy versions
 
 **What was wrong.** In release 2026-11-23 (doi:10.5281/zenodo.24486060),

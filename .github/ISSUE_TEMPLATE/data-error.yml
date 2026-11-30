@@ -1,0 +1,45 @@
+name: Report a data error
+description: A number, vote, date, attribution or link in the dataset that does not match its source.
+title: "[data error] "
+labels: ["data-error"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Every confirmed error is recorded in docs/CORRECTIONS.md with
+        what was wrong, which releases carry it, how big it is and which release
+        fixes it. Please do not include personal data about yourself or anyone else.
+  - type: input
+    id: release
+    attributes:
+      label: Release version
+      description: From the DATASHEET header or the Zenodo record, e.g. 2026-11-29.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Table and row
+      description: Table name and identifying values (e.g. votes, accession 0001234567-25-000123, issuer, meeting date), or the explorer page you were on.
+    validations:
+      required: true
+  - type: textarea
+    id: dataset_says
+    attributes:
+      label: What the dataset says
+    validations:
+      required: true
+  - type: textarea
+    id: source_says
+    attributes:
+      label: What the source says
+      description: Quote the primary source (SEC filing, policy document) as briefly as needed.
+    validations:
+      required: true
+  - type: input
+    id: source_url
+    attributes:
+      label: Link to the source
+      description: The SEC EDGAR filing or archived policy URL.
+    validations:
+      required: true

@@ -357,9 +357,9 @@ https://doi.org/10.5281/zenodo.24321606. The bundle's `DATASHEET.md` records the
 code commit that built it. Metadata: `CITATION.cff`. Steps for a new version:
 [docs/PUBLISHING.md](docs/PUBLISHING.md); open work: [docs/ROADMAP.md](docs/ROADMAP.md).
 
-Corrections: open an issue at
-<https://github.com/glasshouse-records/promises-kept-or-not/issues> with the table,
-the row and the primary-source link. They are applied in a new release and listed in
+Corrections: use the "Report a data error" form at
+<https://github.com/glasshouse-records/promises-kept-or-not/issues/new/choose>; it asks for
+the release, the table and row, and the primary-source link. They are applied in a new release and listed in
 [CHANGELOG.md](CHANGELOG.md). Errors found in published releases, with their size and the
 release that fixes them: [docs/CORRECTIONS.md](docs/CORRECTIONS.md) (2026-11-18: releases
 2026-11-17.2 to 2026-11-18.2 shipped 0.6–0.7% duplicate vote lines). Unverified items: [PENDING_VERIFICATION.md](PENDING_VERIFICATION.md).
