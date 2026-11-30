@@ -70,3 +70,31 @@ def test_page_carries_caveats_and_doi(tmp_path):
     html = (tmp_path / "out" / "index.html").read_text()
     assert "10.5281/zenodo.24657219" in html
     assert "KNOWN-GAPS.md" in html and "not a finding" in html and "line-weighted" in html
+
+
+def _html(tmp_path):
+    explorer.build(_release(tmp_path), tmp_path / "out")
+    return (tmp_path / "out" / "index.html").read_text()
+
+
+def test_catch_all_keys_come_from_engine_and_are_labelled(tmp_path):
+    from glasshouse import engine
+    html = _html(tmp_path)
+    m = re.search(r"const CATCH_ALL = (\[.*?\]);", html)
+    assert m, "page must embed the catch-all list"
+    import json
+    keys = set(json.loads(m.group(1)))
+    assert keys >= set(engine.CATCH_ALL) | {engine.UNDATED}
+    assert "not comparable with any policy" in html
+    assert "no policy applies" in html
+
+
+def test_institution_list_covers_pay_only_institutions(tmp_path):
+    html = _html(tmp_path)
+    assert "FROM pay_decisions" in html or "FROM pay " in html
+    assert "only say-on-pay votes on file" in html
+
+
+def test_inline_favicon(tmp_path):
+    html = _html(tmp_path)
+    assert re.search(r'<link rel="icon" href="data:image/svg\+xml', html)

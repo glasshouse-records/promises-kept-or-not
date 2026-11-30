@@ -12,6 +12,7 @@ hard-coded. The big files (votes, director_decisions) are never shipped.
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -69,12 +70,20 @@ def build(release: Path, out: Path) -> list[Path]:
     return written
 
 
+def _catch_all() -> set[str]:
+    """Adviser keys that are catch-all buckets, never a policy-bearing manager:
+    the engine's own list, plus UNDATED (datasheet: never comparable)."""
+    from . import engine
+    return set(engine.CATCH_ALL) | {engine.UNDATED}
+
+
 def render_index(release_version: str) -> str:
     html = _HTML
     for key, val in {
         "@@WASM_VERSION@@": DUCKDB_WASM_VERSION,
         "@@DOI@@": DOI,
         "@@RELEASE@@": release_version,
+        "@@CATCH_ALL@@": json.dumps(sorted(_catch_all())),
     }.items():
         html = html.replace(key, val)
     return html
@@ -101,6 +110,7 @@ _HTML = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232547d0'/%3E%3Crect x='8' y='8' width='16' height='16' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
 <title>Glasshouse explorer</title>
 <style>
 :root{
@@ -221,11 +231,13 @@ items are counted beside the rate, never inside it. The count behind every rate 
 </section>
 
 <div id="results" hidden>
-<h2>Policy versions</h2>
+<div id="polsec"><h2>Policy versions</h2>
 <p class="secnote">Each archived version of the adviser's voting policy. <b>Authored</b> is the date written
 into the document by the manager's own software; <b>captured</b> is when it was archived. Authored is
 the stronger evidence of when the policy existed.</p>
-<div class="card"><ol class="tl" id="timeline"></ol></div>
+<div class="card"><ol class="tl" id="timeline"></ol></div></div>
+<p class="card" id="paynote" hidden><span class="ribbon ok">Only say-on-pay votes on file</span> This institution has no shareholder-proposal decisions in the release: only say-on-pay votes on file.</p>
+<div id="propsec">
 
 <h2>Shareholder proposals by season</h2>
 <p class="secnote">Seasons run 1 July to 30 June. One row per season and weighting basis. Support is
@@ -242,12 +254,12 @@ FOR / (FOR + AGAINST); n is that denominator.</p>
 <p class="secnote">Approval items only; frequency votes are excluded. Same rate definition.</p>
 <div class="card tablewrap"><table id="pay"></table></div>
 
-<h2>Individual ballots</h2>
+<div id="ballotsec"><h2>Individual ballots</h2>
 <p class="secnote">One row per decision on a shareholder proposal. The filing link goes to the SEC
 N-PX filing the vote came from. Newest first, filtered by the theme above.</p>
 <div class="card tablewrap"><table id="ballots"></table>
-<p><button id="more" hidden>Show more</button> <span class="sub" id="ballotcount"></span></p></div>
-</div>
+<p><button id="more" hidden>Show more</button> <span class="sub" id="ballotcount"></span></p></div></div>
+</div></div>
 
 <footer>Glasshouse &middot; release @@RELEASE@@ &middot; DOI @@DOI@@ &middot; CC-BY-4.0 &middot;
 queries run locally with DuckDB-WASM @@WASM_VERSION@@</footer>
@@ -269,6 +281,13 @@ const FILES = {
 };
 const $ = (id) => document.getElementById(id);
 const NULLKEY = "__none__";
+const CATCH_ALL = @@CATCH_ALL@@;
+const CATCH_LABEL = {
+  unlabelled: "voter not identified",
+  UNRESOLVED: "voter could not be resolved",
+  EXTERNAL: "series advised by an outside manager",
+  UNDATED: "meeting date unreadable, adviser unknown",
+};
 let db, conn;
 
 function status(msg, err = false) {
@@ -362,11 +381,12 @@ async function init() {
   conn = await db.connect();
   for (const n of ["institutions", "voting_advisers", "policy_versions", "commitments", "filings", "fund_series"])
     await fetchFile(n, n);
-  const list = await rows(`SELECT i.id, i.display_name,
-      (SELECT count(*) FROM policy_versions p WHERE p.institution = i.id) AS versions
-    FROM institutions i
+  await loadBig();
+  const list = await rows(`SELECT i.id, i.display_name FROM institutions i
     WHERE EXISTS (SELECT 1 FROM policy_versions p WHERE p.institution = i.id)
        OR EXISTS (SELECT 1 FROM voting_advisers v WHERE v.institution = i.id)
+       OR EXISTS (SELECT 1 FROM pd WHERE pd.institution_id = i.id)
+       OR EXISTS (SELECT 1 FROM pay WHERE pay.institution_id = i.id)
     ORDER BY i.display_name`);
   const sel = $("inst");
   sel.append(el("option", { value: "", text: "Choose an institution (" + list.length + ")" }));
@@ -411,22 +431,26 @@ async function onInstitution() {
   try {
     await loadBig();
     status("");
-    const keys = await rows(`SELECT adviser_key AS k, count(*) AS n FROM pd
-      WHERE institution_id = ${q(inst)} GROUP BY 1
-      UNION ALL SELECT adviser_key, 0 FROM policy_versions WHERE institution = ${q(inst)}
-        AND adviser_key IS NOT NULL AND adviser_key NOT IN
-          (SELECT DISTINCT adviser_key FROM pd WHERE institution_id = ${q(inst)} AND adviser_key IS NOT NULL)
-      ORDER BY 2 DESC`);
-    const seen = new Set();
+    const keys = await rows(`SELECT k, sum(n) AS n FROM (
+        SELECT adviser_key AS k, count(*) AS n FROM pd WHERE institution_id = ${q(inst)} GROUP BY 1
+        UNION ALL SELECT adviser_key, 0 FROM pay WHERE institution_id = ${q(inst)} GROUP BY 1
+        UNION ALL SELECT adviser_key, 0 FROM policy_versions WHERE institution = ${q(inst)} AND adviser_key IS NOT NULL
+      ) GROUP BY k ORDER BY n DESC, k`);
+    const real = [], catchall = [];
+    for (const r of keys) (r.k != null && CATCH_ALL.includes(r.k) ? catchall : real).push(r);
     a.append(el("option", { value: "", text: "Choose an adviser key" }));
-    for (const r of keys) {
-      const v = r.k == null ? NULLKEY : r.k;
-      if (seen.has(v)) continue; seen.add(v);
+    for (const r of real) {
       const label = r.k == null ? "(no adviser label: one known adviser)" : r.k;
-      a.append(el("option", { value: v, text: label + "  -  " + fmt(r.n) + " proposal decisions" }));
+      a.append(el("option", { value: r.k == null ? NULLKEY : r.k, text: label + "  -  " + fmt(r.n) + " proposal decisions" }));
+    }
+    if (catchall.length) {
+      a.append(el("option", { value: "", disabled: "", text: "---- catch-all keys (not a manager) ----" }));
+      for (const r of catchall)
+        a.append(el("option", { value: r.k, text: r.k + ": " + (CATCH_LABEL[r.k] || "catch-all") +
+          ", not comparable with any policy  -  " + fmt(r.n) + " proposal decisions" }));
     }
     a.disabled = false;
-    if (seen.size === 1) { a.selectedIndex = 1; onAdviser(); }
+    if (keys.length === 1) { a.selectedIndex = 1; onAdviser(); }
   } catch (e) { status("Error: " + e.message, true); console.error(e); }
 }
 
@@ -449,7 +473,13 @@ async function onAdviser() {
     for (const [k, val] of [["fund series on file (all advisers)", s.funds], ["N-PX filings on file", s.npx],
       ["proposal decisions for this adviser", s.decisions], ["first meeting", s.first || "n/a"], ["last meeting", s.last || "n/a"]])
       sc.append(el("span", {}, el("b", { text: typeof val === "number" ? fmt(val) : val }), " " + k));
-    await renderTimeline();
+    const catchKey = adv !== null && CATCH_ALL.includes(adv);
+    const payOnly = s.decisions === 0;
+    $("paynote").hidden = !payOnly; $("propsec").hidden = payOnly;
+    if (catchKey) {
+      $("timeline").replaceChildren(el("li", { text: "For this key no policy applies: " + adv + " is a catch-all bucket (" +
+        (CATCH_LABEL[adv] || "not a manager") + "), so no archived policy can be compared with these votes." }));
+    } else await renderTimeline();
     const th = await rows(`SELECT t AS theme, count(*) AS n FROM (
         SELECT unnest(string_split(trim(themes, ','), ',')) AS t FROM pd
         WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND themes <> '') GROUP BY 1 HAVING t <> ''
