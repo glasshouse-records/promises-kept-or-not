@@ -1144,8 +1144,21 @@ def cmd_desk(args) -> int:
     return 0 if report["verified"] else 1
 
 
+def _passthrough(module: str, rest: list[str]) -> int:
+    """Hand the remaining arguments to a tool module's own argument parser."""
+    import importlib
+    return importlib.import_module(f"glasshouse.{module}").main(rest) or 0
+
+
+_PASSTHROUGH = {("audit",): "audit", ("explore",): "explorer", ("desk", "sheet"): "desk_sheet"}
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    args_in = list(sys.argv[1:] if argv is None else argv)
+    for prefix, module in _PASSTHROUGH.items():   # these tools own their argument parsing
+        if tuple(args_in[:len(prefix)]) == prefix:
+            return _passthrough(module, args_in[len(prefix):])
     p = argparse.ArgumentParser(prog="glasshouse")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -1486,6 +1499,17 @@ def main(argv: list[str] | None = None) -> int:
     dkv = dk_sub.add_parser("verify")
     dkv.add_argument("path")
     dkv.set_defaults(func=cmd_desk)
+    dks = dk_sub.add_parser("sheet", add_help=False,
+                            help="one-page review sheet per draft (see desk_sheet.py)")
+    dks.add_argument("rest", nargs=argparse.REMAINDER)
+    dks.set_defaults(func=lambda a: _passthrough("desk_sheet", a.rest))
+    for name, module, helptext in (
+            ("audit", "audit", "accuracy audit: seeded sample of shipped votes checked "
+             "against the SEC filings (sample / check / summary)"),
+            ("explore", "explorer", "build the static in-browser explorer of a release")):
+        pt = sub.add_parser(name, add_help=False, help=helptext)
+        pt.add_argument("rest", nargs=argparse.REMAINDER)
+        pt.set_defaults(func=lambda a, m=module: _passthrough(m, a.rest))
 
     sub.add_parser("integrity").set_defaults(func=cmd_integrity)
     bf = sub.add_parser("backfill-institutions", help="set institution_id on filings that "
