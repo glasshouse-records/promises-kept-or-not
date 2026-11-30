@@ -110,7 +110,11 @@ ALLOW = [
     ("dataset.py", "SELECT * FROM votes {PUBLIC_TABLES"),     # PUBLIC_TABLES (has predicate)
     ("diff.py", "SELECT COUNT(*) FROM votes WHERE id > ?"),   # raw ledger growth since last run
     ("cli.py", "SELECT COUNT(*) FROM votes"),                 # raw row count diagnostics
-    ("ingest/npx.py", "DELETE FROM votes"),                   # re-ingest replaces own accession
+    ("audit.py", "FROM votes WHERE {cond}"),                  # {cond} = PUBLIC_TABLES + stratum
+    ("audit.py", "FROM votes WHERE id IN ("),                 # ... AND {cond}: same predicate
+    ("audit.py", "SELECT MIN(id), MAX(id) FROM votes"),       # rowid bounds for rejection sampling
+    ("audit.py", "FROM votes v LEFT JOIN filings f ON f.accession = v.accession WHERE v.id = ?"),  # ids already drawn from the frame
+    ("ingest/npx.py", "DELETE FROM votes"),                  # re-ingest replaces own accession
     ("ingest/legacy_pe.py", "DELETE FROM votes"),             # re-ingest of legacy rows
 ]
 PRED = re.compile(r"NON_LEGACY_VOTE_SQL|non_legacy_vote_sql|legacy_format|PROMOTED_LEGACY")
