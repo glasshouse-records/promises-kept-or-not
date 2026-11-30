@@ -109,3 +109,34 @@ def test_bound_monotonic_in_errors_and_covers_rate(k, n):
 def test_shipped_filter_is_the_release_filter():
     from glasshouse.publish import PUBLIC_TABLES
     assert PUBLIC_TABLES["votes"].endswith(audit.shipped_sql())
+
+
+def test_legacy_frequency_vote_written_in_words_matches_normalised_value():
+    """Filings print 'One Year'; the dataset stores '1 YEAR'. Same vote, not a mismatch."""
+    from glasshouse import audit
+    text = ("NCR CORPORATION Ticker: NCR Meeting Date: MAY 16, 2023 "
+            "3 Advisory Vote on Say on Pay Frequency One Year One Year Management")
+    for stored in ("1 YEAR", "2 YEARS", "3 YEARS"):
+        word = {"1 YEAR": "One Year", "2 YEARS": "Two Years", "3 YEARS": "Three Years"}[stored]
+        status, _ = audit.check_legacy_text(text.replace("One Year", word),
+                                            {"issuer_name": "NCR CORPORATION", "how_voted": stored})
+        assert status == "MATCH", stored
+
+
+def test_unreachable_filing_is_unchecked_not_an_error(tmp_path):
+    """A failed download says nothing about the data: it is excluded from the rate."""
+    import csv
+    import json
+
+    from glasshouse import audit
+    (tmp_path / "meta.json").write_text(json.dumps(
+        {"seed": 1, "strata": {"xml": {"frame_size": 10, "n": 3}}}))
+    with open(tmp_path / "results.csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, ["vote_id", "stratum", "status", "fields", "url", "strength"])
+        w.writeheader()
+        w.writerow({"vote_id": 1, "stratum": "xml", "status": "MATCH", "fields": "", "url": "u", "strength": "full"})
+        w.writerow({"vote_id": 2, "stratum": "xml", "status": "MATCH", "fields": "", "url": "u", "strength": "full"})
+        w.writerow({"vote_id": 3, "stratum": "xml", "status": "UNCHECKED",
+                    "fields": "fetch_error:RetryError", "url": "u", "strength": "full"})
+    s = audit.build_summary(tmp_path)["strata"]["xml"]
+    assert s["checked"] == 2 and s["errors"] == 0 and s["unchecked"] == 1

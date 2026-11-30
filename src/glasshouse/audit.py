@@ -298,6 +298,10 @@ def plain_text(raw: str) -> str:
     return re.sub(r"\s+", " ", " ".join(p.parts))
 
 
+# Say-on-pay frequency: stored normalised ('1 YEAR'), printed in words ('One Year').
+_FREQ_WORDS = {"1 year": ("one year",), "2 years": ("two years",), "3 years": ("three years",)}
+
+
 def check_legacy_text(text: str, line: dict, window: int = 6000) -> tuple[str, list[str]]:
     """WEAKER check: the issuer name occurs in the filing text and the vote word appears within
     `window` characters after one occurrence (the meeting's block). It does not verify shares,
@@ -307,12 +311,14 @@ def check_legacy_text(text: str, line: dict, window: int = 6000) -> tuple[str, l
     if not name:
         return "NOT_FOUND", []
     word = _t(line.get("how_voted"))
+    words = [re.escape(word)] + [re.escape(w) for w in _FREQ_WORDS.get(word, ())]
+    pat = re.compile(rf"\b(?:{'|'.join(words)})\b")
     pos, found = low.find(name), False
     if pos < 0:
         return "NOT_FOUND", []
     while pos >= 0:
         found = True
-        if re.search(rf"\b{re.escape(word)}\b", low[pos:pos + window]):
+        if pat.search(low[pos:pos + window]):
             return "MATCH", []
         pos = low.find(name, pos + len(name))
     return ("MISMATCH", ["how_voted"]) if found else ("NOT_FOUND", [])
@@ -357,7 +363,7 @@ def cmd_check(a) -> None:
                             res[i] = v
         except Exception as exc:                        # unreachable filing: reported, not guessed
             for ln in lines:
-                res[ln["id"]] = ("NOT_FOUND", [f"fetch_error:{type(exc).__name__}"])
+                res[ln["id"]] = ("UNCHECKED", [f"fetch_error:{type(exc).__name__}"])
         for ln in lines:
             st, fields = res[ln["id"]]
             results.append({"vote_id": ln["id"], "stratum": stratum, "status": st,
@@ -407,8 +413,9 @@ def build_summary(d: Path) -> dict:
     res = list(csv.DictReader(open(d / "results.csv", newline="")))
     out = {"seed": meta["seed"], "strata": {}}
     for stratum in STRATA:
-        rs = [r for r in res if r["stratum"] == stratum]
-        if not rs:
+        all_rs = [r for r in res if r["stratum"] == stratum]
+        rs = [r for r in all_rs if r["status"] != "UNCHECKED"]   # failed download: no evidence
+        if not all_rs:
             continue
         mism = sum(r["status"] == "MISMATCH" for r in rs)
         nf = sum(r["status"] == "NOT_FOUND" for r in rs)
@@ -416,7 +423,9 @@ def build_summary(d: Path) -> dict:
         out["strata"][stratum] = {
             "frame_size": meta["strata"][stratum]["frame_size"], "checked": len(rs),
             "match": len(rs) - err, "mismatch": mism, "not_found": nf, "errors": err,
-            "error_rate": err / len(rs), "upper_95": clopper_pearson_upper(err, len(rs)),
+            "unchecked": len(all_rs) - len(rs),
+            "error_rate": err / len(rs) if rs else None,
+            "upper_95": clopper_pearson_upper(err, len(rs)) if rs else None,
             "check": "full field comparison" if stratum == "xml" else
                      "weaker: issuer name and vote word present in the filing text"}
     lp = d / "labels.csv"
