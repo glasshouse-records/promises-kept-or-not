@@ -132,6 +132,19 @@ Goal: turn the engine from "can answer a question" into "surfaces the questions 
 ## 5. Hand-over
 - [x] 2026-11-17 `docs/HANDOVER.md` written.
 
+## 6. Trust, use and upkeep (opened 2026-11-30, data stays frozen)
+Goal: make the published dataset credible, easy to use and maintainable, without adding coverage.
+- [ ] (a) Measured accuracy: seeded random sample of shipped vote lines (XML, 2022-23 legacy) and adviser labels, checked against the SEC filings by an independent parser; error rate with a 95% upper bound in docs/ACCURACY.md, then in the DATASHEET.
+- [ ] (b) Zero-install browser explorer over the release (DuckDB-WASM, static, GitHub Pages later; enabling Pages is the owner's).
+- [ ] (c) One planned update a year: `scripts/annual.sh` (dry-run by default) + docs/ANNUAL-UPDATE.md, aligned to the 31 August N-PX deadline.
+- [ ] (d) One-page review sheet per draft (`python -m glasshouse.desk_sheet --all`), to make owner review fast.
+- [ ] (e) Journal data descriptor (Scientific Data format) in docs/paper/; submission is the owner's.
+- [ ] (f) Engine query server reopens a rebuilt engine.db (it served stale numbers for days).
+- [ ] (g) Wire the new modules into the `glasshouse` CLI once (a)-(d) land.
+- [ ] (h) Public error-report form (GitHub issue template) feeding docs/CORRECTIONS.md.
+- [ ] (i) Draft right-of-reply policy (how a named manager responds before any finding is used); the decision is the owner's.
+- Later, at the yearly update only: LEI identifiers for managers and companies; vote outcomes (passed/failed).
+
 ## Owner only (waiting, never auto-actioned)
 - Check by hand the Columbia 2025 SAI Appendix B on EDGAR and whether the global Corporate Governance Guidelines (authored 2025-03-28) carry the same change. (draft columbia-climate-walkback-2025-v2)
 - Allow the daily routine to be scheduled (the app refused it on 2026-11-17); until then `scripts/routine.sh` runs only when a session runs it.
