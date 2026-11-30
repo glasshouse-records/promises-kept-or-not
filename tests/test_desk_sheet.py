@@ -89,3 +89,39 @@ def test_all_picks_highest_version(tmp_path):
     assert {k: v.name for k, v in cur.items()} == {"a": "a-v10.json", "b-2026": "b-2026-v3.json"}
     assert ds.main(["--all", "--desk-dir", str(desk), "--engine-db", str(tmp_path / "x.db")]) == 0
     assert sorted(p.name for p in (desk / "sheets").glob("*.html")) == ["a.html", "b-2026.html"]
+
+
+def _stat(i, text, eq, tool="voting_record", args=None):
+    return {"id": f"c{i}", "text": text, "check": {
+        "type": "stat", "tool": tool, "args": args or {"institution": "blackrock", "theme": "climate"},
+        "path": "overall.proposals", "equals": eq}}
+
+
+def test_stale_label_number_is_flagged_and_record_shown_separately():
+    d = _draft()
+    d["claims"] = [_stat(1, "BIS climate Jan-Jun 2025: 45 proposals", 41),
+                   _stat(2, "dimensional climate 2024-03-01..2025-05-31 overall.proposals", 125)]
+    d["headline_claims"] = ["c1", "c2"]
+    out = ds.render(d, engine_db=None)
+    assert "label is out of date: says 45, record says 41" in out
+    assert "record: 41" in out
+    assert "says 2024" not in out and "says 2025" not in out and "says 125" not in out
+
+
+def test_stat_claim_shows_reproducing_command_not_no_link():
+    d = _draft()
+    d["claims"] = [_stat(1, "plain label", 7, args={"institution": "blackrock", "since": "2025-01-01"})]
+    d["headline_claims"] = ["c1"]
+    out = ds.render(d, engine_db=None)
+    assert "glasshouse ask voting_record institution=blackrock since=2025-01-01" in out
+    assert "no direct link on file" not in out
+
+
+def test_key_claims_capped_at_12_with_remainder_line():
+    d = _draft()
+    d["claims"] = [_stat(i, f"label {i}", i) for i in range(1, 31)]
+    d["headline_claims"] = [f"c{i}" for i in range(1, 31)]
+    out = ds.render(d, engine_db=None)
+    assert out.count('class="claim"') == 12
+    assert "18 more checked claims: see the draft" in out
+    assert "label 12" in out and "label 13" not in out

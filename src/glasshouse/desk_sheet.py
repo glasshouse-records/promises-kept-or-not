@@ -53,6 +53,9 @@ margin:.3rem 0;break-inside:avoid}
 .claim .id{font:700 .72rem var(--mono);color:var(--accent)}
 .claim .src{font-size:.82rem;color:var(--muted);margin-top:.15rem}
 .claim q{display:block;font-style:italic;margin:.15rem 0}
+.stale{font:700 .7rem var(--mono);color:var(--against);border:1px solid var(--against);padding:0 .3rem;border-radius:3px}
+.kc{margin:.2rem 0}
+code{font:.76rem var(--mono)}
 .none{color:var(--hold)}
 .chg td{font:.78rem var(--mono);padding:.1rem .6rem .1rem 0;vertical-align:top}
 .old{color:var(--against)} .new{color:var(--for)}
@@ -145,21 +148,55 @@ def _sources(check: dict, claim: dict, db: sqlite3.Connection | None) -> tuple[l
     return out, quote
 
 
+_DATEISH = re.compile(r"\b\d{4}-\d\d-\d\d\b|\b(?:19|20)\d\d\b")
+MAX_KEY = 12
+
+
+def stale_label_numbers(c: dict) -> list[str]:
+    """Numbers in a stat label that the verified value does not match (dates/years ignored)."""
+    ch = c.get("check", {})
+    eq = ch.get("equals")
+    if ch.get("type") != "stat" or isinstance(eq, bool) or not isinstance(eq, int | float):
+        return []
+    nums = re.findall(r"\d[\d,]*(?:\.\d+)?", _DATEISH.sub(" ", c.get("text", "")))
+    want = {str(eq), f"{eq:,}"}
+    if not nums or any(n in want for n in nums):
+        return []
+    return nums
+
+
+def ask_command(check: dict) -> str:
+    args = " ".join(f"{k}={v}" for k, v in (check.get("args") or {}).items())
+    return f"glasshouse ask {check.get('tool')} {args}".rstrip()
+
+
+def _label_html(c: dict) -> str:
+    ch = c.get("check", {})
+    what = _e(c.get("text", ""))
+    if ch.get("type") == "stat":
+        what += f' — <b>record: {_e(ch.get("equals"))}</b>'
+        stale = stale_label_numbers(c)
+        if stale:
+            what += (f' <span class="stale">label is out of date: says {_e(", ".join(stale))}, '
+                     f'record says {_e(ch.get("equals"))}</span>')
+    elif ch.get("type") == "absent":
+        what += " (wording is absent from this version)"
+    return what
+
+
 def _claim_html(c: dict, db) -> str:
     ch = c.get("check", {})
     kind = ch.get("type", "?")
     links, quote = _sources(ch, c, db)
-    what = _e(c.get("text", ""))
-    if kind == "stat":
-        what += f" = <b>{_e(ch.get('equals'))}</b>"
-    elif kind == "absent":
-        what += " (wording is absent from this version)"
+    what = _label_html(c)
     parts = [f'<span class="id">{_e(c["id"])} · {_e(kind)}</span> {what}']
     if quote:
         parts.append(f"<q>{_e(quote)}</q>")
     if links:
         parts.append('<div class="src">' + " · ".join(
             f'{_e(lab)}: <a href="{_e(u)}">{_e(u)}</a>' for lab, u in links) + "</div>")
+    elif kind == "stat":
+        parts.append(f'<div class="src">reproduce: <code>{_e(ask_command(ch))}</code></div>')
     else:
         parts.append('<div class="src none">no direct link on file</div>')
     return '<div class="claim">' + "".join(parts) + "</div>"
@@ -203,11 +240,13 @@ def render(draft: dict, *, prev: dict | None = None, path: Path | None = None,
         db = sqlite3.connect(f"file:{edb}?mode=ro", uri=True)
     try:
         by_id = {c["id"]: c for c in draft.get("claims", [])}
-        keys = [by_id[i] for i in key_claim_ids(draft)]
+        all_keys = [by_id[i] for i in key_claim_ids(draft)]
+        keys = all_keys[:MAX_KEY]
         sec = [f"<h2>What this draft claims ({len(keys)} key claims of {len(by_id)})</h2>"]
-        sec += [f'<div class="claim"><span class="id">{_e(c["id"])}</span> {_e(c.get("text", ""))}'
-                f'{" = <b>" + _e(c["check"].get("equals")) + "</b>" if c["check"].get("type") == "stat" else ""}</div>'
+        sec += [f'<div class="kc"><span class="id">{_e(c["id"])}</span> {_label_html(c)}</div>'
                 for c in keys]
+        if len(by_id) > len(keys):
+            sec.append(f'<p class="meta">{len(by_id) - len(keys)} more checked claims: see the draft</p>')
         sec.append("<h2>Check by hand</h2>")
         sec += [_claim_html(c, db) for c in keys]
     finally:
