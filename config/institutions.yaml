@@ -327,13 +327,17 @@ institutions:
         adviser: "The Vanguard Group, Inc. through Vanguard Capital Management, LLC (VCM: Total Stock Market, 500, Extended Market index funds) and Vanguard Portfolio Management, LLC (VPM: small/mid/large-cap, growth/value index funds); no outside sub-adviser"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm"  # 485BPOS filed 2026-04-28 (SAI: advisory services and Proxy Voting)
         adviser_verified: "2026-11-17"
-        voting_note: "Voting is split between two Vanguard subsidiaries with separate policies: VCM funds vote under the VCM US policy, VPM funds under the VPM US policy (the one archived as us-proxy-voting-policy). The manager of Total Stock Market's totally held subsidiary votes independently using a proxy advisory firm."
+        voting_note: "Voting is split between two Vanguard subsidiaries with separate policies: VCM funds vote under the VCM US policy, VPM funds under the VPM US policy (the one archived as us-proxy-voting-policy). The manager of Total Stock Market's totally held subsidiary votes independently using a proxy advisory firm. Vanguard Investor Choice: shareholders of participating funds may direct their pro-rata share of each vote to other policies (Company Board-Aligned, Egan-Jones Wealth-Focused, Glass Lewis ESG, Mirror, or the Vanguard policy; SAI Appendix B, https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm), and the N-PX does not mark which lines were directed, so a participating series is UNRESOLVED from the earliest SEC filing that names it (Growth, Value, Large-Cap and Mid-Cap Index Funds 2025-05-29 (497 0001683863-25-004878); 500 Index and Extended Market Index Funds 2025-10-21 (497 0001193125-25-244346). Total Stock Market Index Fund is not a participating fund.)"
         adviser_key: "VPM"
         adviser_key_history: [{key: VANGUARD, until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]
         series_adviser:
-          S000002839: [{key: VANGUARD, until: "2026-01-11"}, {key: VCM, from: "2026-01-12"}]
-          S000002841: [{key: VANGUARD, until: "2026-01-11"}, {key: VCM, from: "2026-01-12"}]
+          S000002839: [{key: VANGUARD, until: "2025-10-20"}, {key: UNRESOLVED, from: "2025-10-21"}]  # Vanguard 500 Index Fund; Investor Choice participant since SEC 497 0001193125-25-244346 (2025-10-21)
+          S000002841: [{key: VANGUARD, until: "2025-10-20"}, {key: UNRESOLVED, from: "2025-10-21"}]  # Vanguard Extended Market Index Fund; Investor Choice participant since SEC 497 0001193125-25-244346 (2025-10-21)
           S000002848: [{key: VANGUARD, until: "2026-01-11"}, {key: VCM, from: "2026-01-12"}]
+          S000002842: [{key: VANGUARD, until: "2025-05-28"}, {key: UNRESOLVED, from: "2025-05-29"}]  # Vanguard Growth Index Fund; Investor Choice participant since SEC 497 0001683863-25-004878 (2025-05-29)
+          S000002840: [{key: VANGUARD, until: "2025-05-28"}, {key: UNRESOLVED, from: "2025-05-29"}]  # Vanguard Value Index Fund; Investor Choice participant since SEC 497 0001683863-25-004878 (2025-05-29)
+          S000002843: [{key: VANGUARD, until: "2025-05-28"}, {key: UNRESOLVED, from: "2025-05-29"}]  # Vanguard Large-Cap Index Fund; Investor Choice participant since SEC 497 0001683863-25-004878 (2025-05-29)
+          S000002844: [{key: VANGUARD, until: "2025-05-28"}, {key: UNRESOLVED, from: "2025-05-29"}]  # Vanguard Mid-Cap Index Fund; Investor Choice participant since SEC 497 0001683863-25-004878 (2025-05-29)
         name: "Vanguard Index Funds"
         validated: "2026-06-11"
       # Added 2026-11-16: brand-named INDEX trusts only. Actively managed and
@@ -344,9 +348,11 @@ institutions:
         adviser: "The Vanguard Group, Inc. through Vanguard Capital Management, LLC (VCM); no sub-adviser"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/862084/000086208426000057/f45033d1.htm"  # 485BPOS filed 2026-04-28
         adviser_verified: "2026-11-17"
-        voting_note: "Voted under the VCM US proxy voting policy, not the VPM policy archived as us-proxy-voting-policy."
+        voting_note: "Voted under the VCM US proxy voting policy, not the VPM policy archived as us-proxy-voting-policy. Vanguard Investor Choice: shareholders of participating funds may direct their pro-rata share of each vote to other policies (Company Board-Aligned, Egan-Jones Wealth-Focused, Glass Lewis ESG, Mirror, or the Vanguard policy; SAI Appendix B, https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm), and the N-PX does not mark which lines were directed, so a participating series is UNRESOLVED from the earliest SEC filing that names it (Institutional Index Fund 2025-10-21, 497 0001193125-25-244348). Institutional Total Stock Market Index Fund is not a participating fund.)"
         adviser_key: "VCM"
         adviser_key_history: [{key: VANGUARD, until: "2026-01-11"}, {key: VCM, from: "2026-01-12"}]
+        series_adviser:
+          S000002853: [{key: VANGUARD, until: "2025-10-20"}, {key: UNRESOLVED, from: "2025-10-21"}]  # Vanguard Institutional Index Fund; Investor Choice participant since SEC 497 0001193125-25-244346 (2025-10-21)
         name: "Vanguard Institutional Index Funds"
         validated: "2026-11-16"   # entity name confirmed via data.sec.gov submissions API
       - cik: "857489"
@@ -362,19 +368,27 @@ institutions:
         adviser: "The Vanguard Group, Inc. through Vanguard Portfolio Management, LLC (VPM) for the Russell index funds; Explorer Value Fund is externally advised by Ariel Investments, Frontier Capital Management and Wellington Management (VPM manages its cash reserves)"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/1021882/000110465926121068/tm2624997d8_ncsr.htm"  # N-CSR filed 2026-11-02; the Vanguard SAI says third-party advisers administer proxy voting for the equity holdings they manage
         adviser_verified: "2026-11-17"
-        voting_note: "Explorer Value Fund votes are cast by outside advisers under their own policies, not the VPM policy. Russell index funds are voted under the VPM policy. Bond index series (VCM) rarely vote."
+        voting_note: "Explorer Value Fund votes are cast by outside advisers under their own policies, not the VPM policy. Russell index funds are voted under the VPM policy. Bond index series (VCM) rarely vote. Vanguard Investor Choice: shareholders of participating funds may direct their pro-rata share of each vote to other policies (Company Board-Aligned, Egan-Jones Wealth-Focused, Glass Lewis ESG, Mirror, or the Vanguard policy; SAI Appendix B, https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm), and the N-PX does not mark which lines were directed, so a participating series is UNRESOLVED from the earliest SEC filing that names it (Russell 1000 Index Fund 2023-02-01, 497 0001683863-23-000558)."
         adviser_key: "VPM"
         adviser_key_history: [{key: VANGUARD, until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]
         series_adviser:
           S000028087: [{key: EXTERNAL}]
+          S000030000: [{key: VANGUARD, until: "2023-01-31"}, {key: UNRESOLVED, from: "2023-02-01"}]  # Vanguard Russell 1000 Index Fund; Investor Choice participant since SEC 497 0001683863-23-000558 (2023-02-01)
         name: "Vanguard Scottsdale Funds"
         validated: "2026-11-16"   # entity name confirmed via data.sec.gov submissions API
       - cik: "891190"
         adviser: "The Vanguard Group, Inc. through Vanguard Portfolio Management, LLC (VPM) for the S&P 500/400/600 index funds; money market and bond series through VCM; no sub-adviser"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/891190/000110465926121036/tm2624997d2_ncsr.htm"  # N-CSR filed 2026-11-02; series-to-team mapping per Vanguard VPM funds list https://corporate.vanguard.com/content/dam/corp/about-our-funds/pdf/vpm/vpm-funds.pdf
         adviser_verified: "2026-11-17"
+        voting_note: "Vanguard Investor Choice: shareholders of participating funds may direct their pro-rata share of each vote to other policies (Company Board-Aligned, Egan-Jones Wealth-Focused, Glass Lewis ESG, Mirror, or the Vanguard policy; SAI Appendix B, https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm), and the N-PX does not mark which lines were directed, so a participating series is UNRESOLVED from the earliest SEC filing that names it (S&P 500 Growth Index Fund 2023-02-01, 497 0001683863-23-000558; S&P 500 Value and S&P Mid-Cap 400, 400 Growth and 400 Value Index Funds 2026-01-14, 497 0001193125-26-012319). The three S&P Small-Cap 600 funds (S000030017, S000030018, S000030019) are listed in Appendix B under the name S&P Mid-Cap 600, which no Vanguard fund has; the mapping was not made and they stay keyed VPM."
         adviser_key: "VPM"
         adviser_key_history: [{key: VANGUARD, until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]
+        series_adviser:
+          S000030012: [{key: VANGUARD, until: "2023-01-31"}, {key: UNRESOLVED, from: "2023-02-01"}]  # Vanguard S&P 500 Growth Index Fund; Investor Choice participant since SEC 497 0001683863-23-000558 (2023-02-01)
+          S000030013: [{key: VANGUARD, until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard S&P 500 Value Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000030014: [{key: VANGUARD, until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard S&P Mid-Cap 400 Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000030015: [{key: VANGUARD, until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard S&P Mid-Cap 400 Value Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000030016: [{key: VANGUARD, until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard S&P Mid-Cap 400 Growth Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
         name: "Vanguard Admiral Funds"
         validated: "2026-11-16"   # entity name confirmed via data.sec.gov submissions API
       # Added 2026-11-21 (sweep): actively managed and mixed trusts, keyed PER SERIES
@@ -396,21 +410,21 @@ institutions:
         adviser: "The Vanguard Group, Inc. through VCM (Developed Markets Index, Tax-Managed Balanced) and VPM (Tax-Managed Capital Appreciation, Tax-Managed Small-Cap); no outside adviser"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/923202/000092320226000059/f45001d1.htm"  # 485BPOS filed 2026-04-28; earliest SAI read 2022-04-29 https://www.sec.gov/Archives/edgar/data/923202/000168386322003918/f12168d0.htm
         adviser_verified: "2026-11-21"
-        voting_note: "All four series are advised by Vanguard itself; the team split follows Vanguard's funds lists of 2026-01-12. Voted under the unified Vanguard policy until 2026-01-11."
+        voting_note: "All four series are advised by Vanguard itself; the team split follows Vanguard's funds lists of 2026-01-12. Voted under the unified Vanguard policy until 2026-01-11. Vanguard Investor Choice: shareholders of participating funds may direct their pro-rata share of each vote to other policies (Company Board-Aligned, Egan-Jones Wealth-Focused, Glass Lewis ESG, Mirror, or the Vanguard policy; SAI Appendix B, https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm), and the N-PX does not mark which lines were directed, so a participating series is UNRESOLVED from the earliest SEC filing that names it (Tax-Managed Capital Appreciation and Tax-Managed Small-Cap Funds 2024-11-18, 497 0001683863-24-008346)."
         series_adviser:
           S000004386: [{key: VANGUARD, from: "2022-04-29", until: "2026-01-11"}, {key: VCM, from: "2026-01-12"}]  # Vanguard Developed Markets Index Fund
           S000004383: [{key: VANGUARD, from: "2022-04-29", until: "2026-01-11"}, {key: VCM, from: "2026-01-12"}]  # Vanguard Tax-Managed Balanced Fund
-          S000004384: [{key: VANGUARD, from: "2022-04-29", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Tax-Managed Capital Appreciation Fund
-          S000004387: [{key: VANGUARD, from: "2022-04-29", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Tax-Managed Small-Cap Fund
+          S000004384: [{key: VANGUARD, from: "2022-04-29", until: "2024-11-17"}, {key: UNRESOLVED, from: "2024-11-18"}]  # Vanguard Tax-Managed Capital Appreciation Fund; Investor Choice participant since SEC 497 0001683863-24-008346 (2024-11-18)
+          S000004387: [{key: VANGUARD, from: "2022-04-29", until: "2024-11-17"}, {key: UNRESOLVED, from: "2024-11-18"}]  # Vanguard Tax-Managed Small-Cap Fund; Investor Choice participant since SEC 497 0001683863-24-008346 (2024-11-18)
         name: "Vanguard Tax-Managed Funds"
         validated: "2026-11-21"   # entity name confirmed via data.sec.gov submissions API
       - cik: "734383"
         adviser: "Vanguard through VPM (Dividend Appreciation Index, Real Estate Index); Wellington Management Company LLP advises Global Capital Cycles, Global ESG Select Stock, Dividend Growth, Health Care and Energy Opportunities"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/734383/000073438326000129/f45325d1.htm"  # 485BPOS filed 2026-05-28; earliest SAI read 2022-05-27 https://www.sec.gov/Archives/edgar/data/734383/000168386322004836/f12547d0.htm
         adviser_verified: "2026-11-21"
-        voting_note: "The SAI says the board of each fund advised by an unaffiliated manager delegated proxy voting to that advisor, which votes under its own policy; those five series are EXTERNAL. Vanguard-advised series vote under the unified Vanguard policy until 2026-01-11, then VPM."
+        voting_note: "The SAI says the board of each fund advised by an unaffiliated manager delegated proxy voting to that advisor, which votes under its own policy; those five series are EXTERNAL. Vanguard-advised series vote under the unified Vanguard policy until 2026-01-11, then VPM. Vanguard Investor Choice: shareholders of participating funds may direct their pro-rata share of each vote to other policies (Company Board-Aligned, Egan-Jones Wealth-Focused, Glass Lewis ESG, Mirror, or the Vanguard policy; SAI Appendix B, https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm), and the N-PX does not mark which lines were directed, so a participating series is UNRESOLVED from the earliest SEC filing that names it (Dividend Appreciation Index Fund 2023-12-05, 497 0001683863-23-007917)."
         series_adviser:
-          S000011322: [{key: VANGUARD, from: "2022-05-27", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Dividend Appreciation Index Fund
+          S000011322: [{key: VANGUARD, from: "2022-05-27", until: "2023-12-04"}, {key: UNRESOLVED, from: "2023-12-05"}]  # Vanguard Dividend Appreciation Index Fund; Investor Choice participant since SEC 497 0001683863-23-007917 (2023-12-05)
           S000002924: [{key: VANGUARD, from: "2022-05-27", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Real Estate Index Fund
           S000002920: [{key: EXTERNAL, from: "2022-05-27"}]  # Vanguard Dividend Growth Fund
           S000002921: [{key: EXTERNAL, from: "2022-05-27"}]  # Vanguard Energy Opportunities Fund
@@ -438,9 +452,9 @@ institutions:
         adviser: "Vanguard through VCM (International Dividend Appreciation Index, International High Dividend Yield Index) and VPM (High Dividend Yield Index, Global Minimum Volatility); International Explorer, Mid-Cap Growth and Selected Value are advised wholly by outside firms"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/1004655/000119312526077482/f44052d1.htm"  # 485BPOS filed 2026-02-27; earliest SAI read 2022-02-25 https://www.sec.gov/Archives/edgar/data/1004655/000168386322001061/f11177d0.htm
         adviser_verified: "2026-11-21"
-        voting_note: "Outside advisers (Schroders, Wellington, Baillie Gifford, TimesSquare, Frontier, Victory, Tremblant, Cooke & Bieler, Donald Smith, Pzena) vote under their own policies: EXTERNAL. The Advice Select funds and International Dividend Growth Fund (Wellington/Baillie Gifford) are absent from the 2022 SAI and left without a rule. Emerging Markets Government Bond Index files a notice report."
+        voting_note: "Outside advisers (Schroders, Wellington, Baillie Gifford, TimesSquare, Frontier, Victory, Tremblant, Cooke & Bieler, Donald Smith, Pzena) vote under their own policies: EXTERNAL. The Advice Select funds and International Dividend Growth Fund (Wellington/Baillie Gifford) are absent from the 2022 SAI and left without a rule. Emerging Markets Government Bond Index files a notice report. Vanguard Investor Choice: shareholders of participating funds may direct their pro-rata share of each vote to other policies (Company Board-Aligned, Egan-Jones Wealth-Focused, Glass Lewis ESG, Mirror, or the Vanguard policy; SAI Appendix B, https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm), and the N-PX does not mark which lines were directed, so a participating series is UNRESOLVED from the earliest SEC filing that names it (High Dividend Yield Index Fund 2024-11-18, 497 0001683863-24-008346)."
         series_adviser:
-          S000014011: [{key: VANGUARD, from: "2022-02-25", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard High Dividend Yield Index Fund
+          S000014011: [{key: VANGUARD, from: "2022-02-25", until: "2024-11-17"}, {key: UNRESOLVED, from: "2024-11-18"}]  # Vanguard High Dividend Yield Index Fund; Investor Choice participant since SEC 497 0001683863-24-008346 (2024-11-18)
           S000043242: [{key: VANGUARD, from: "2022-02-25", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Global Minimum Volatility Fund
           S000051871: [{key: VANGUARD, from: "2022-02-25", until: "2026-01-11"}, {key: VCM, from: "2026-01-12"}]  # Vanguard International Dividend Appreciation Index Fund
           S000051872: [{key: VANGUARD, from: "2022-02-25", until: "2026-01-11"}, {key: VCM, from: "2026-01-12"}]  # Vanguard International High Dividend Yield Index Fund
@@ -494,21 +508,21 @@ institutions:
         adviser: "Vanguard through VPM (U.S. sector, FTSE Social, Mega Cap Index and ESG U.S. Stock funds) and VCM (ESG International Stock ETF, Emerging Markets Ex-China ETF); International Growth (Baillie Gifford, Schroders), Global Wellington and Global Wellesley Income (Wellington) advised by outside firms"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/52848/000119312525325146/f43650d1.htm"  # 485BPOS filed 2025-12-19; earliest SAI read 2022-12-21 https://www.sec.gov/Archives/edgar/data/52848/000168386322007778/f23792d0.htm; the team split follows Vanguard's funds lists of 2026-01-12
         adviser_verified: "2026-11-21"
-        voting_note: "Outside advisers vote under their own policies (EXTERNAL). U.S. Growth Fund (Baillie Gifford, Jennison, Wellington and, until May 2023, a Vanguard portion) is left without a rule, as is Mega Cap Growth Index Fund (named in the 2022 SAI but not in the 2025 SAI). Emerging Markets Ex-China ETF is keyed only from its first SAI (2025-12-19). Bond series file notice reports."
+        voting_note: "Outside advisers vote under their own policies (EXTERNAL). U.S. Growth Fund (Baillie Gifford, Jennison, Wellington and, until May 2023, a Vanguard portion) is left without a rule, as is Mega Cap Growth Index Fund (named in the 2022 SAI but not in the 2025 SAI). Emerging Markets Ex-China ETF is keyed only from its first SAI (2025-12-19). Bond series file notice reports. Vanguard Investor Choice: shareholders of participating funds may direct their pro-rata share of each vote to other policies (Company Board-Aligned, Egan-Jones Wealth-Focused, Glass Lewis ESG, Mirror, or the Vanguard policy; SAI Appendix B, https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm), and the N-PX does not mark which lines were directed, so a participating series is UNRESOLVED from the earliest SEC filing that names it (ESG U.S. Stock ETF 2023-02-01, 497 0001683863-23-000558; Mega Cap Index Fund 2023-12-05, 497 0001683863-23-007917; the ten U.S. sector index funds 2026-01-14, 497 0001193125-26-012319)."
         series_adviser:
           S000004440: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Ftse Social Index Fund
-          S000004443: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Communication Services Index Fund
-          S000004446: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Consumer Discretionary Index Fund
-          S000004447: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Consumer Staples Index Fund
-          S000004448: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Energy Index Fund
-          S000004449: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Financials Index Fund
-          S000004450: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Health Care Index Fund
-          S000004451: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Industrials Index Fund
-          S000004452: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Information Technology Index Fund
-          S000004441: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Materials Index Fund
-          S000004445: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Utilities Index Fund
-          S000063075: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard ESG U.S. Stock ETF
-          S000019698: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Morningstar Mega Cap Index Fund
+          S000004443: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard Communication Services Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000004446: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard Consumer Discretionary Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000004447: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard Consumer Staples Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000004448: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard Energy Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000004449: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard Financials Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000004450: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard Health Care Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000004451: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard Industrials Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000004452: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard Information Technology Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000004441: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard Materials Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000004445: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12", until: "2026-01-13"}, {key: UNRESOLVED, from: "2026-01-14"}]  # Vanguard Utilities Index Fund; Investor Choice participant since SEC 497 0001193125-26-012319 (2026-01-14)
+          S000063075: [{key: VANGUARD, from: "2022-12-21", until: "2023-01-31"}, {key: UNRESOLVED, from: "2023-02-01"}]  # Vanguard ESG U.S. Stock ETF; Investor Choice participant since SEC 497 0001683863-23-000558 (2023-02-01)
+          S000019698: [{key: VANGUARD, from: "2022-12-21", until: "2023-12-04"}, {key: UNRESOLVED, from: "2023-12-05"}]  # Vanguard Mega Cap Index Fund; Investor Choice participant since SEC 497 0001683863-23-007917 (2023-12-05)
           S000019699: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]  # Vanguard Morningstar Mega Cap Value Index Fund
           S000063074: [{key: VANGUARD, from: "2022-12-21", until: "2026-01-11"}, {key: VCM, from: "2026-01-12"}]  # Vanguard ESG International Stock ETF
           S000004453: [{key: EXTERNAL, from: "2022-12-21"}]  # Vanguard International Growth Fund
@@ -525,7 +539,7 @@ institutions:
       - "The archive holds four pre-split Vanguard policy captures (Wayback 2022-01-17, 2023-01-28, 2024-03-03, 2025-02-09, the Feb 2023/2024/2025 editions); any amendment between those captures is not archived, so votes in that window are compared against the nearest earlier edition on file."
       - "Vanguard Explorer Value Fund (S000028087) is kept apart as EXTERNAL: Vanguard's N-CSR names Ariel Investments, Frontier Capital Management and Wellington Management as its advisers (https://www.sec.gov/Archives/edgar/data/1021882/000110465926121068/tm2624997d8_ncsr.htm) and neither funds list includes it."
       - "For Total Stock Market Index Fund the manager of its totally held subsidiary votes independently using a proxy advisory firm (SAI p. B-61, https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm); it was not verified whether those votes appear in the N-PX lines for S000002848."
-      - "Vanguard Investor Choice (SAI Appendix B, same SAI URL) lets shareholders of listed index funds direct their pro-rata votes under other policies; it was not verified how those votes are reported in the N-PX."
+      - "Vanguard Investor Choice (SAI Appendix B, https://www.sec.gov/Archives/edgar/data/36405/000003640526000181/f45032d1.htm) lets shareholders of 32 listed index funds direct their pro-rata votes under other policies, and the N-PX does not mark which lines were directed (e.g. 0001104659-26-102001, S000002840, HPE 2026-04-01: three separate FOR records per proposal). 29 series are therefore UNRESOLVED from the earliest SEC 497 supplement that names them: 2023-02-01 (0001683863-23-000558), 2023-12-05 (0001683863-23-007917), 2024-11-18 (0001683863-24-008346), 2025-05-29 (0001683863-25-004878), 2025-10-21 (0001193125-25-244346, -244348), 2026-01-14 (0001193125-26-012319). Dates are the filing dates, not pilot windows: gaps between pilots are not carved out, so lines in those gaps are UNRESOLVED too (the safe side). Left out: S000030017/18/19 (Appendix B names them S&P Mid-Cap 600, a fund that does not exist)."
       - "Bond, money-market and Treasury ETF series on file (S000002233, S000026859-S000026865, S000059555, S000062658, S000090172, S000090173) have no vote rows and both funds lists exclude fixed income funds, so they carry no team key."
     commitments:
       # Vanguard moved stewardship under Vanguard Portfolio Management (VPMIS)

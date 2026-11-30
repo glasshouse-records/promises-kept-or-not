@@ -51,6 +51,11 @@ NO_RULE = {("52848", "S000004444"), ("1004655", "S000074280"), ("1004655", "S000
            ("106444", "S000002584")}
 LEFT_OUT = {"889519", "107606", "752177", "794105", "34066", "313850", "826473"}
 KEYS = {"VANGUARD", "VCM", "VPM", "EXTERNAL", "UNRESOLVED"}
+# Investor Choice participants: UNRESOLVED from their join date, so the "V:" team key never applies to them
+# (tests/test_voting_choice_attribution.py pins their dates).
+from test_voting_choice_attribution import JOINED_2026, SAMPLE  # noqa: E402
+
+INVESTOR_CHOICE = {(c, s) for c, s, _j, _b in SAMPLE} | set(JOINED_2026)
 
 
 def _entry(cik):
@@ -86,6 +91,9 @@ def test_every_added_registrant_has_the_standard_fields():
 
 def test_series_keys_after_from_and_none_before():
     for cik, sid, frm, k in _expected_pairs():
+        if (cik, sid) in INVESTOR_CHOICE:
+            assert _key(cik, sid, "2021-12-31") is None and _key(cik, sid, "2026-03-01") == "UNRESOLVED", (cik, sid)
+            continue
         before = "2021-12-31"
         after = "2026-03-01"
         assert _key(cik, sid, before) is None, (cik, sid)
