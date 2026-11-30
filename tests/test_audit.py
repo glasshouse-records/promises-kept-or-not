@@ -1,0 +1,111 @@
+"""Accuracy audit: sampler frame/determinism, independent XML matcher, exact bound."""
+
+from hypothesis import given
+from hypothesis import strategies as st
+
+from glasshouse import audit, ledger
+
+NPX = """<?xml version="1.0" encoding="UTF-8"?>
+<npx xmlns="http://www.sec.gov/edgar/npx" xmlns:c="http://www.sec.gov/edgar/common">
+ <proxyVoteTable>
+  <proxyTable>
+   <issuerName>ACME CORP</issuerName><cusip>000000AA1</cusip>
+   <meetingDate>06/30/2024</meetingDate>
+   <voteDescription>Elect Director Jane Doe</voteDescription>
+   <voteSeries>S000001</voteSeries>
+   <voteRecord><howVoted>FOR</howVoted><sharesVoted>1,500.5</sharesVoted>
+     <managementRecommendation>FOR</managementRecommendation></voteRecord>
+  </proxyTable>
+  <proxyTable>
+   <issuerName>BETA INC</issuerName><cusip>000000BB2</cusip>
+   <meetingDate>07/01/2024</meetingDate>
+   <voteDescription>Ratify auditors</voteDescription>
+   <voteRecord><howVoted>AGAINST</howVoted><sharesVoted>10</sharesVoted>
+     <managementRecommendation>FOR</managementRecommendation></voteRecord>
+   <voteRecord><howVoted>FOR</howVoted><sharesVoted>20</sharesVoted>
+     <managementRecommendation>FOR</managementRecommendation></voteRecord>
+  </proxyTable>
+ </proxyVoteTable>
+</npx>"""
+
+LINE = {"id": 1, "issuer_name": "ACME CORP", "cusip": "000000AA1",
+        "meeting_date": "06/30/2024", "vote_description": "Elect Director Jane Doe",
+        "vote_series": "S000001", "how_voted": "FOR", "shares_voted": 1500.5,
+        "management_recommendation": "FOR"}
+
+
+def _ledger(tmp_path):
+    c = ledger.connect(tmp_path / "l.db")
+    c.execute("INSERT INTO filings (accession, cik, form_type, source_url, retrieval_date) "
+              "VALUES ('A','1','N-PX','https://e/1/A','2026-06-11')")
+    rows = []
+    for i in range(1, 301):
+        dup = 1 if i % 5 == 0 else 0
+        legacy = "proxyedge" if i % 3 == 0 else None
+        src = "legacy_html" if i % 7 == 0 else ""      # single-parser quarantine
+        rows.append(("A", f"I{i}", "FOR", 1.0, dup, legacy, src))
+    c.executemany("INSERT INTO votes (accession, issuer_name, how_voted, shares_voted, "
+                  "is_duplicate, legacy_format, vote_source) VALUES (?,?,?,?,?,?,?)", rows)
+    c.commit()
+    return c
+
+
+def test_sampler_deterministic_per_seed(tmp_path):
+    c = _ledger(tmp_path)
+    a, fa = audit.sample_stratum(c, "xml", 20, seed=7)
+    b, fb = audit.sample_stratum(c, "xml", 20, seed=7)
+    d, _ = audit.sample_stratum(c, "xml", 20, seed=8)
+    assert [r["id"] for r in a] == [r["id"] for r in b] and fa == fb
+    assert [r["id"] for r in a] != [r["id"] for r in d]
+    assert len({r["id"] for r in a}) == 20
+
+
+def test_sampler_never_draws_duplicate_or_quarantined(tmp_path):
+    c = _ledger(tmp_path)
+    for stratum in ("xml", "legacy"):
+        rows, frame = audit.sample_stratum(c, stratum, 10_000, seed=1)   # take whole frame
+        assert len(rows) == frame
+        for r in rows:
+            v = c.execute("SELECT is_duplicate, vote_source, legacy_format FROM votes "
+                          "WHERE id=?", (r["id"],)).fetchone()
+            assert v["is_duplicate"] == 0 and v["vote_source"] != "legacy_html"
+            assert (v["legacy_format"] is None) == (stratum == "xml")
+
+
+def test_matcher_finds_record_and_flags_changed_shares(tmp_path):
+    p = tmp_path / "f.xml"
+    p.write_text(NPX)
+    assert audit.check_xml(p, [LINE])[1] == ("MATCH", [])
+    bad = {**LINE, "shares_voted": 1500.0}
+    status, fields = audit.check_xml(p, [bad])[1]
+    assert status == "MISMATCH" and fields == ["shares_voted"]
+    assert audit.check_xml(p, [{**LINE, "cusip": "999999ZZ9", "issuer_name": "NOPE",
+                                "vote_description": "other", "how_voted": "ABSTAIN",
+                                "shares_voted": 3}])[1][0] == "NOT_FOUND"
+
+
+def test_matcher_picks_the_right_record_among_several(tmp_path):
+    p = tmp_path / "f.xml"
+    p.write_text(NPX)
+    beta = {"id": 2, "issuer_name": "BETA INC", "cusip": "000000BB2", "meeting_date": "7/1/2024",
+            "vote_description": "Ratify auditors", "vote_series": "", "how_voted": "FOR",
+            "shares_voted": 20.0, "management_recommendation": "FOR"}
+    assert audit.check_xml(p, [beta])[2] == ("MATCH", [])
+
+
+def test_clopper_pearson_known_values():
+    assert abs(audit.clopper_pearson_upper(0, 400) - 0.0092) < 0.0001
+    assert abs(audit.clopper_pearson_upper(0, 100) - 0.0362) < 0.0005
+    assert abs(audit.clopper_pearson_upper(1, 400) - 0.0139) < 0.0005
+    assert audit.clopper_pearson_upper(5, 5) == 1.0
+
+
+@given(st.integers(0, 99), st.integers(100, 300))
+def test_bound_monotonic_in_errors_and_covers_rate(k, n):
+    assert audit.clopper_pearson_upper(k, n) <= audit.clopper_pearson_upper(k + 1, n)
+    assert audit.clopper_pearson_upper(k, n) >= k / n
+
+
+def test_shipped_filter_is_the_release_filter():
+    from glasshouse.publish import PUBLIC_TABLES
+    assert PUBLIC_TABLES["votes"].endswith(audit.shipped_sql())

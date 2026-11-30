@@ -118,9 +118,11 @@ checklist() {
   cat <<TXT
 OWNER'S CHECKLIST (nothing below runs by itself)
  1. Zenodo: open the existing record, choose "New version" (same concept DOI).
- 2. Upload from data/releases/v$VERSION/: facts/*.parquet, facts/*.csv[.gz],
-    datapackage.json, DATASHEET.md, COVERAGE.json, MANIFEST.sha256, README.md
-    (or the zip of the directory plus MANIFEST.sha256).
+ 2. Make the upload folder (as for 2026-11-29): in data/releases,
+      mkdir upload-$VERSION && zip -qr upload-$VERSION/glasshouse-v$VERSION.zip v$VERSION
+      cp v$VERSION/{MANIFEST.sha256,README.md,DATASHEET.md,COVERAGE.json} upload-$VERSION/
+      (cd upload-$VERSION && shasum -a 256 glasshouse-v$VERSION.zip > glasshouse-v$VERSION.zip.sha256)
+    Upload those 6 files; remove the previous version's imported files from the draft.
  3. Update the description from .zenodo.json (version $VERSION, new coverage figures).
  4. After the new DOI exists, update DOI references in: README.md, .zenodo.json,
     docs/PUBLISHING.md, docs/GO-LIVE.md, docs/HANDOVER.md, docs/DATA-PAPER.md,
