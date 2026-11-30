@@ -1,0 +1,568 @@
+"""Static, zero-install explorer of a published release.
+
+    python -m glasshouse.explorer --release data/releases/v2026-11-29 \
+        --out data/_site/explore
+
+Copies the small release parquet files into ``--out`` and writes one
+``index.html`` that queries them in the browser with DuckDB-WASM (pinned,
+loaded from cdn.jsdelivr.net). No server code: any static host works. Every
+number on the page comes from a query over the shipped files; nothing is
+hard-coded. The big files (votes, director_decisions) are never shipped.
+"""
+from __future__ import annotations
+
+import argparse
+import shutil
+import sys
+from pathlib import Path
+
+DUCKDB_WASM_VERSION = "1.29.0"
+DOI = "10.5281/zenodo.24657219"
+MAX_BYTES = 50 * 1024 * 1024  # GitHub Pages / git friendliness: each file < 50 MB
+
+# The only files ever shipped (basename, without extension). Anything else,
+# votes and director_decisions above all, must never be copied.
+ALLOWED_TABLES = (
+    "proposal_decisions",
+    "pay_decisions",
+    "policy_versions",
+    "institutions",
+    "voting_advisers",
+    "fund_series",
+    "filings",
+    "commitments",
+)
+
+
+class ExplorerBuildError(RuntimeError):
+    pass
+
+
+def build(release: Path, out: Path) -> list[Path]:
+    """Copy the allowed parquet files and write index.html. Returns the paths
+    written. Raises ExplorerBuildError if a file is missing or over the cap."""
+    release, out = Path(release), Path(out)
+    facts = release / "facts"
+    sources = {}
+    for name in ALLOWED_TABLES:
+        src = facts / f"{name}.parquet"
+        if not src.is_file():
+            raise ExplorerBuildError(f"missing {src}")
+        if src.stat().st_size >= MAX_BYTES:
+            raise ExplorerBuildError(
+                f"{src.name} is {src.stat().st_size} bytes, over the {MAX_BYTES} cap")
+        sources[name] = src
+    out.mkdir(parents=True, exist_ok=True)
+    # Remove stale parquet files from earlier builds so nothing unlisted ships.
+    for old in out.glob("*.parquet"):
+        if old.stem not in ALLOWED_TABLES:
+            old.unlink()
+    written = []
+    for name, src in sources.items():
+        dst = out / f"{name}.parquet"
+        shutil.copyfile(src, dst)
+        written.append(dst)
+    version = release.resolve().name
+    page = out / "index.html"
+    page.write_text(render_index(version), encoding="utf-8")
+    written.append(page)
+    return written
+
+
+def render_index(release_version: str) -> str:
+    html = _HTML
+    for key, val in {
+        "@@WASM_VERSION@@": DUCKDB_WASM_VERSION,
+        "@@DOI@@": DOI,
+        "@@RELEASE@@": release_version,
+    }.items():
+        html = html.replace(key, val)
+    return html
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="glasshouse.explorer", description=__doc__.splitlines()[0])
+    ap.add_argument("--release", required=True, type=Path)
+    ap.add_argument("--out", required=True, type=Path)
+    args = ap.parse_args(argv)
+    try:
+        written = build(args.release, args.out)
+    except ExplorerBuildError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    for p in written:
+        print(f"{p}  {p.stat().st_size:,} bytes")
+    return 0
+
+
+_HTML = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Glasshouse explorer</title>
+<style>
+:root{
+  --bg:#eff3f2; --panel:#fdfefe; --ink:#0d1f26; --muted:#5b6e74;
+  --line:#d7e0df; --edge:#c3d2d0; --accent:#2547d0; --accent-soft:#e7ecfb;
+  --for:#1e7a5a; --against:#bc3f2e; --abstain:#9a6a00; --other:#8295a0;
+  --hold:#9a6a00; --hold-bg:#f6ecd4;
+  --shadow:0 1px 0 rgba(13,31,38,.04),0 10px 32px -14px rgba(13,31,38,.22);
+  --display:'Avenir Next Condensed','HelveticaNeue-CondensedBold','Arial Narrow',
+    Impact,sans-serif;
+  --serif:'Iowan Old Style',Palatino,'Palatino Linotype',Georgia,serif;
+  --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  --sans:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0d181c; --panel:#13242a; --ink:#e6efed; --muted:#92a8ab;
+  --line:#23393e; --edge:#2d474d; --accent:#8aa6ff; --accent-soft:#1b2a4d;
+  --for:#46ab84; --against:#e06a52; --abstain:#d9b04a;
+  --hold:#e3b855; --hold-bg:#33290f;
+  --shadow:0 1px 0 rgba(0,0,0,.35),0 12px 34px -14px rgba(0,0,0,.6);
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--serif)}
+a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+.wrap{max-width:72rem;margin:0 auto;padding:0 1.2rem}
+header{border-bottom:1px solid var(--edge);background:var(--bg)}
+.wordmark{font:600 1.05rem/1 var(--display);letter-spacing:.34em;text-transform:uppercase;
+  padding:.9rem 0;display:block}
+.wordmark em{font-style:normal;color:var(--accent);border-left:2px solid var(--accent);
+  padding-left:.34em;margin-left:.12em}
+h1{font:600 clamp(2rem,6vw,3.4rem)/1 var(--display);text-transform:uppercase;
+  letter-spacing:.015em;margin:1.8rem 0 .8rem}
+h2{font:600 clamp(1.3rem,3vw,1.7rem)/1.1 var(--display);text-transform:uppercase;
+  letter-spacing:.03em;margin:2.4rem 0 .3rem}
+.kicker{font:700 .72rem var(--mono);letter-spacing:.22em;color:var(--accent);text-transform:uppercase}
+.lede{color:var(--muted);max-width:46rem}
+.secnote{color:var(--muted);max-width:46rem;margin:.1rem 0 .9rem;font-size:.95rem}
+.card{background:var(--panel);border:1px solid var(--edge);border-radius:10px;
+  padding:1.1rem 1.2rem;margin:1rem 0;box-shadow:var(--shadow)}
+.caveats{border-left:6px solid var(--hold)}
+.caveats ul{margin:.4rem 0;padding-left:1.2rem}
+.caveats li{margin:.35rem 0}
+.ribbon{display:inline-block;transform:rotate(-3deg);color:var(--hold);
+  border:2.5px solid currentColor;border-radius:4px;padding:.18rem .6rem;
+  font:700 .72rem var(--mono);letter-spacing:.16em;text-transform:uppercase;
+  background:color-mix(in srgb,var(--hold-bg) 55%,transparent)}
+.ribbon.ok{color:var(--accent);background:var(--accent-soft)}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+@media(max-width:700px){.pick{grid-template-columns:1fr}}
+label{display:block;font:700 .7rem var(--mono);letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);margin-bottom:.25rem}
+select{width:100%;font:500 .95rem var(--sans);padding:.55rem .6rem;color:var(--ink);
+  background:var(--bg);border:1px solid var(--edge);border-radius:6px}
+button{font:600 .85rem var(--sans);padding:.5rem .9rem;color:var(--accent);background:var(--accent-soft);
+  border:1px solid var(--edge);border-radius:6px;cursor:pointer}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font:400 .85rem var(--sans)}
+th,td{border-bottom:1px solid var(--line);padding:.4rem .5rem;text-align:left;vertical-align:top}
+th{font:700 .66rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);
+  white-space:nowrap}
+td.n,th.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.mono{font-family:var(--mono);font-size:.8rem;word-break:break-all}
+.rate{display:flex;align-items:center;gap:.5rem;justify-content:flex-end}
+.bar{width:4.5rem;height:.5rem;background:var(--line);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--for)}
+.pos-FOR{color:var(--for);font-weight:700} .pos-AGAINST{color:var(--against);font-weight:700}
+.pos-ABSTAIN,.pos-SPLIT{color:var(--abstain);font-weight:700} .pos-NONE{color:var(--other)}
+.tl{list-style:none;margin:.5rem 0;padding:0 0 0 1.1rem;border-left:2px solid var(--edge)}
+.tl li{position:relative;margin:0 0 .9rem;padding-left:.6rem}
+.tl li::before{content:'';position:absolute;left:-1.5rem;top:.5rem;width:.7rem;height:.7rem;
+  border-radius:50%;background:var(--accent);border:2px solid var(--bg)}
+.tl .d{font:700 .85rem var(--mono)}
+.tl .m{color:var(--muted);font:400 .78rem var(--mono)}
+#status{font:500 .85rem var(--mono);color:var(--muted);margin:.8rem 0}
+#status.err{color:var(--against);font-weight:700}
+.stats{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;margin:.6rem 0 0;font:400 .9rem var(--sans)}
+.stats b{font:700 1rem var(--mono)}
+footer{margin:3rem 0 2rem;color:var(--muted);font:400 .8rem var(--mono)}
+.sub{font:400 .78rem var(--mono);color:var(--muted)}
+</style>
+</head>
+<body>
+<header><div class="wrap"><span class="wordmark">Glass<em>house</em> explorer</span></div></header>
+<main class="wrap">
+<div class="kicker">Release @@RELEASE@@ &middot; DOI @@DOI@@</div>
+<h1>What they voted, what they said</h1>
+<p class="lede">Pick a financial institution and the proxy adviser that votes for its funds. See the
+archived voting policies, how its funds voted on shareholder proposals, and every ballot with a link to
+the SEC filing it came from. It runs entirely in your browser on the published dataset files.</p>
+
+<section class="card caveats" id="caveats" aria-label="Caveats">
+<span class="ribbon">Read first</span>
+<ul>
+<li><b>It is a lead, not a finding.</b> Theme tags are matched on words and can be wrong. Open the
+proposal text and the policy before you write anything.</li>
+<li><b>Only the funds on file, not whole firms.</b> Votes are from N-PX filings of the funds we hold.
+No row here means no data collected, not a clean record.</li>
+<li><b>2022-23 lines are line-weighted and not comparable.</b> Those filings print no share counts,
+so each decision is weighted by how many funds voted, not by shares. Rates are never mixed across
+the two bases; they sit on separate rows.</li>
+<li><b>Rates use FOR / (FOR + AGAINST)</b> as defined in the dataset's datasheet. SPLIT, NONE and ABSTAIN
+items are counted beside the rate, never inside it. The count behind every rate is shown as n.</li>
+<li><b>Known gaps</b> are listed in <code>docs/KNOWN-GAPS.md</code> in the project repository.</li>
+<li><b>Cite it:</b> Glasshouse evidence dataset, release @@RELEASE@@, DOI
+<a href="https://doi.org/@@DOI@@">@@DOI@@</a>.</li>
+</ul>
+</section>
+
+<div id="status" role="status">Starting the query engine&hellip;</div>
+
+<section class="card" id="picker" hidden>
+<div class="pick">
+<div><label for="inst">1. Institution</label><select id="inst"></select></div>
+<div><label for="adv">2. Voting adviser</label><select id="adv" disabled></select></div>
+</div>
+<div class="stats" id="scope"></div>
+</section>
+
+<div id="results" hidden>
+<h2>Policy versions</h2>
+<p class="secnote">Each archived version of the adviser's voting policy. <b>Authored</b> is the date written
+into the document by the manager's own software; <b>captured</b> is when it was archived. Authored is
+the stronger evidence of when the policy existed.</p>
+<div class="card"><ol class="tl" id="timeline"></ol></div>
+
+<h2>Shareholder proposals by season</h2>
+<p class="secnote">Seasons run 1 July to 30 June. One row per season and weighting basis. Support is
+FOR / (FOR + AGAINST); n is that denominator.</p>
+<div class="pick"><div><label for="theme">Theme filter (applies to this table and the ballots)</label>
+<select id="theme"></select></div></div>
+<div class="card tablewrap"><table id="seasons"></table></div>
+
+<h2>Shareholder proposals by theme</h2>
+<p class="secnote">A proposal can carry several theme tags, so rows overlap. Tags are lexical leads.</p>
+<div class="card tablewrap"><table id="themes"></table></div>
+
+<h2>Say-on-pay (management proposals)</h2>
+<p class="secnote">Approval items only; frequency votes are excluded. Same rate definition.</p>
+<div class="card tablewrap"><table id="pay"></table></div>
+
+<h2>Individual ballots</h2>
+<p class="secnote">One row per decision on a shareholder proposal. The filing link goes to the SEC
+N-PX filing the vote came from. Newest first, filtered by the theme above.</p>
+<div class="card tablewrap"><table id="ballots"></table>
+<p><button id="more" hidden>Show more</button> <span class="sub" id="ballotcount"></span></p></div>
+</div>
+
+<footer>Glasshouse &middot; release @@RELEASE@@ &middot; DOI @@DOI@@ &middot; CC-BY-4.0 &middot;
+queries run locally with DuckDB-WASM @@WASM_VERSION@@</footer>
+</main>
+
+<script type="module">
+import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@@@WASM_VERSION@@/+esm";
+
+// Every parquet file this page queries (all shipped beside index.html).
+const FILES = {
+  institutions: "institutions.parquet",
+  voting_advisers: "voting_advisers.parquet",
+  policy_versions: "policy_versions.parquet",
+  commitments: "commitments.parquet",
+  filings: "filings.parquet",
+  fund_series: "fund_series.parquet",
+  proposal_decisions: "proposal_decisions.parquet",
+  pay_decisions: "pay_decisions.parquet",
+};
+const $ = (id) => document.getElementById(id);
+const NULLKEY = "__none__";
+let db, conn;
+
+function status(msg, err = false) {
+  const s = $("status"); s.textContent = msg; s.className = err ? "err" : ""; s.hidden = !msg;
+}
+const q = (v) => "'" + String(v).replace(/'/g, "''") + "'";
+async function rows(sql) {
+  const t = await conn.query(sql);
+  return t.toArray().map((r) => {
+    const o = {};
+    for (const f of t.schema.fields) {
+      let v = r[f.name];
+      if (typeof v === "bigint") v = Number(v);
+      o[f.name] = v;
+    }
+    return o;
+  });
+}
+const fmt = (n) => (n == null ? "" : Number(n).toLocaleString("en-US"));
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+function link(url, text) {
+  // only ever link http(s): the data is untrusted text
+  if (!/^https?:\/\//i.test(url || "")) return el("span", { text: text + " (no link)" });
+  return el("a", { href: url, target: "_blank", rel: "noopener noreferrer", text });
+}
+function fill(table, head, body, numCols = []) {
+  table.replaceChildren();
+  const tr = el("tr");
+  head.forEach((h, i) => tr.append(el("th", { class: numCols.includes(i) ? "n" : "", text: h })));
+  table.append(el("thead", {}, tr));
+  const tb = el("tbody");
+  if (!body.length) tb.append(el("tr", {}, el("td", { colspan: head.length, text: "No rows." })));
+  for (const r of body) {
+    const row = el("tr");
+    r.forEach((c, i) => {
+      const td = el("td", { class: numCols.includes(i) ? "n" : "" });
+      td.append(c instanceof Node ? c : document.createTextNode(c == null ? "" : String(c)));
+      row.append(td);
+    });
+    tb.append(row);
+  }
+  table.append(tb);
+}
+function rateCell(f, a) {
+  const n = f + a;
+  if (!n) return "no FOR/AGAINST items";
+  const p = (100 * f) / n;
+  const w = el("div", { class: "rate" }, el("span", { text: p.toFixed(1) + "%" }),
+    el("span", { class: "bar" }, el("i", { style: "width:" + p.toFixed(1) + "%" })),
+    el("span", { class: "sub", text: "n=" + fmt(n) }));
+  return w;
+}
+const BASIS = {
+  shares: "share-weighted",
+  lines: "line-weighted (2022-23 legacy, not comparable)",
+  "xml-no-shares": "line-weighted (XML filed no shares)",
+};
+
+async function fetchFile(name, label) {
+  const res = await fetch(FILES[name]);
+  if (!res.ok) throw new Error("could not load " + FILES[name] + " (HTTP " + res.status + ")");
+  const total = Number(res.headers.get("content-length") || 0);
+  const reader = res.body.getReader(); const chunks = []; let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    status("Loading " + label + " " + (total ? Math.round((100 * got) / total) + "%" : (got / 1048576).toFixed(1) + " MB"));
+  }
+  const buf = new Uint8Array(got); let o = 0;
+  for (const c of chunks) { buf.set(c, o); o += c.length; }
+  await db.registerFileBuffer(FILES[name], buf);
+  await conn.query("CREATE OR REPLACE VIEW " + name + " AS SELECT * FROM read_parquet(" + q(FILES[name]) + ")");
+}
+
+async function init() {
+  const bundles = duckdb.getJsDelivrBundles();
+  const bundle = await duckdb.selectBundle(bundles);
+  const workerUrl = URL.createObjectURL(
+    new Blob(['importScripts("' + bundle.mainWorker + '");'], { type: "text/javascript" }));
+  db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), new Worker(workerUrl));
+  await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+  URL.revokeObjectURL(workerUrl);
+  conn = await db.connect();
+  for (const n of ["institutions", "voting_advisers", "policy_versions", "commitments", "filings", "fund_series"])
+    await fetchFile(n, n);
+  const list = await rows(`SELECT i.id, i.display_name,
+      (SELECT count(*) FROM policy_versions p WHERE p.institution = i.id) AS versions
+    FROM institutions i
+    WHERE EXISTS (SELECT 1 FROM policy_versions p WHERE p.institution = i.id)
+       OR EXISTS (SELECT 1 FROM voting_advisers v WHERE v.institution = i.id)
+    ORDER BY i.display_name`);
+  const sel = $("inst");
+  sel.append(el("option", { value: "", text: "Choose an institution (" + list.length + ")" }));
+  for (const r of list) sel.append(el("option", { value: r.id, text: r.display_name }));
+  $("picker").hidden = false;
+  status("");
+  sel.addEventListener("change", onInstitution);
+  $("adv").addEventListener("change", onAdviser);
+  $("theme").addEventListener("change", () => { shown = 0; renderThemedViews(); });
+  $("more").addEventListener("click", moreBallots);
+}
+
+let bigLoaded = false;
+async function loadBig() {
+  if (bigLoaded) return;
+  await fetchFile("proposal_decisions", "proposal_decisions (32 MB, once)");
+  await fetchFile("pay_decisions", "pay_decisions (17 MB, once)");
+  await conn.query(`CREATE OR REPLACE VIEW pd AS SELECT *,
+    try_cast(meeting_date AS DATE) AS d,
+    CASE WHEN try_cast(meeting_date AS DATE) IS NULL THEN 'undated'
+      WHEN month(try_cast(meeting_date AS DATE)) >= 7
+        THEN year(try_cast(meeting_date AS DATE)) || '-' || lpad(((year(try_cast(meeting_date AS DATE)) + 1) % 100)::VARCHAR, 2, '0')
+      ELSE (year(try_cast(meeting_date AS DATE)) - 1) || '-' || lpad((year(try_cast(meeting_date AS DATE)) % 100)::VARCHAR, 2, '0')
+    END AS season
+    FROM proposal_decisions`);
+  await conn.query(`CREATE OR REPLACE VIEW pay AS SELECT *,
+    CASE WHEN try_cast(meeting_date AS DATE) IS NULL THEN 'undated'
+      WHEN month(try_cast(meeting_date AS DATE)) >= 7
+        THEN year(try_cast(meeting_date AS DATE)) || '-' || lpad(((year(try_cast(meeting_date AS DATE)) + 1) % 100)::VARCHAR, 2, '0')
+      ELSE (year(try_cast(meeting_date AS DATE)) - 1) || '-' || lpad((year(try_cast(meeting_date AS DATE)) % 100)::VARCHAR, 2, '0')
+    END AS season
+    FROM pay_decisions`);
+  bigLoaded = true;
+}
+
+let inst = "", adv = null;
+async function onInstitution() {
+  inst = $("inst").value;
+  $("results").hidden = true; $("scope").replaceChildren();
+  const a = $("adv"); a.replaceChildren(); a.disabled = true;
+  if (!inst) return;
+  try {
+    await loadBig();
+    status("");
+    const keys = await rows(`SELECT adviser_key AS k, count(*) AS n FROM pd
+      WHERE institution_id = ${q(inst)} GROUP BY 1
+      UNION ALL SELECT adviser_key, 0 FROM policy_versions WHERE institution = ${q(inst)}
+        AND adviser_key IS NOT NULL AND adviser_key NOT IN
+          (SELECT DISTINCT adviser_key FROM pd WHERE institution_id = ${q(inst)} AND adviser_key IS NOT NULL)
+      ORDER BY 2 DESC`);
+    const seen = new Set();
+    a.append(el("option", { value: "", text: "Choose an adviser key" }));
+    for (const r of keys) {
+      const v = r.k == null ? NULLKEY : r.k;
+      if (seen.has(v)) continue; seen.add(v);
+      const label = r.k == null ? "(no adviser label: one known adviser)" : r.k;
+      a.append(el("option", { value: v, text: label + "  -  " + fmt(r.n) + " proposal decisions" }));
+    }
+    a.disabled = false;
+    if (seen.size === 1) { a.selectedIndex = 1; onAdviser(); }
+  } catch (e) { status("Error: " + e.message, true); console.error(e); }
+}
+
+const advSql = (col) => (adv === null ? `${col} IS NULL` : `${col} = ${q(adv)}`);
+
+async function onAdviser() {
+  const v = $("adv").value;
+  if (!v) { $("results").hidden = true; return; }
+  adv = v === NULLKEY ? null : v;
+  try {
+    status("Querying…");
+    const [s] = await rows(`SELECT
+      (SELECT count(DISTINCT fs.series_id) FROM fund_series fs JOIN filings f ON f.accession = fs.accession
+        WHERE f.institution_id = ${q(inst)}) AS funds,
+      (SELECT count(*) FROM filings WHERE institution_id = ${q(inst)} AND form_type = 'N-PX') AS npx,
+      (SELECT count(*) FROM pd WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")}) AS decisions,
+      (SELECT min(meeting_date) FROM pd WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND d IS NOT NULL) AS first,
+      (SELECT max(meeting_date) FROM pd WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND d IS NOT NULL) AS last`);
+    const sc = $("scope"); sc.replaceChildren();
+    for (const [k, val] of [["fund series on file (all advisers)", s.funds], ["N-PX filings on file", s.npx],
+      ["proposal decisions for this adviser", s.decisions], ["first meeting", s.first || "n/a"], ["last meeting", s.last || "n/a"]])
+      sc.append(el("span", {}, el("b", { text: typeof val === "number" ? fmt(val) : val }), " " + k));
+    await renderTimeline();
+    const th = await rows(`SELECT t AS theme, count(*) AS n FROM (
+        SELECT unnest(string_split(trim(themes, ','), ',')) AS t FROM pd
+        WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND themes <> '') GROUP BY 1 HAVING t <> ''
+        ORDER BY n DESC`);
+    const ts = $("theme"); ts.replaceChildren(el("option", { value: "", text: "All shareholder proposals" }));
+    for (const r of th) ts.append(el("option", { value: r.theme, text: r.theme + " (" + fmt(r.n) + ")" }));
+    shown = 0;
+    await renderThemedViews();
+    await renderThemes();
+    await renderPay();
+    $("results").hidden = false; status("");
+  } catch (e) { status("Error: " + e.message, true); console.error(e); }
+}
+
+async function renderTimeline() {
+  const r = await rows(`SELECT p.doc_label, p.authored, p.captured, p.wayback_timestamp, p.source_url,
+      p.readable, c.url AS orig
+    FROM policy_versions p LEFT JOIN commitments c ON c.id = p.commitment_id
+    WHERE p.institution = ${q(inst)} AND ${advSql("p.adviser_key")}
+    ORDER BY coalesce(nullif(p.authored, ''), p.captured), p.commitment_id`);
+  const ol = $("timeline"); ol.replaceChildren();
+  if (!r.length) ol.append(el("li", { text: "No archived policy versions for this adviser key in the release." }));
+  for (const x of r) {
+    const links = el("div", { class: "m" });
+    links.append(link(x.source_url, "archived copy"));
+    if (x.orig && x.orig !== x.source_url) { links.append(" · "); links.append(link(x.orig, "original URL")); }
+    if (x.orig && x.wayback_timestamp) {
+      links.append(" · ");
+      links.append(link("https://web.archive.org/web/" + x.wayback_timestamp + "/" + x.orig, "Wayback " + x.wayback_timestamp));
+    }
+    ol.append(el("li", {},
+      el("div", { class: "d", text: (x.authored ? "authored " + x.authored : "authored: not in file") +
+        "  |  captured " + (x.captured || "unknown") }),
+      el("div", { text: x.doc_label }), links,
+      x.readable ? null : el("div", { class: "m", text: "text could not be read from this file" })));
+  }
+  ol.prepend(el("li", {}, el("div", { class: "m", text: fmt(r.length) + " version(s)" })));
+}
+
+function themeSql() {
+  const t = $("theme").value;
+  return t ? ` AND themes LIKE ${q("%," + t + ",%")}` : "";
+}
+const base = () => `institution_id = ${q(inst)} AND ${advSql("adviser_key")}`;
+
+async function renderThemedViews() {
+  const r = await rows(`SELECT season, weight_basis AS wb, count(*) AS items,
+      count(*) FILTER (position='FOR') AS f, count(*) FILTER (position='AGAINST') AS a,
+      count(*) FILTER (position='ABSTAIN') AS ab, count(*) FILTER (position='SPLIT') AS sp,
+      count(*) FILTER (position='NONE') AS no
+    FROM pd WHERE ${base()}${themeSql()} GROUP BY 1,2 ORDER BY 1 DESC, 2`);
+  fill($("seasons"), ["Season", "Weighting", "Items", "FOR", "AGAINST", "ABSTAIN", "SPLIT", "NONE", "Support (n)"],
+    r.map((x) => [x.season, BASIS[x.wb] || x.wb, fmt(x.items), fmt(x.f), fmt(x.a), fmt(x.ab), fmt(x.sp), fmt(x.no), rateCell(x.f, x.a)]),
+    [2, 3, 4, 5, 6, 7, 8]);
+  shown = 0; $("ballots").replaceChildren();
+  await moreBallots(true);
+}
+
+async function renderThemes() {
+  const r = await rows(`SELECT t AS theme, wb, count(*) AS items, count(*) FILTER (p='FOR') AS f,
+      count(*) FILTER (p='AGAINST') AS a FROM (
+      SELECT unnest(string_split(trim(themes, ','), ',')) AS t, weight_basis AS wb, position AS p
+      FROM pd WHERE ${base()} AND themes <> '') WHERE t <> '' GROUP BY 1,2 ORDER BY 1,2`);
+  fill($("themes"), ["Theme", "Weighting", "Items", "FOR", "AGAINST", "Support (n)"],
+    r.map((x) => [x.theme, BASIS[x.wb] || x.wb, fmt(x.items), fmt(x.f), fmt(x.a), rateCell(x.f, x.a)]), [2, 3, 4]);
+}
+
+async function renderPay() {
+  const r = await rows(`SELECT season, weight_basis AS wb, count(*) AS items,
+      count(*) FILTER (position='FOR') AS f, count(*) FILTER (position='AGAINST') AS a
+    FROM pay WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND kind = 'approval'
+    GROUP BY 1,2 ORDER BY 1 DESC, 2`);
+  fill($("pay"), ["Season", "Weighting", "Items", "FOR", "AGAINST", "Support (n)"],
+    r.map((x) => [x.season, BASIS[x.wb] || x.wb, fmt(x.items), fmt(x.f), fmt(x.a), rateCell(x.f, x.a)]), [2, 3, 4]);
+}
+
+const PAGE = 100; let shown = 0, totalBallots = 0;
+async function moreBallots(reset) {
+  const t = $("ballots");
+  if (reset === true) {
+    const [c] = await rows(`SELECT count(*) AS n FROM pd WHERE ${base()}${themeSql()}`);
+    totalBallots = c.n; shown = 0;
+    t.replaceChildren();
+    const tr = el("tr");
+    ["Meeting", "Company", "Proposal", "Vote", "Lines", "Weighting", "Themes", "SEC filing"]
+      .forEach((h, i) => tr.append(el("th", { class: i === 4 ? "n" : "", text: h })));
+    t.append(el("thead", {}, tr), el("tbody"));
+  }
+  const r = await rows(`SELECT meeting_date, issuer_name, description, position, n_lines, weight_basis,
+      themes, source_url, accession FROM pd WHERE ${base()}${themeSql()}
+    ORDER BY d DESC NULLS LAST, issuer_name, proposal_id LIMIT ${PAGE} OFFSET ${shown}`);
+  const tb = t.querySelector("tbody");
+  for (const x of r) {
+    const d = (x.description || "");
+    tb.append(el("tr", {},
+      el("td", { class: "mono", text: x.meeting_date }), el("td", { text: x.issuer_name }),
+      el("td", { title: d, text: d.length > 160 ? d.slice(0, 157) + "..." : d }),
+      el("td", { class: "pos-" + x.position, text: x.position }),
+      el("td", { class: "n", text: fmt(x.n_lines) }),
+      el("td", { text: x.weight_basis === "shares" ? "shares" : "lines" }),
+      el("td", { text: (x.themes || "").replace(/^,|,$/g, "").replace(/,/g, ", ") }),
+      el("td", { class: "mono" }, link(x.source_url, x.accession))));
+  }
+  shown += r.length;
+  $("ballotcount").textContent = "Showing " + fmt(shown) + " of " + fmt(totalBallots) + " decisions";
+  $("more").hidden = shown >= totalBallots;
+}
+
+init().catch((e) => { status("Could not start: " + e.message, true); console.error(e); });
+</script>
+</body>
+</html>
+"""
+
+if __name__ == "__main__":
+    raise SystemExit(main())
