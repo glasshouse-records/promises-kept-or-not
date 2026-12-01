@@ -161,7 +161,7 @@ CREATE VIRTUAL TABLE policy_fts USING fts5(text, content='');
 _WS = re.compile(r"\s+")
 _SPLIT = re.compile(r"(?<=[.;:?!])\d{0,3}\s+(?=[A-Z(“\"])")
 _TRANS = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-",
-                        " ": " ", "­": ""})
+                        " ": " ", "­": "", "\x08": "."})
 _STOP = {"shareholder", "stockholder", "proposal", "regarding", "report", "on", "the", "a",
          "an", "of", "to", "and", "for", "in", "re", "requesting", "request", "adopt",
          "approve", "sh", "shp", "company", "that", "its", "with", "by", "at", "from"}
@@ -173,9 +173,49 @@ def norm(text: str) -> str:
     return _WS.sub(" ", (text or "").translate(_TRANS)).strip().lower()
 
 
+# Softer boundaries inside an over-long chunk. Whitespace is already collapsed by the
+# time we split, so "a run of 2+ spaces" cannot survive and is not a boundary here.
+_SOFT = re.compile(r"\s(?=[•▪●◦‣-]\s)")
+SENT_MAX, SENT_MIN, SENT_OVERLAP = 900, 30, 200
+
+
+def _cut(piece: str) -> list[str]:
+    """Cut at whitespace into pieces <= SENT_MAX, neighbours sharing >= SENT_OVERLAP
+    characters, so any quote up to SENT_OVERLAP long lies wholly inside one piece."""
+    out, start, n = [], 0, len(piece)
+    while True:
+        end = min(start + SENT_MAX, n)
+        if end < n:
+            sp = piece.rfind(" ", start + SENT_OVERLAP + 1, end)
+            end = sp if sp > 0 else end
+        out.append(piece[start:end].strip())
+        if end >= n:
+            return out
+        sp = piece.rfind(" ", start + 1, end - SENT_OVERLAP + 1)
+        start = sp + 1 if sp > start else end - SENT_OVERLAP
+
+
 def sentences(text: str) -> list[str]:
+    """Policy text as sentences of SENT_MIN..SENT_MAX characters. A chunk over the
+    maximum is split, never dropped: at bullets first (packed back up to the maximum),
+    then at whitespace with overlap. Absence checks rely on no wording being lost."""
     flat = _WS.sub(" ", (text or "").translate(_TRANS)).strip()
-    return [s.strip() for s in _SPLIT.split(flat) if 30 <= len(s.strip()) <= 900]
+    out: list[str] = []
+    for chunk in _SPLIT.split(flat):
+        chunk = chunk.strip()
+        if len(chunk) <= SENT_MAX:
+            pieces = [chunk]
+        else:
+            pieces, cur = [], ""
+            for soft in _SOFT.split(chunk):
+                if cur and len(cur) + 1 + len(soft) > SENT_MAX:
+                    pieces.append(cur)
+                    cur = ""
+                cur = f"{cur} {soft}" if cur else soft
+            pieces.append(cur)
+            pieces = [q for p in pieces for q in (_cut(p) if len(p) > SENT_MAX else [p])]
+        out.extend(p for p in pieces if len(p) >= SENT_MIN)
+    return out
 
 
 def diff_key(sentence: str) -> str:
