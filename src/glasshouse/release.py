@@ -216,11 +216,12 @@ VOTING_ADVISERS_COLS = ["institution", "registrant_cik", "registrant_name", "ser
 POLICY_VERSIONS_COLS = ["commitment_id", "institution", "doc_label", "adviser_key",
                         "adviser_key_date", "authored", "captured", "wayback_timestamp",
                         "source_url", "text_sha256", "identity_sha256", "file_sha256",
-                        "readable"]
+                        "readable", "markets", "markets_evidence"]
 PROPOSAL_COLS = ["proposal_id", "institution_id", "issuer_name", "cusip", "meeting_date",
                  "year", "description", "category", "mgmt_rec", "position", "n_lines",
                  "n_for", "n_against", "n_other", "themes", "oppositional", "ballot_key",
-                 "adviser_key", "accession", "source_url", "vote_id", "weight_basis"]
+                 "adviser_key", "accession", "source_url", "vote_id", "weight_basis",
+                 "isin_country"]
 DIRECTOR_COLS = ["director_id", "institution_id", "issuer_name", "cusip", "meeting_date",
                  "year", "nominee_item", "position", "n_lines", "n_for", "n_against",
                  "n_other", "meeting_key", "adviser_key", "accession", "source_url",
@@ -295,7 +296,13 @@ NEW_TABLES: dict[str, dict] = {
                            "normalised, no whitespace before a trademark sign; '' if unreadable. "
                            "Two rows with the same identity_sha256 are one version",
         "file_sha256": "hash of the file bytes",
-        "readable": "1 if text was extracted from the file, else 0"},
+        "readable": "1 if text was extracted from the file, else 0",
+        "markets": "ISO 3166 alpha-2 country codes, comma-separated, of the market this "
+                   "document says it covers, as recorded in the registry; '' = the document "
+                   "states no scope or none is recorded (then it is set against votes in all "
+                   "markets)",
+        "markets_evidence": "the document's own words stating that scope, verbatim; '' when "
+                            "`markets` is empty"},
     "proposal_decisions": {"_": "DERIVED. One row per (manager, adviser, company, meeting, "
         "proposal) decision on shareholder-sponsored proposals, rebuilt from `votes` by "
         "src/glasshouse/engine.py (`glasshouse engine build`). Not a ledger table.",
@@ -322,7 +329,11 @@ NEW_TABLES: dict[str, dict] = {
                         "'xml-no-shares' = XML lines that filed no share counts, also by line count. Line-weighted and share-weighted positions are not comparable "
                         "in rates across periods; legacy and XML lines are never pooled into "
                         "one decision",
-        "vote_id": "→ votes.id of a representative line"},
+        "vote_id": "→ votes.id of a representative line",
+        "isin_country": "country that ISSUED the ISIN (not where the company is run); "
+                        "NULL if none, malformed or lines disagree; same derivation as "
+                        "director_decisions.isin_country. Compare with "
+                        "policy_versions.markets before setting a policy against a vote"},
     "director_decisions": {"_": "DERIVED. One row per management director-nominee item "
         "(`vote_source = ISSUER`, category DIRECTOR ELECTIONS) per manager and adviser, "
         "rebuilt from `votes` by src/glasshouse/engine.py. Not a ledger table.",
@@ -510,7 +521,9 @@ def policy_versions_rows(conn: sqlite3.Connection, eng: sqlite3.Connection) -> l
                     p["adviser_key_date"], p["authored"] or "", p["captured"],
                     (c["wayback_timestamp"] if c else "") or "", p["url"],
                     (c["text_sha256"] if c else "") or "", ident_hash, p["sha256"],
-                    int((p["n_sentences"] or 0) > 0)))
+                    int((p["n_sentences"] or 0) > 0),
+                    ",".join(json.loads(p["markets"])) if p["markets"] else "",
+                    (p["markets_evidence"] or "") if p["markets"] else ""))
     return out
 
 
