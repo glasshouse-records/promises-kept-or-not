@@ -68,9 +68,10 @@ why a manager voted as it did; the filings never do.
 1. ~~Decide whether to publish the dataset.~~ Done 2026-11-17 (Zenodo +
    GitHub). For each new version follow `docs/PUBLISHING.md`; every push or
    upload still needs your yes.
-2. **Decide about the policy documents.** The bundle ships dates, links and
-   fingerprints of each policy version, not the documents. Shipping the
-   managers' full texts is a copyright question; I have left it out.
+2. ~~Decide about the policy documents.~~ Settled 2026-12-01: the bundle keeps
+   shipping dates, links and fingerprints of each policy version, not the
+   documents. Shipping the managers' full texts would need a lawyer's view on
+   copyright first; keeping them out needs none. Revisit only with legal advice.
 3. **Decide the 175 old pending findings.** They come from the superseded
    analysis that pooled advisers. Recommendation: reject all, with that note.
 4. **Decide what happens to the drafts.** Options: keep them private as proof

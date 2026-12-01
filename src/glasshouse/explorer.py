@@ -1,6 +1,6 @@
 """Static, zero-install explorer of a published release.
 
-    python -m glasshouse.explorer --release data/releases/v2026-11-29 \
+    python -m glasshouse.explorer --release data/releases/v<DATE> \
         --out data/_site/explore
 
 Copies the small release parquet files into ``--out`` and writes one

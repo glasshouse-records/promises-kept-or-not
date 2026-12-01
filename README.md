@@ -15,6 +15,8 @@ the product.
 [doi:10.5281/zenodo.24702836](https://doi.org/10.5281/zenodo.24702836) (latest version, 2026-11-30;
 all versions: [10.5281/zenodo.24321606](https://doi.org/10.5281/zenodo.24321606)).
 Code: <https://github.com/glasshouse-records/promises-kept-or-not>.
+Browser explorer (no install, runs on the published files):
+<https://glasshouse-records.github.io/promises-kept-or-not/>.
 The `findings` table is empty: no claim has passed human review. Drafts in
 `data/desk/` are unpublished leads; they are not in the release or this repo.
 

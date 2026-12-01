@@ -96,3 +96,9 @@ checklist.
 2. `sha256sum -c MANIFEST.sha256` → verify.
 3. New Zenodo version under the same concept DOI (and/or a new GitHub release).
 4. Update the DOI/date references if needed.
+5. Refresh the browser explorer (GitHub Pages, `gh-pages` branch, live at
+   https://glasshouse-records.github.io/promises-kept-or-not/) once
+   `CITATION.cff` carries the new DOI (the page reads it from there):
+   `python -m glasshouse.explorer --release data/releases/v<DATE> --out data/_site/explore`,
+   check it in a browser, then commit the folder's files as the single commit of a fresh
+   `gh-pages` branch and force-push it (the branch holds only the current explorer).

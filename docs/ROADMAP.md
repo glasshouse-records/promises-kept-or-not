@@ -151,11 +151,14 @@ Goal: make the published dataset credible, easy to use and maintainable, without
 - [x] (n) 2026-12-01 (c37446e) iShares Trust, Morgan Stanley ETF Trust, John Hancock ETF Trust and Dimensional ETF Trust now cite trust-wide SAIs that name the funds and the voting delegation (2 spot-checked); Fidelity Garrison Street left (no SAI on EDGAR since 1998). Ships at the next version.
 - Later, at the yearly update only: LEI identifiers for managers and companies; vote outcomes (passed/failed).
 
+- [ ] (p) Policy sentences silently dropped (found 2026-12-01): `engine.sentences` discards any chunk over 900 characters, so 24 of 451 indexed policy versions lose over 20% of their text (Columbia's 03/25 Corporate Governance Guidelines 88%: its PDF prints every full stop as \x08). An absence check ("the wording was removed") against such a version can be false. Split overlong chunks instead of dropping them, map \x08 to '.', rebuild the engine, re-verify every draft.
+
 ## Owner only (waiting, never auto-actioned)
-- Check by hand the Columbia 2025 SAI Appendix B on EDGAR and whether the global Corporate Governance Guidelines (authored 2025-03-28) carry the same change. (draft columbia-climate-walkback-2025-v2)
-- Allow the daily routine to be scheduled (the app refused it on 2026-11-17); until then `scripts/routine.sh` runs only when a session runs it.
+- [x] Columbia SAI and global guidelines check: done 2026-12-01 at the owner's request. SEC filings match the draft (sentence in the 2025-04-01 485BPOS 0001193125-25-070263, gone in 2025-04-24 0001193125-25-092494); the global Guidelines carry the same change (present in the 2023-01 and 01/24 editions, absent from 03/25). Draft refreshed as columbia-climate-walkback-2025-v4 (VERIFIED); notes in data/desk/notes/columbia-sai-check-2026-12-01.md.
+- [x] Allow the daily routine to be scheduled: done 2026-12-01 at the owner's request, as the desktop app task `glasshouse-daily-routine` (daily ~07:30 local, runs `scripts/routine.sh`, reports only; runs while the app is open).
 - Decide the 175 old pending findings (recommendation: reject all, with a note that they come from the superseded line-level analysis).
-- Whether the release ships the managers' policy documents themselves (copyright) or only dates, links and fingerprints (current).
+- [x] Whether the release ships the managers' policy documents themselves: settled 2026-12-01, keep shipping only dates, links and fingerprints; shipping full texts needs legal advice first.
+- [x] GitHub Pages: done 2026-12-01 at the owner's request. The explorer for v2026-11-30 is on the `gh-pages` branch, live at https://glasshouse-records.github.io/promises-kept-or-not/ (checked in a browser: 64 institutions load). Refresh it at each release (docs/PUBLISHING.md).
 - [x] Publish: done 2026-11-17 — Zenodo doi:10.5281/zenodo.24321607 (all versions 10.5281/zenodo.24321606), code at github.com/glasshouse-records/promises-kept-or-not.
 - Whether any manager is asked for comment on a draft, and by whom.
-- Who the finished dataset is offered to (a co-signer or host organisation).
+- Who the finished dataset is offered to (a co-signer or host organisation). Shortlist researched 2026-12-01: docs/OFFER-SHORTLIST.md; making contact is the owner's.
