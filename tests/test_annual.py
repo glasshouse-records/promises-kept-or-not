@@ -69,3 +69,5 @@ def test_dry_run_lists_every_registrant_without_a_venv(tmp_path):
     keys = yaml.safe_load((ROOT / "config" / "institutions.yaml").read_text())["institutions"]
     assert r.returncode == 0, r.stderr
     assert sum("ingest npx --institution" in x for x in r.stdout.splitlines()) == len(keys)
+    # No drafts here (CI has none): the step must still say what it would do.
+    assert any("desk verify" in x for x in r.stdout.splitlines())

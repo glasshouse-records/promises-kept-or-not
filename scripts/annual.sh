@@ -86,8 +86,10 @@ PY
 }
 
 desk() {
-  local d
-  for d in $(current_drafts); do
+  local d drafts
+  drafts=$(current_drafts)
+  if [ -z "$drafts" ]; then echo "  + $GH desk verify: no drafts in data/desk, nothing to verify"; return 0; fi
+  for d in $drafts; do
     if [ "$MODE" = dry ]; then echo "  + $GH desk verify $d   (failure is listed, run continues)"; continue; fi
     if ! do_cmd $GH desk verify "$d"; then FAILED_DRAFTS="$FAILED_DRAFTS $d"; echo "DRAFT FAILED: $d" >>"$LOG"; fi
   done
