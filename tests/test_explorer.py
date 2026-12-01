@@ -68,7 +68,7 @@ def test_page_references_every_shipped_parquet_and_no_other(tmp_path):
 def test_page_carries_caveats_and_doi(tmp_path):
     explorer.build(_release(tmp_path), tmp_path / "out")
     html = (tmp_path / "out" / "index.html").read_text()
-    assert "10.5281/zenodo.24657219" in html
+    assert explorer.current_doi() in html
     assert "KNOWN-GAPS.md" in html and "not a finding" in html and "line-weighted" in html
 
 
@@ -98,3 +98,14 @@ def test_institution_list_covers_pay_only_institutions(tmp_path):
 def test_inline_favicon(tmp_path):
     html = _html(tmp_path)
     assert re.search(r'<link rel="icon" href="data:image/svg\+xml', html)
+
+
+def test_explorer_cites_the_doi_in_citation_cff():
+    """The explorer must cite the release CITATION.cff names, not a stale constant."""
+    import re
+    from pathlib import Path
+
+    from glasshouse import explorer
+    cff = (Path(__file__).resolve().parents[1] / "CITATION.cff").read_text()
+    doi = re.search(r"^doi:\s*(\S+)", cff, re.M).group(1)
+    assert explorer.current_doi() == doi

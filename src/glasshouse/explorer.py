@@ -18,7 +18,17 @@ import sys
 from pathlib import Path
 
 DUCKDB_WASM_VERSION = "1.29.0"
-DOI = "10.5281/zenodo.24657219"
+
+
+def current_doi() -> str:
+    """The version DOI CITATION.cff names (kept current at every Zenodo release)."""
+    import re
+    cff = Path(__file__).resolve().parents[2] / "CITATION.cff"
+    m = re.search(r"^doi:\s*(\S+)", cff.read_text(), re.M)
+    if not m:
+        raise ExplorerBuildError(f"no doi in {cff}")
+    return m.group(1)
+
 MAX_BYTES = 50 * 1024 * 1024  # GitHub Pages / git friendliness: each file < 50 MB
 
 # The only files ever shipped (basename, without extension). Anything else,
@@ -81,7 +91,7 @@ def render_index(release_version: str) -> str:
     html = _HTML
     for key, val in {
         "@@WASM_VERSION@@": DUCKDB_WASM_VERSION,
-        "@@DOI@@": DOI,
+        "@@DOI@@": current_doi(),
         "@@RELEASE@@": release_version,
         "@@CATCH_ALL@@": json.dumps(sorted(_catch_all())),
     }.items():
