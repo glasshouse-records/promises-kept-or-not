@@ -77,6 +77,8 @@ CREATE TABLE proposals (
     weight_basis   TEXT             -- 'lines' = 2022-23 legacy era (no share counts filed; the
                                     -- position counts lines) | 'shares' = XML, share-weighted |
                                     -- 'xml-no-shares' = XML whose lines filed no share counts
+    ,isin_country  TEXT             -- as director_votes.isin_country (ISIN issuer country;
+                                    -- NULL if none, malformed or lines disagree)
 );
 CREATE INDEX ix_p_inst ON proposals(institution_id, year);
 CREATE INDEX ix_p_ballot ON proposals(ballot_key);
@@ -132,7 +134,10 @@ CREATE TABLE policy_versions (
     via TEXT,                      -- wayback | live
     wayback_url TEXT, sha256 TEXT, n_sentences INTEGER,
     adviser TEXT,                  -- whose policy this is (config adviser_key/history), or NULL
-    adviser_key_date TEXT          -- the date that key was resolved on (= captured)
+    adviser_key_date TEXT,         -- the date that key was resolved on (= captured)
+    markets        TEXT,           -- JSON list of ISO country codes the document itself says it
+                                   -- covers (e.g. ["US"]); NULL = scope not recorded
+    markets_evidence TEXT          -- verbatim words from the document that state that scope
 );
 CREATE TABLE registrants (
     institution_id TEXT, cik TEXT,   -- cik without leading zeros
@@ -378,6 +383,45 @@ def isin_country(isins) -> str | None:
             continue
         seen.add(v[:2] if v[:2] in ISO_3166_ALPHA2 else None)
     return seen.pop() if len(seen) == 1 and None not in seen else None
+
+
+def _version_markets(v) -> list[str] | None:
+    """The market scope a policy version's document states about itself (config
+    `markets`, kept as JSON in policy_versions), or None = not recorded."""
+    raw = v["markets"]
+    return json.loads(raw) if raw else None
+
+
+def _in_markets(row, markets: list[str]) -> bool:
+    """Is this proposal in the market a document covers? By the ISIN country when known.
+    When it is not, ONLY for a ["US"] scope: a digit-first CUSIP counts, because those are
+    US or Canadian issuers (so this can over-count Canada). A letter-first CUSIP (CINS,
+    non-US) or no CUSIP is out: precision beats recall."""
+    c = row["isin_country"]
+    if c:
+        return c in markets
+    cusip = (row["cusip"] or "").strip()
+    return markets == ["US"] and cusip[:1].isdigit()
+
+
+def _scope_notes(scoped: set, unscoped: set) -> list[str]:
+    notes = []
+    if scoped:
+        notes.append(
+            "A document that states its own market scope (`markets`, with the quote in "
+            "policy_versions.markets_evidence) is set only against proposals whose ISIN "
+            "country is in that scope; `out_of_scope` counts the proposals left out of that "
+            "window and `unknown_country` those with no usable ISIN country.")
+        if ("US",) in scoped:
+            notes.append(
+                "For a US-only scope, a proposal with no ISIN country counts when its CUSIP "
+                "starts with a digit (a digit-first CUSIP is a US or Canadian issuer, so "
+                "Canadian companies can be counted); a letter-first CUSIP or no CUSIP is "
+                "excluded.")
+    if unscoped:
+        notes.append("this document's market scope is not recorded; votes in all markets are "
+                     f"counted ({', '.join(sorted(unscoped))}).")
+    return notes
 
 
 def _country(value) -> tuple[str, list[str]] | None:
@@ -756,6 +800,20 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
                     raise ValueError(f"{iid} document {c['label']}: body needs start and end")
                 re.compile(b["start"]), re.compile(b["end"])      # bad regex stops the build
                 body_specs[(iid, c["label"])] = {"start": b["start"], "end": b["end"]}
+    # Optional per-label `markets` (ISO country codes) + `markets_evidence` (the document's own
+    # words stating that scope). Unset = scope unknown = unscoped. A scope without its quote,
+    # or with a code that is no country, stops the build: a wrong scope drops real votes.
+    doc_markets = {}
+    for iid, inst in institutions.items():
+        for c in inst.get("commitments") or []:
+            if "markets" not in c and "markets_evidence" not in c:
+                continue
+            mk, ev = c.get("markets"), (c.get("markets_evidence") or "").strip()
+            if (not isinstance(mk, list) or not mk or not ev
+                    or any(m not in ISO_3166_ALPHA2 for m in mk)):
+                raise ValueError(f"{iid} document {c.get('label')}: markets needs a list of "
+                                 "ISO country codes and a non-empty markets_evidence")
+            doc_markets[(iid, c["label"])] = (sorted(set(mk)), ev)
     for iid, m in rules.items():
         for cik, r in m.items():
             validate_rules(r, f"{iid} CIK {cik}")
@@ -810,13 +868,13 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
                      int(is_rollback(desc)),
                      bkey,
                      v["accession"], v["source_url"] or "", v["id"], g["adviser"],
-                     _weight_basis(g)))
+                     _weight_basis(g), isin_country(g["isins"])))
         fts.append((pid, desc, v["issuer_name"] or ""))
         line_rows += [(pid, *ln) for ln in g["lines"]]
         g["lines"] = []
     canon = _merge_ballot_keys(bk_items)
     rows = [(*r[:16], canon[r[16]], *r[17:]) for r in rows]
-    eng.executemany("INSERT INTO proposals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+    eng.executemany("INSERT INTO proposals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
     eng.executemany("INSERT INTO proposal_lines VALUES (?,?,?,?)", line_rows)
     del line_rows
     eng.executemany("INSERT INTO proposal_fts(rowid, description, issuer_name) VALUES (?,?,?)", fts)
@@ -901,13 +959,15 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         # routinely written days before it takes effect (VPM's authored
         # 2026-01-06, effective 2026-01-12), which would key it to the old group.
         drules = doc_rules.get((c["institution_id"], c["doc_label"]))
-        eng.execute("INSERT INTO policy_versions VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        mk = doc_markets.get((c["institution_id"], c["doc_label"]))
+        eng.execute("INSERT INTO policy_versions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (c["id"], c["institution_id"], c["doc_label"], c["url"], captured,
                      (c["doc_created_at"] or "")[:10],
                      "wayback" if wb else (c["via"] or "live"),
                      f"https://web.archive.org/web/{wb}/{c['url']}" if wb else "",
                      c["sha256"], len(sents),
-                     resolve_key(drules, None, captured), captured))
+                     resolve_key(drules, None, captured), captured,
+                     json.dumps(mk[0]) if mk else None, mk[1] if mk else None))
         for seq, s in enumerate(sents):
             sid += 1
             eng.execute("INSERT INTO policy_sentences VALUES (?,?,?,?,?,?)",
@@ -1496,6 +1556,10 @@ class Engine:
                      f"Over ~{GAP_DAYS} `days_since_capture`, later versions probably exist "
                      "that the archive does not hold: do not assert this wording was "
                      "still current.",
+                     *[f"{r['doc_label']} applies only to {', '.join(_version_markets(r))} "
+                       f"by its own words ({r['markets_evidence']!r}): votes at companies "
+                       "elsewhere are not governed by it." for r in rows
+                       if _version_markets(r)],
                      *[g for g in (_authored_gap(r) for r in rows) if g]])
 
     # -- 3. what they did
@@ -1696,6 +1760,7 @@ class Engine:
             "SELECT MAX(meeting_date) FROM proposals WHERE institution_id=?"
             + (" AND adviser=?" if sc else ""), (iid, *([sc] if sc else []))).fetchone()[0]
         out = []
+        scoped, unscoped = set(), set()
         for i, v in enumerate(vers):
             nxt = [x["captured"] for x in vers[i + 1:] if x["doc_label"] == v["doc_label"]]
             until = nxt[0] if nxt else "9999-12-31"
@@ -1710,6 +1775,15 @@ class Engine:
                 f"SELECT p.* FROM proposals p {join} WHERE {w} "
                 "AND p.meeting_date >= ? AND p.meeting_date < ? ORDER BY p.proposal_id",
                 p + [v["captured"], until]).fetchall()
+            mk = _version_markets(v)
+            unknown = sum(1 for r in raw if not r["isin_country"])
+            if mk:
+                kept = [r for r in raw if _in_markets(r, mk)]
+                n_out, raw = len(raw) - len(kept), kept
+                scoped.add(tuple(mk))
+            else:
+                n_out = 0
+                unscoped.add(v["doc_label"])
             bl = collapse_ballots(raw)
             did = [{"position": b["position"], "n": 1} for b in bl]
             end = until if not until.startswith("9999") else (last_vote or v["captured"])
@@ -1718,7 +1792,9 @@ class Engine:
                         "in_force_from": v["captured"],
                         "in_force_until": None if until.startswith("9999") else until,
                         "window_days": days, "archive_gap": days > GAP_DAYS,
+                        "markets": mk or None,
                         "said": said, "did": self._tally(did),
+                        "out_of_scope": n_out, "unknown_country": unknown,
                         **_collapse_note(len(raw), bl)})
         jb, wb, pb = self._where(institution=iid, theme=theme,
                                  query=None if theme else query, adviser=sc)
@@ -1738,6 +1814,7 @@ class Engine:
         return _env("say_vs_do", _clean(institution=iid, query=query, theme=theme,
                                         adviser=adviser), out,
                     [*self._notes(iid), *uncovered,
+                     *_scope_notes(scoped, unscoped),
                      *self._basis("proposals", "p", jb, wb, pb), SHARE_CLASS_CAVEAT,
                      *[g for g in (_authored_gap(v) for v in vers) if g],
                      *([f"Scoped to adviser {sc}: only that adviser's policy documents and "

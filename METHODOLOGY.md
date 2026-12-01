@@ -108,6 +108,16 @@ the say-vs-do analysis described below in three ways, each a correction:
   The director tools accept `country=` (`US`, `US,CA` or `non-US`); items with
   no usable country are excluded then, and the number excluded is stated in
   the result's caveats. `director_record` splits US / non-US / unknown.
+  **Policy market scope.** Some policy documents cover one market only
+  (Vanguard's "Proxy voting policy for U.S. portfolio companies"). Where a
+  document's own words say so, the registry records `markets` and the quote
+  (`markets_evidence`), and `say_vs_do` sets that version only against votes
+  whose ISIN country is in that scope, reporting how many were left out and how
+  many had no usable country. For a US-only scope a vote with no ISIN country
+  counts if its CUSIP starts with a digit (US or Canadian issuers, so some
+  Canadian companies can be counted); a letter-first CUSIP does not. Scope is
+  never inferred from a file name: where the document does not say, it is
+  unrecorded and votes in all markets are counted, and the result says so.
   **Withhold vs abstain is the filer's coding, not ours.** In a US plurality
   election a withheld vote can be filed as WITHHOLD (counted in `opposed`) or
   as ABSTAIN, and N-PX does not define the choice; a change of filing agent

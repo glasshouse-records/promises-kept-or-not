@@ -553,6 +553,9 @@ institutions:
       # Verified 2026-07-16 (200, application/pdf). Same doc_label — the old
       # URL's 7 Wayback versions stay in the lineage.
       - label: us-proxy-voting-policy
+        # Scope stated by the document itself: every archived version is titled this way.
+        markets: ["US"]
+        markets_evidence: "Proxy voting policy for U.S. portfolio companies"
         url: "https://corporate.vanguard.com/content/dam/corp/about-our-funds/pdf/vpm/vpm-proxy-voting-policy-us.pdf"
         adviser: "Vanguard Portfolio Management, LLC (VPM)"
         # The live copy is VPM's (effective 2026-01-12). The 2022 Wayback capture
@@ -576,6 +579,9 @@ institutions:
       # https://corporate.vanguard.com/content/corporatesite/us/en/corp/about-our-funds/proxy-voting-across-funds/vanguard-capital-management.html
       # (200, application/pdf, effective Jan 2026); fund list: .../pdf/vcm/vcm-funds.pdf
       - label: us-proxy-voting-policy-vcm
+        # Scope stated by the document itself: every archived version is titled this way.
+        markets: ["US"]
+        markets_evidence: "Proxy voting policy for U.S. portfolio companies"
         url: "https://corporate.vanguard.com/content/dam/corp/about-our-funds/pdf/vcm/vcm-proxy-voting-policy-us.pdf"
         adviser: "Vanguard Capital Management, LLC (VCM)"
         adviser_key: "VCM"
