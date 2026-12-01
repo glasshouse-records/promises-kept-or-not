@@ -50,3 +50,22 @@ def test_dry_run_is_default_and_runs_nothing(tmp_path):
                        text=True, cwd=ROOT, env={**os.environ, "LOCK": str(tmp_path / "l")})
     assert r.returncode == 0 and "mode: dry" in r.stdout
     assert not (tmp_path / "l").exists()
+
+
+def test_dry_run_lists_every_registrant_without_a_venv(tmp_path):
+    """CI has no .venv: the institution list must not silently come back empty."""
+    import shutil
+    import sys
+
+    import yaml
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "config").mkdir()
+    shutil.copy(ROOT / "scripts" / "annual.sh", tmp_path / "scripts" / "annual.sh")
+    shutil.copy(ROOT / "config" / "institutions.yaml", tmp_path / "config" / "institutions.yaml")
+    r = subprocess.run([str(tmp_path / "scripts" / "annual.sh"), "--dry-run"],
+                       capture_output=True, text=True, cwd=tmp_path,
+                       env={**os.environ, "LOCK": "/nonexistent/lock", "PYTHON": sys.executable},
+                       timeout=60)
+    keys = yaml.safe_load((ROOT / "config" / "institutions.yaml").read_text())["institutions"]
+    assert r.returncode == 0, r.stderr
+    assert sum("ingest npx --institution" in x for x in r.stdout.splitlines()) == len(keys)

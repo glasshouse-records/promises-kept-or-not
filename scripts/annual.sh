@@ -15,6 +15,7 @@ case "${1:-}" in
 esac
 GH=.venv/bin/glasshouse
 PY=.venv/bin/python
+[ -x "$PY" ] || PY=${PYTHON:-python3}   # CI has no .venv
 LOCK=${LOCK:-data/.ledger.lock}      # every ledger write goes through lockf -k "$LOCK"
 MIN_FREE_GB=${MIN_FREE_GB:-40}
 DATE=$(date +%F)
@@ -54,6 +55,7 @@ preflight() {
 ingest() {
   local keys k
   keys=$($PY -c "import yaml;print('\n'.join(yaml.safe_load(open('config/institutions.yaml'))['institutions']))")
+  [ -n "$keys" ] || { echo "no institutions read from config/institutions.yaml ($PY)" >&2; exit 1; }
   for k in $keys; do
     locked $GH ingest npx --institution "$k" || return 1
   done
