@@ -34,7 +34,7 @@ they are the trust's only 600 funds (Small-Cap 600: S000030017, S000030018, S000
 and are included, since removing a label cannot make a false claim.
 
 **Fix.** Participating series now resolve to UNRESOLVED from their participation date,
-pinned by `tests/test_voting_choice_attribution.py`. Release v2026-11-30 carries the
+pinned by `tests/test_voting_choice_attribution.py`. Release v2026-11-30 (doi:10.5281/zenodo.24702836) carries the
 corrected keys; published Zenodo files are not changed.
 
 ## 2026-11-24: COVERAGE.json undercounted policy versions

@@ -1,7 +1,7 @@
 <!-- DRAFT data descriptor, Scientific Data format. Prepared for the owner; not submitted anywhere.
 Every number carries an HTML comment naming its source. Source keys:
-DATASHEET = data/releases/v2026-11-29/DATASHEET.md; COVERAGE = data/releases/v2026-11-29/COVERAGE.json (sums computed over its 67 rows);
-README = data/releases/v2026-11-29/README.md; DATAPACKAGE = data/releases/v2026-11-29/datapackage.json (rowCount per resource);
+DATASHEET = data/releases/v2026-11-30/DATASHEET.md; COVERAGE = data/releases/v2026-11-30/COVERAGE.json (sums computed over its 67 rows);
+README = data/releases/v2026-11-30/README.md; DATAPACKAGE = data/releases/v2026-11-30/datapackage.json (rowCount per resource);
 DATA-PAPER = docs/DATA-PAPER.md; CORRECTIONS = docs/CORRECTIONS.md; KNOWN-GAPS = docs/KNOWN-GAPS.md; METHODOLOGY = METHODOLOGY.md. -->
 
 # Glasshouse: archived proxy-voting policies of US fund managers, linked to the votes their funds reported on Form N-PX, 2022–2026
@@ -12,7 +12,7 @@ DATA-PAPER = docs/DATA-PAPER.md; CORRECTIONS = docs/CORRECTIONS.md; KNOWN-GAPS =
 
 ## Abstract
 
-Fund managers publish proxy-voting policies, and their US registered funds report every vote on Form N-PX, yet the two records are rarely read together because policies are rewritten in place and earlier versions vanish. Glasshouse is an open dataset that archives dated versions of manager policies and links them to the votes governed by them. Release 2026-11-29 holds 49,563,257 de-duplicated vote lines <!-- DATASHEET: votes rows; DATAPACKAGE: votes -->from 2,341 N-PX filings <!-- COVERAGE: sum of npx_filings -->by 64 institutions <!-- COVERAGE: count of institutions with votes > 0 -->, and 451 archived policy versions <!-- DATASHEET: policy_versions rows -->of 61 institutions <!-- COVERAGE: count with policy_versions > 0 -->. Each vote carries the adviser that cast it, and a policy is paired only with votes of the same adviser at meetings held after the version was demonstrably public. Three derived tables count each decision once. Every row traces to a source filing or archived document, and the dataset records facts only: it makes no finding about any institution. Data are CC BY 4.0 on Zenodo; code is MIT-licensed.
+Fund managers publish proxy-voting policies, and their US registered funds report every vote on Form N-PX, yet the two records are rarely read together because policies are rewritten in place and earlier versions vanish. Glasshouse is an open dataset that archives dated versions of manager policies and links them to the votes governed by them. Release 2026-11-30 holds 49,563,257 de-duplicated vote lines <!-- DATASHEET: votes rows; DATAPACKAGE: votes -->from 2,341 N-PX filings <!-- COVERAGE: sum of npx_filings -->by 64 institutions <!-- COVERAGE: count of institutions with votes > 0 -->, and 451 archived policy versions <!-- DATASHEET: policy_versions rows -->of 61 institutions <!-- COVERAGE: count with policy_versions > 0 -->. Each vote carries the adviser that cast it, and a policy is paired only with votes of the same adviser at meetings held after the version was demonstrably public. Three derived tables count each decision once. Every row traces to a source filing or archived document, and the dataset records facts only: it makes no finding about any institution. Data are CC BY 4.0 on Zenodo; code is MIT-licensed.
 
 ## Background & Summary
 
@@ -62,19 +62,19 @@ N-PX has one line per fund per ballot item, so a line count weights a decision b
 
 ## Data Records
 
-The dataset is deposited on Zenodo, version 2026-11-29, DOI 10.5281/zenodo.24657219; all versions are under the concept DOI 10.5281/zenodo.24321606 <!-- DATA-PAPER: Data availability -->. The licence is CC BY 4.0 <!-- README -->. Files are in `facts/` as Parquet and CSV (large tables as gzip-compressed CSV). `datapackage.json` defines every column; `MANIFEST.sha256` lists a checksum for every file except itself; `DATASHEET.md` documents code lists, coverage and limits; `COVERAGE.json` gives per-institution counts by kind of vote <!-- README; DATASHEET: Integrity -->. The release was built from git commit 90aca5d <!-- DATAPACKAGE: git_commit -->.
+The dataset is deposited on Zenodo, version 2026-11-30, DOI 10.5281/zenodo.24702836; all versions are under the concept DOI 10.5281/zenodo.24321606 <!-- DATA-PAPER: Data availability -->. The licence is CC BY 4.0 <!-- README -->. Files are in `facts/` as Parquet and CSV (large tables as gzip-compressed CSV). `datapackage.json` defines every column; `MANIFEST.sha256` lists a checksum for every file except itself; `DATASHEET.md` documents code lists, coverage and limits; `COVERAGE.json` gives per-institution counts by kind of vote <!-- README; DATASHEET: Integrity -->. The release was built from git commit 90aca5d <!-- DATAPACKAGE: git_commit -->.
 
 | Table | Rows | Key columns | Content |
 |---|--:|---|---|
 | `institutions` | 67 <!-- DATAPACKAGE --> | `id` | Tracked institutions (registry); 64 have votes on file <!-- COVERAGE --> |
 | `filings` | 14,538 <!-- DATAPACKAGE --> | `accession`, `cik`, `institution_id`, `form_type`, `source_url`, `retrieval_date` | Source filings (N-PX, 13F-HR, NPORT-P) |
 | `votes` | 49,563,257 <!-- DATAPACKAGE --> | `id`, `accession`, `vote_series`, `meeting_date`, `how_voted`, `shares_voted`, `adviser_key`, `legacy_format` | One row per vote record, de-duplicated, cast votes only |
-| `proposal_decisions` | 327,436 <!-- DATAPACKAGE --> | `proposal_id`, `institution_id`, `adviser_key`, `meeting_date`, `position`, `weight_basis` | One decision per shareholder-sponsored proposal (derived) |
-| `director_decisions` | 4,897,079 <!-- DATAPACKAGE --> | same pattern, plus `vote_id`, `accession` | One decision per director-nominee item (derived) |
-| `pay_decisions` | 413,960 <!-- DATAPACKAGE --> | `pay_id`, `kind`, `position`, `adviser_key` | One decision per say-on-pay item, approval and frequency (derived) |
+| `proposal_decisions` | 328,490 <!-- DATAPACKAGE --> | `proposal_id`, `institution_id`, `adviser_key`, `meeting_date`, `position`, `weight_basis` | One decision per shareholder-sponsored proposal (derived) |
+| `director_decisions` | 4,911,417 <!-- DATAPACKAGE --> | same pattern, plus `vote_id`, `accession` | One decision per director-nominee item (derived) |
+| `pay_decisions` | 418,924 <!-- DATAPACKAGE --> | `pay_id`, `kind`, `position`, `adviser_key` | One decision per say-on-pay item, approval and frequency (derived) |
 | `policy_versions` | 451 <!-- DATAPACKAGE --> | `commitment_id`, `institution`, `adviser_key`, `captured`, `authored`, `identity_sha256` | One row per archived policy version, by text identity |
 | `commitments` | 549 <!-- DATAPACKAGE --> | `id`, `url`, `sha256`, `identity_sha256`, `wayback_timestamp`, `doc_created_at` | Every policy capture, with URL and retrieval date |
-| `voting_advisers` | 1,473 <!-- DATAPACKAGE --> | `registrant_cik`, `series_id`, `adviser_key`, `from`, source | Registrant/series to adviser rules, each with a source |
+| `voting_advisers` | 1,518 <!-- DATAPACKAGE --> | `registrant_cik`, `series_id`, `adviser_key`, `from`, source | Registrant/series to adviser rules, each with a source |
 | `voting_scope_notes` | 212 <!-- DATAPACKAGE --> | institution | Per-institution caveats to read before pooling |
 | `holdings` | 580,106 <!-- DATAPACKAGE --> | `id`, `accession`, `cusip`, `value_usd`, `shares` | 13-F / N-PORT holdings |
 | `fund_series` | 18,204 <!-- DATAPACKAGE --> | `series_id`, `accession`, `lei` | Fund series with LEIs |
@@ -104,7 +104,7 @@ Votes join to their filing by `votes.accession = filings.accession`, and to the 
 
 **Two-parser agreement gate.** For 2022–23 text filings, a row ships only if two independently written parsers agree on every printed field; a filing with more than 0.5% disagreement is rejected whole, and a meeting containing any disputed row is dropped (see Methods). Promotion of each layout followed hand-sampling of shipped rows against the source filing, recorded in the repository's notes <!-- METHODOLOGY: Legacy N-PX; KNOWN-GAPS: items (e), (l), (n) -->.
 
-**Dedupe guard.** Release builds and the maintenance check (`glasshouse doctor`) refuse to proceed when any vote is newer than the last duplicate-marking run, so stale flags cannot reach a release <!-- METHODOLOGY: dedupe paragraph; CORRECTIONS: 2026-11-18 Fix -->. Earlier test releases once shipped repeated lines because marking had not been re-run: 0.62% to 0.69% of shipped votes in releases 2026-11-17.2 to 2026-11-18.2, and 290 superseded lines (0.001%) in three further releases <!-- CORRECTIONS: 2026-11-18 and 2026-11-19 tables -->. Each shipped vote id of release 2026-11-29 is a non-duplicate <!-- DATA-PAPER: Duplicate guard and a correction -->.
+**Dedupe guard.** Release builds and the maintenance check (`glasshouse doctor`) refuse to proceed when any vote is newer than the last duplicate-marking run, so stale flags cannot reach a release <!-- METHODOLOGY: dedupe paragraph; CORRECTIONS: 2026-11-18 Fix -->. Earlier test releases once shipped repeated lines because marking had not been re-run: 0.62% to 0.69% of shipped votes in releases 2026-11-17.2 to 2026-11-18.2, and 290 superseded lines (0.001%) in three further releases <!-- CORRECTIONS: 2026-11-18 and 2026-11-19 tables -->. Each shipped vote id of release 2026-11-30 is a non-duplicate <!-- DATA-PAPER: Duplicate guard and a correction -->.
 
 **Integrity checks and tests.** Automated tests cover the duplicate filter, adviser resolution (overlapping or malformed dated rules stop the build), the temporal pairing guard, the split threshold and the frequency-item exclusion; a static check rejects code that writes a ledger record without a source URL <!-- DATA-PAPER: Technical validation; CLAUDE.md: gates -->. The `glasshouse integrity` command checks ledger invariants (for example, that enforcement rows have a resolution type from the closed list) <!-- CLAUDE.md: Invariants and gates -->.
 
@@ -141,7 +141,7 @@ All ingest, de-duplication, attribution and release code is public at https://gi
 
 ## Data Availability
 
-Zenodo, version 2026-11-29: DOI 10.5281/zenodo.24657219. All versions (concept DOI): 10.5281/zenodo.24321606. Licence CC BY 4.0 <!-- DATA-PAPER: Data availability -->.
+Zenodo, version 2026-11-30: DOI 10.5281/zenodo.24702836. All versions (concept DOI): 10.5281/zenodo.24321606. Licence CC BY 4.0 <!-- DATA-PAPER: Data availability -->.
 
 ## Acknowledgements
 

@@ -9,7 +9,7 @@ The manuscript is `docs/paper/data-descriptor.md`. Submitting is yours; nothing 
 4. **Cover letter.** Say in plain words what the dataset is, why it suits the journal (a reusable, documented data resource, no new findings), and that it is not under review elsewhere. Suggest reviewers if the form asks.
 5. **Competing-interests statement.** Required by both journals. State plainly whether any exists, including funding and any ties to the institutions in the dataset. [OWNER TO FILL]
 6. **Author contributions, acknowledgements, funding.** Also marked in the manuscript.
-7. **Data-availability form/statement.** The manuscript already gives the Zenodo DOI 10.5281/zenodo.24657219 (version 2026-11-29) and concept DOI 10.5281/zenodo.24321606. Complete the journal's own data-availability form or field and check that the DOI resolves publicly.
+7. **Data-availability form/statement.** The manuscript already gives the Zenodo DOI 10.5281/zenodo.24702836 (version 2026-11-30) and concept DOI 10.5281/zenodo.24321606. Complete the journal's own data-availability form or field and check that the DOI resolves publicly.
 8. **Code availability.** https://github.com/glasshouse-records/promises-kept-or-not (MIT). Confirm the repository is public and ideally tag the release commit (90aca5d).
 9. **Final read of numbers.** Every number has an HTML comment naming its source file. Strip those comments, or keep them in a working copy, before uploading, and convert the Markdown to the journal's template (Word or LaTeX).
 10. **Terms and accounts.** Creating the journal account, accepting its terms and uploading are yours.

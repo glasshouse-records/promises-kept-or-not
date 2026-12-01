@@ -1,7 +1,7 @@
 # Glasshouse: archived proxy-voting policies of US fund managers beside their funds' recorded votes, 2023–2026
 
 *Data descriptor. DRAFT for the owner's review: not submitted anywhere.
-Figures are from release 2026-11-29 (see its DATASHEET for the commit); every one is reproducible
+Figures are from release 2026-11-30 (see its DATASHEET for the commit); every one is reproducible
 from the files named beside it.*
 
 ## Abstract
@@ -11,7 +11,7 @@ every vote they cast on Form N-PX. The two records are rarely put side by side,
 because policies are rewritten in place on corporate websites and earlier
 versions disappear. Glasshouse is an open dataset that archives dated versions
 of these policies and links them to the N-PX votes they governed. Release
-2026-11-29 covers 64 institutions with votes on file (61 with every kind of vote):
+2026-11-30 covers 64 institutions with votes on file (61 with every kind of vote):
 49,563,257 de-duplicated vote lines from 2,341 N-PX filings (12,211,684 are partial
 2022-23 lines from text filings, without share counts; 37,351,573 come from XML
 filings, almost all in the three voting years July 2023 – June 2026), and 451
@@ -20,8 +20,8 @@ Machine (many carrying a creation date written by the manager's own document
 software) and printed in fund SAIs on EDGAR, dated by the filing. Each vote is attributed to the adviser that cast
 it, and a policy version is paired only with votes by the same adviser at
 meetings held on or after the day the version was demonstrably public. Three
-derived tables count each decision once (327,436 shareholder-proposal decisions,
-4,897,079 director-election items, 413,960 say-on-pay items). The dataset makes no
+derived tables count each decision once (328,490 shareholder-proposal decisions,
+4,911,417 director-election items, 418,924 say-on-pay items). The dataset makes no
 claim about any institution; it is a register of public records, each traceable
 to its source filing or archived document. Data: CC BY 4.0,
 doi:10.5281/zenodo.24321606 (all versions). Code: MIT licence,
@@ -143,12 +143,12 @@ The release is one directory, with every table as Parquet and CSV:
 | `institutions` | 67 | Tracked institutions (64 with votes on file) |
 | `filings` | 14,538 | Source filings, each with source URL and retrieval date |
 | `votes` | 49,563,257 | De-duplicated cast votes, with adviser key |
-| `proposal_decisions` | 327,436 | One row per shareholder-proposal decision |
-| `director_decisions` | 4,897,079 | One row per director-nominee item |
-| `pay_decisions` | 413,960 | One row per say-on-pay item (approval and frequency) |
+| `proposal_decisions` | 328,490 | One row per shareholder-proposal decision |
+| `director_decisions` | 4,911,417 | One row per director-nominee item |
+| `pay_decisions` | 418,924 | One row per say-on-pay item (approval and frequency) |
 | `policy_versions` | 451 | Dated policy versions, with adviser key |
 | `commitments` | 549 | Policy captures, with URL and retrieval date |
-| `voting_advisers` | 1,473 | Registrant/series → adviser rules, with sources |
+| `voting_advisers` | 1,518 | Registrant/series → adviser rules, with sources |
 | `voting_scope_notes` | 212 | Per-institution caveats, to read before pooling |
 | `holdings` | 580,106 | 13-F holdings rows |
 | `enforcement_actions`, `entities`, `findings` | — | See DATASHEET.md |
@@ -234,8 +234,8 @@ working ledger. The DATASHEET records the exact commit used.
 
 ## Data availability
 
-Zenodo: release 2026-11-29 (the figures in this paper; the latest release)
-doi:10.5281/zenodo.24657219; the earlier releases 2026-11-23
+Zenodo: release 2026-11-30 (the figures in this paper; the latest release)
+doi:10.5281/zenodo.24702836; the earlier releases 2026-11-29 (doi:10.5281/zenodo.24657219), 2026-11-23
 (doi:10.5281/zenodo.24486060) and 2026-11-20.2
 (doi:10.5281/zenodo.24405538); all versions
 doi:10.5281/zenodo.24321606 (resolves to the latest).
