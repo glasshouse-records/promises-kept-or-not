@@ -94,8 +94,8 @@ institutions:
     npx_ciks:
       - cik: "1100663"
         adviser: "BlackRock Fund Advisors (BFA); affiliate sub-advisers BlackRock International Limited and BlackRock (Singapore) Limited for some series"
-        adviser_source: "https://www.sec.gov/Archives/edgar/data/1100663/000119312526389481/d122292d485bpos.htm"  # 485BPOS filed 2026-09-14 (SAI Proxy Voting Policies)
-        adviser_verified: "2026-11-17"
+        adviser_source: "https://www.sec.gov/Archives/edgar/data/1100663/000119312525291438/d38642d485bpos.htm"  # 485BPOS filed 2025-11-21, trust-wide SAI: Board delegates every Fund's proxies to BFA; policy table by fund; was: https://www.sec.gov/Archives/edgar/data/1100663/000119312526389481/d122292d485bpos.htm
+        adviser_verified: "2026-12-01"
         voting_note: "Board delegates voting to BFA under two policies by series: Index Equity Fund policy (BIS Global Benchmark Policy, the archived one) or the Open-End Active and Fixed Income Index Fund policy (BlackRock Active Investment Stewardship Guidelines, now also archived). Both policies are effective 2025-01-01; before that one Open-End Fund Proxy Voting Policy covered all funds. Series-by-series assignment read from the policy table in each 485BPOS SAI filed 2025-02-25 to 2026-09-14."
         adviser_key: "BIS"
         series_adviser:
@@ -661,8 +661,8 @@ institutions:
         validated: "2026-11-18"   # entity name confirmed via data.sec.gov submissions API
       - cik: "1676326"
         adviser: "Morgan Stanley Investment Management Inc. (MSIM) is the Adviser; Parametric Portfolio Associates LLC (three equity ETFs) and Morgan Stanley Investment Management Limited are sub-advisers under the Adviser's supervision. The six Calvert ETFs have their own SAI, which says the Adviser engaged Calvert Research and Management to vote their proxies, so they are keyed CALVERT per series"
-        adviser_source: "https://www.sec.gov/Archives/edgar/data/1676326/000113322823005649/msetf-html6927_485bpos.htm"  # 485BPOS filed 2023-10-06 (Parametric Equity Premium Income ETF); the other series' own SAIs are cited per series below
-        adviser_verified: "2026-11-18"
+        adviser_source: "https://www.sec.gov/Archives/edgar/data/1676326/000113322825000635/msetf-efp14055_485bpos.htm"  # 485BPOS filed 2025-01-28, multi-fund SAI naming the Calvert, Eaton Vance and Parametric ETFs: Trustees delegate voting to the Adviser, certain ETFs follow Calvert's policy; the other series' own SAIs are cited per series below; was: https://www.sec.gov/Archives/edgar/data/1676326/000113322823005649/msetf-html6927_485bpos.htm
+        adviser_verified: "2026-12-01"
         voting_note: "Every series' own SAI: the Trustees delegated the responsibility to vote proxies to the Adviser (Morgan Stanley Investment Management Inc.) and MSIM's Proxy Voting Policy is printed as Appendix A. From the SAIs of 2024-09-30 onward that policy says 'Certain ETFs will follow Calvert's Global Proxy Voting Guidelines ... and the proxy voting guidelines discussed below do not apply to such ETFs': the six Calvert ETFs (S000077958-S000077963, in the multi-fund SAIs 0001133228-24-000567, -25-000635, -26-000962) are therefore not keyed MSIM. Their own SAI (a separate six-fund Calvert ETF SAI dated 2023-01-24, filed as 497 0001133228-23-000212, the earliest SAI for them) says: 'The Adviser has engaged Calvert to provide proxy voting services with respect to the Trust. The Adviser's Proxy Voting Policy specifies that each Fund will follow Calvert's Proxy Voting Policies and Procedures and Global Proxy Voting Guidelines', and its prospectus section says 'The Adviser has engaged Calvert to vote proxies consistent with Calvert's Proxy Voting Policies and Procedures'; the six series are keyed CALVERT per series from 2023-01-24 (series ids matched to the six fund names via the XBRL series members of 0001133228-24-000567). Keyed per series from the effective date of each series' own earliest SAI read; earlier meetings unlabelled."
         series_adviser:
           S000077958: [{key: CALVERT, from: "2023-01-24"}]  # Calvert International Responsible Index ETF; own SAI dated 2023-01-24 (497, 0001133228-23-000212) says the Adviser engaged Calvert to vote
@@ -2382,8 +2382,8 @@ institutions:
         validated: "2026-11-17"
       - cik: "1816125"
         adviser: "Dimensional Fund Advisors LP (the Advisor); no sub-adviser named in the voting paragraph"
-        adviser_source: "https://www.sec.gov/Archives/edgar/data/1816125/000181612526000095/c485bpos.htm"  # 485BPOS filed 2026-05-27; SAI PROXY VOTING POLICIES: Board delegated authority to vote proxies to the Advisor
-        adviser_verified: "2026-11-17"
+        adviser_source: "https://www.sec.gov/Archives/edgar/data/1816125/000181612526000046/c485bpos.htm"  # 485BPOS filed 2026-02-27, trust-wide SAI naming the ETFs; SAI PROXY VOTING POLICIES: Board delegated authority to vote proxies to the Advisor; was: https://www.sec.gov/Archives/edgar/data/1816125/000181612526000095/c485bpos.htm
+        adviser_verified: "2026-12-01"
         voting_note: "Voted by the Advisor's Investment Stewardship Committee under the Dimensional Voting Guidelines; portfolios with sustainability or social objectives follow their own guideline summaries."
         adviser_key: "DFA"
         series_adviser:
@@ -6255,8 +6255,8 @@ institutions:
         validated: "2026-11-20"   # entity name confirmed via data.sec.gov submissions API
       - cik: "1478482"
         adviser: "John Hancock Investment Management LLC (the Advisor); subadvisers vote per series"
-        adviser_source: "https://www.sec.gov/Archives/edgar/data/1478482/000113322821001611/jhcbetf-html3453_485bpos.htm"
-        adviser_verified: "2026-11-20"
+        adviser_source: "https://www.sec.gov/Archives/edgar/data/1478482/000119312526319029/d149540d485bpos.htm"  # 485BPOS filed 2026-07-28, trust-wide SAI naming the ETFs: the Advisor delegates proxy voting to the subadvisors; was: https://www.sec.gov/Archives/edgar/data/1478482/000113322821001611/jhcbetf-html3453_485bpos.htm
+        adviser_verified: "2026-12-01"
         voting_note: "SAI 'Proxy Voting': 'Based on the terms of the current Subadvisory Agreement[s], the Trust[s]' proxy voting policies and procedures (the \"Trust Procedures\") delegate to the subadvisor[s] of each of its funds the responsibility to vote all proxies relating to securities held by that fund in accordance with the subadvisor's proxy voting policies and procedures ... In the event that the Advisor assumes day-to-day management responsibilities for the fund, the Trust's Procedures delegate proxy voting responsibilities to the Advisor' (Appendix C prints the Advisers' own procedures, which say 'Advisers defer proxy voting decisions to the sub-advisers managing the Funds', and each subadvisor's policy). So no registrant-wide key: each series is keyed by its voting subadviser read from the trust's Form N-CEN Item C.3 tables (filed 2021-2026): MANULIFE_IM when every subadviser named is a Manulife Investment Management entity (one Global Proxy Voting Policy covers them all), EXTERNAL for any unaffiliated subadviser, UNRESOLVED for a fund of funds with both operating-company and underlying-fund votes or a sub-adviser change inside the window; a fund of funds whose only N-PX issuers are registered funds is left unlabelled (the Trust's underlying-fund procedure applies, not a sub-adviser policy). Earliest SAI read 2021-03-26 (0001133228-21-001611)."
         series_adviser:
           S000083349: [{key: EXTERNAL, from: "2024-07-09"}]   # John Hancock Disciplined Value International Select ETF: Boston Partners Global Investors
