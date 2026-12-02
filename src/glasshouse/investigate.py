@@ -504,10 +504,14 @@ def build_matrix(conn: sqlite3.Connection) -> dict:
             "themes": list(THEMES), "institutions": institutions}
 
 
-def cache_matrix(conn: sqlite3.Connection) -> Path:
+def cache_matrix(conn: sqlite3.Connection, matrix: dict | None = None) -> Path:
     """Compute and persist the full matrix (incl. per-cell holdings-weighted
-    'skin-in-the-game' split) so the workbench loads everything instantly."""
-    m = build_matrix(conn)
+    'skin-in-the-game' split) so the workbench loads everything instantly.
+
+    Pass a prebuilt `matrix` (from build_matrix) to reuse it instead of running
+    a second full vote scan — the refresh path builds it once and hands it to
+    both this and the agent."""
+    m = matrix if matrix is not None else build_matrix(conn)
     # Attach holdings-weighted big-vs-small against-rates per cell (offline cost).
     for theme in m["themes"]:
         hw = {r["institution_id"]: r for r in holdings_weighted(conn, theme, min_held=8)}

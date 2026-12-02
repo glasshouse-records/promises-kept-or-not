@@ -233,3 +233,23 @@ def test_cache_matrix_roundtrip(conn, tmp_path, monkeypatch):
     investigate.cache_matrix(conn)
     loaded = investigate.load_matrix()
     assert loaded and loaded["themes"] and loaded["institutions"]
+
+
+def test_cache_matrix_reuses_a_prebuilt_matrix(conn, tmp_path, monkeypatch):
+    """The refresh path builds the matrix once and hands it to cache_matrix;
+    cache_matrix must reuse it, not run a second full vote scan of its own —
+    the same bug class as test_run_all_builds_the_vote_matrix_once."""
+    monkeypatch.setattr(investigate, "MATRIX_CACHE", tmp_path / "investigate" / "matrix.json")
+    pre = investigate.build_matrix(conn)            # the single shared build
+    calls = []
+    real = investigate.build_matrix
+
+    def counted(c, *a, **k):
+        calls.append(1)
+        return real(c, *a, **k)
+
+    monkeypatch.setattr(investigate, "build_matrix", counted)
+    investigate.cache_matrix(conn, matrix=pre)
+    assert calls == [], "cache_matrix(matrix=…) must not rebuild the vote matrix"
+    loaded = investigate.load_matrix()
+    assert loaded and loaded["institutions"]        # still writes the cache

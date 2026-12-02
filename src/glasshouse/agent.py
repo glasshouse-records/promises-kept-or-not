@@ -123,15 +123,20 @@ def _draft(rec: investigate.ThemeRecord, score: float, conn=None, llm: bool = Fa
 
 
 def investigate_and_draft(conn: sqlite3.Connection, *, min_rate: float = 0.6,
-                          min_votes: int = 10, top_n: int = 12, llm: bool = False) -> list[dict]:
+                          min_votes: int = 10, top_n: int = 12, llm: bool = False,
+                          matrix: dict | None = None) -> list[dict]:
     """Scan the matrix, rank the strongest committed say-vs-do gaps, draft a
     cited story for each, and write them to data/agent/briefs/<date>/. Returns
     the briefs (also written to disk). Writes NOTHING to the ledger facts.
 
+    Pass a prebuilt `matrix` (from build_matrix) to reuse it instead of running
+    a second full vote scan — the refresh builds it once for the cache and the
+    agent both.
+
     llm=True adds an advisory prose-polish pass (logged; falls back to the
     deterministic draft if no API key) — the cited evidence stays deterministic."""
     reg = registry.load()
-    bm = investigate.build_matrix(conn)
+    bm = matrix if matrix is not None else investigate.build_matrix(conn)
     scored = []
     for inst in bm["institutions"]:
         aum = float(reg.get(inst["id"], {}).get("aum_usd_tr") or 0)

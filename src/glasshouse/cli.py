@@ -285,13 +285,14 @@ def cmd_investigate(args) -> int:
 
     if args.action == "refresh":
         from . import agent, timeline
-        p = investigate.cache_matrix(conn)
+        m = investigate.build_matrix(conn)        # one vote scan, shared below
+        p = investigate.cache_matrix(conn, matrix=m)
         print(f"  matrix cache → {p}")
         tp = timeline.cache_timelines(conn)
         n_ev = sum(len(d["events"]) for t in timeline.load_timelines()["institutions"].values()
                    for d in t["themes"].values())
         print(f"  timelines cache → {tp} ({n_ev} policy-change events)")
-        briefs = agent.investigate_and_draft(conn)
+        briefs = agent.investigate_and_draft(conn, matrix=m)
         print(f"  agent drafts → {len(briefs)} leads in data/agent/briefs/ (unverified)")
         print("  workbench Investigate + Drafts tabs now reflect the current ledger.")
         return 0

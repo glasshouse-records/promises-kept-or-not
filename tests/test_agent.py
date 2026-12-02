@@ -71,3 +71,21 @@ def test_thresholds_gate_weak_leads(conn):
     assert agent.investigate_and_draft(conn, min_rate=0.5, min_votes=999, top_n=5) == []
     # require a higher rate than reality ⇒ nothing
     assert agent.investigate_and_draft(conn, min_rate=0.99, min_votes=1, top_n=5) == []
+
+
+def test_investigate_and_draft_reuses_a_prebuilt_matrix(conn, monkeypatch):
+    """In a refresh the matrix is already built (by cache_matrix); the agent
+    must draft from the passed matrix, not run a second full vote scan."""
+    from glasshouse import investigate
+    pre = investigate.build_matrix(conn)
+    calls = []
+    real = investigate.build_matrix
+
+    def counted(c, *a, **k):
+        calls.append(1)
+        return real(c, *a, **k)
+
+    monkeypatch.setattr(investigate, "build_matrix", counted)
+    briefs = agent.investigate_and_draft(conn, matrix=pre, min_rate=0.5, min_votes=3, top_n=5)
+    assert calls == [], "investigate_and_draft(matrix=…) must not rebuild the vote matrix"
+    assert briefs, "still drafts from the shared matrix"
