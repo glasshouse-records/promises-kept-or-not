@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+# Least privilege: CI uses no secrets and never writes back to the repo.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest

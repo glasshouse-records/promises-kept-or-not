@@ -1,0 +1,56 @@
+# Security policy
+
+Glasshouse is a public dataset and the code that builds it. This policy covers
+the **code, the build and release pipeline, and the integrity of the published
+artifacts** — not the factual content of the public filings the dataset records
+(for a wrong or questionable data point, see "Data errors" below).
+
+## Reporting a vulnerability
+
+Please report security issues **privately**, not in a public issue or pull
+request:
+
+- Use GitHub's private vulnerability reporting: the repository's **Security**
+  tab → **Report a vulnerability**
+  (<https://github.com/glasshouse-records/promises-kept-or-not/security/advisories/new>).
+
+This opens a private channel with the maintainer; no email address is needed and
+nothing is disclosed publicly until a fix is ready. Please do **not** include
+secrets, credentials, or personal data in a report.
+
+**In scope:**
+
+- The Python package (`src/glasshouse/`) — ingest, engine, site/export, the
+  release bundler, and the browser explorer.
+- The CI and release supply chain (`.github/workflows/`, dependency pinning,
+  artifact integrity).
+- Anything that could let the published data be silently altered, or let a build
+  expose operator-internal data (unreviewed name-level leads, queue state) that
+  is meant to stay private.
+
+**Out of scope:**
+
+- The factual content of public filings (SEC N-PX, 13-F, enforcement records).
+  A disputed data point is a data error, not a vulnerability.
+- Missing coverage. The dataset is deliberately partial; gaps are listed in
+  [`docs/KNOWN-GAPS.md`](docs/KNOWN-GAPS.md).
+
+## Data errors
+
+A wrong number, a mis-attributed vote, or a mislabelled policy version is handled
+in the open: file a report with the **data-error** issue template, and confirmed
+errors are recorded in [`docs/CORRECTIONS.md`](docs/CORRECTIONS.md) and corrected
+in the next release.
+
+## Verifying a download
+
+Every release is checksummed. After downloading a version from Zenodo, verify the
+files against its `MANIFEST.sha256`. The `DATASHEET.md` in each release records
+the exact code commit that built it.
+
+## Supported versions
+
+The project is maintained by one person on a best-effort basis; there is no
+response-time guarantee. The latest Zenodo version is the supported one. Older
+versions stay citable (each has its own DOI) but are superseded by any later
+correction.

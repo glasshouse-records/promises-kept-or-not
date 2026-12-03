@@ -13,6 +13,11 @@ on:
   #   - cron: "45 7 5 9 *"    # annual: N-PX (proxy-season close, filings due Aug 31)
   workflow_dispatch:
 
+# Least privilege: no secrets are used; cache and artifact upload use the runner
+# token, not repo contents, so the GITHUB_TOKEN stays read-only.
+permissions:
+  contents: read
+
 jobs:
   scheduled:
     runs-on: ubuntu-latest
