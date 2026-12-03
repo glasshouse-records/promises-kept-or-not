@@ -809,9 +809,10 @@ class SkinInTheGame(Detector):
         has_hw = any("hw" in c for inst in m["institutions"] for c in inst["cells"].values())
         hw_by_theme: dict[str, dict] = {}
         if not has_hw:
+            # One vote scan for all themes, not one per theme (same output).
+            hw_all = investigate.holdings_weighted_all(conn, min_held=min_held)
             for theme in m["themes"]:
-                hw_by_theme[theme] = {r["institution_id"]: r
-                                      for r in investigate.holdings_weighted(conn, theme, min_held=min_held)}
+                hw_by_theme[theme] = {r["institution_id"]: r for r in hw_all.get(theme, [])}
         leads: list[Lead] = []
         for inst in m["institutions"]:
             for theme, c in inst["cells"].items():

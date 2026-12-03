@@ -319,6 +319,76 @@ def holdings_weighted(conn: sqlite3.Connection, theme: str | None = None, *,
     return out
 
 
+def holdings_weighted_all(conn: sqlite3.Connection, *, min_held: int = 8) -> dict[str, list[dict]]:
+    """Every built-in theme's `holdings_weighted` result from ONE vote scan
+    instead of one scan per theme. cache_matrix needs all THEMES, and the N-PX
+    vote table is scanned in full (no index serves a substring LIKE), so running
+    it once — bucketing each vote into every theme it matches, the way
+    `_scan_matrix` does — replaces seven 54M-row scans with one.
+
+    The per-theme output is identical to `holdings_weighted(conn, theme)`: the
+    same per-theme prefilter (ASCII LIKE substrings, applied in Python), the same
+    proposal regex and polarity guard, and the same rowid scan order — so the
+    median split (and its ties) resolve the same way."""
+    regexes = {th: _theme_proposal_re(th) for th in THEMES}
+    all_terms = sorted({t for th in THEMES for t in _PREFILTER[th]})
+    like = " OR ".join(["v.vote_description LIKE ?"] * len(all_terms))
+    params = [f"%{t}%" for t in all_terms]
+
+    by_theme: dict[str, dict[str, list[tuple[str, str]]]] = {th: {} for th in THEMES}
+    for v in conn.execute(
+        f"""SELECT f.institution_id AS iid, v.cusip, v.how_voted, v.vote_description
+            FROM votes v JOIN filings f ON f.accession=v.accession
+            WHERE v.is_duplicate=0 AND {NON_LEGACY_VOTE_SQL}
+              AND v.cusip != '' AND ({like})""", params):
+        desc = v["vote_description"] or ""
+        if proposal_is_oppositional(desc):
+            continue
+        hv = (v["how_voted"] or "").strip().upper()
+        if hv not in ("FOR", "AGAINST"):
+            continue
+        dl = desc.lower()
+        for th in THEMES:
+            if any(t in dl for t in _PREFILTER[th]) and regexes[th].search(desc):
+                by_theme[th].setdefault(v["iid"], []).append((v["cusip"], hv))
+
+    names = {i["id"]: i["display_name"] for i in
+             conn.execute("SELECT id, display_name FROM institutions")}
+    hold_cache: dict[str, dict[str, float]] = {}   # per-institution holdings are theme-independent
+
+    def _holds(iid: str) -> dict[str, float]:
+        if iid not in hold_cache:
+            hold_cache[iid] = {r["cusip"]: (r["val"] or 0.0) for r in conn.execute(
+                "SELECT h.cusip, MAX(h.value_usd) AS val FROM holdings h "
+                "JOIN filings f ON f.accession=h.accession WHERE f.institution_id=? "
+                "GROUP BY h.cusip", (iid,))}
+        return hold_cache[iid]
+
+    def _rate(grp):
+        a = sum(1 for _, hv in grp if hv == "AGAINST")
+        return (round(a / len(grp), 4) if grp else 0.0, len(grp))
+
+    out: dict[str, list[dict]] = {}
+    for th in THEMES:
+        rows = []
+        for iid, vts in by_theme[th].items():
+            hold = _holds(iid)
+            held = [(hold[c], hv) for c, hv in vts if hold.get(c, 0) > 0]
+            if len(held) < min_held:
+                continue
+            held.sort(key=lambda x: -x[0])
+            half = len(held) // 2
+            large, small = held[:half], held[half:]
+            lr, ln = _rate(large)
+            sr, sn = _rate(small)
+            rows.append({"institution_id": iid, "institution_name": names.get(iid, iid),
+                         "large_rate": lr, "large_n": ln, "small_rate": sr, "small_n": sn,
+                         "delta": round(lr - sr, 4), "held_votes": len(held)})
+        rows.sort(key=lambda r: -r["delta"])
+        out[th] = rows
+    return out
+
+
 # Strip legal-form suffixes / share-class noise so name VARIANTS of the SAME
 # company collapse, but DISTINCT companies do not.
 _COMPANY_SUFFIX = re.compile(
@@ -513,8 +583,10 @@ def cache_matrix(conn: sqlite3.Connection, matrix: dict | None = None) -> Path:
     both this and the agent."""
     m = matrix if matrix is not None else build_matrix(conn)
     # Attach holdings-weighted big-vs-small against-rates per cell (offline cost).
+    # One vote scan for all themes, not one scan per theme.
+    hw_all = holdings_weighted_all(conn, min_held=8)
     for theme in m["themes"]:
-        hw = {r["institution_id"]: r for r in holdings_weighted(conn, theme, min_held=8)}
+        hw = {r["institution_id"]: r for r in hw_all.get(theme, [])}
         for inst in m["institutions"]:
             r = hw.get(inst["id"])
             if r and theme in inst["cells"]:

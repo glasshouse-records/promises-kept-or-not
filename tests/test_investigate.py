@@ -253,3 +253,64 @@ def test_cache_matrix_reuses_a_prebuilt_matrix(conn, tmp_path, monkeypatch):
     assert calls == [], "cache_matrix(matrix=…) must not rebuild the vote matrix"
     loaded = investigate.load_matrix()
     assert loaded and loaded["institutions"]        # still writes the cache
+
+
+def _hw_ledger(tmp_path):
+    """A two-theme ledger with a holding-value TIE at the median boundary — the
+    case where vote scan order could flip the large/small split — so the
+    consolidated scan is tested where order matters, not just on trivial data."""
+    c = ledger.connect(tmp_path / "hw.db")
+    c.execute("INSERT INTO institutions (id, display_name) VALUES ('blackrock','BlackRock Inc.')")
+    c.execute("INSERT INTO filings (accession, cik, institution_id, form_type, source_url, "
+              "retrieval_date) VALUES ('NPX','1','blackrock','N-PX','https://e','2025-01-01')")
+    c.execute("INSERT INTO filings (accession, cik, institution_id, form_type, source_url, "
+              "retrieval_date) VALUES ('F13','1','blackrock','13F-HR','https://e','2025-02-01')")
+    CLIM = "Shareholder proposal on greenhouse gas emissions reduction targets"
+    DIV = "Shareholder proposal to report on board diversity and inclusion"
+
+    def vote(issuer, cusip, desc, how):
+        c.execute("INSERT INTO votes (accession, issuer_name, cusip, meeting_date, vote_description, "
+                  "how_voted, shares_voted, is_duplicate) VALUES ('NPX',?,?, '05/21/2024', ?, ?, 100, 0)",
+                  (issuer, cusip, desc, how))
+    # Exxon (CUSX) and Chevron (CUSC) are held at the SAME value — a median tie
+    # whose split depends on scan order; Exxon is inserted first.
+    vote("EXXON", "CUSX", CLIM, "AGAINST")
+    vote("CHEVRON", "CUSC", CLIM, "FOR")
+    vote("APPLE", "CUSA", CLIM, "FOR")
+    vote("MSFT", "CUSM", CLIM, "AGAINST")
+    vote("EXXON", "CUSX", DIV, "AGAINST")
+    vote("MSFT", "CUSM", DIV, "FOR")
+    vote("CHEVRON", "CUSC", DIV, "AGAINST")
+    vote("APPLE", "CUSA", DIV, "AGAINST")
+    for cusip, val in [("CUSX", 500), ("CUSC", 500), ("CUSA", 300), ("CUSM", 900)]:
+        c.execute("INSERT INTO holdings (accession, issuer_name, cusip, value_usd, shares) "
+                  "VALUES ('F13',?,?,?,1)", (cusip, cusip, val))
+    c.commit()
+    return c
+
+
+def test_holdings_weighted_all_matches_per_theme(tmp_path):
+    """cache_matrix used to call holdings_weighted once PER THEME — one full
+    54M-row vote scan each. holdings_weighted_all does ONE scan for every theme;
+    its per-theme output must be byte-identical to the per-theme calls."""
+    from glasshouse.contradictions import THEMES
+    c = _hw_ledger(tmp_path)
+    allres = investigate.holdings_weighted_all(c, min_held=2)
+    for th in THEMES:
+        assert allres.get(th, []) == investigate.holdings_weighted(c, th, min_held=2), th
+    # the tie actually exercised the split (not an all-empty trivial pass)
+    assert allres["climate"] and allres["board-diversity"]
+
+
+def test_cache_matrix_scans_holdings_once(conn, tmp_path, monkeypatch):
+    """cache_matrix must get every theme's holdings split from ONE scan
+    (holdings_weighted_all), not a per-theme holdings_weighted loop."""
+    monkeypatch.setattr(investigate, "MATRIX_CACHE", tmp_path / "m.json")
+    per_theme, all_calls = [], []
+    real_all = investigate.holdings_weighted_all
+    monkeypatch.setattr(investigate, "holdings_weighted", lambda *a, **k: per_theme.append(1) or [])
+    monkeypatch.setattr(investigate, "holdings_weighted_all",
+                        lambda c, **k: all_calls.append(1) or real_all(c, **k))
+    investigate.cache_matrix(conn)
+    assert all_calls == [1], "holdings scanned once for all themes"
+    assert per_theme == [], "no per-theme holdings_weighted scan left in cache_matrix"
