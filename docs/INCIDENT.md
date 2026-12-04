@@ -79,8 +79,11 @@ takes time. The captured policy archive (`data/commitments/`) **cannot** be
 rebuilt: a policy page that has since changed is gone for good.
 
 1. Stop whatever was running. Don't run any ingest or cleanup "to fix it".
-2. Restore from the newest copy in `data/backups/` or, better, from the
-   off-machine copy.
+2. Restore from the newest copy made by `scripts/backup.sh`, in `data/backups/`
+   or (better) the off-machine `glasshouse-backup/` folder. First check it with
+   `shasum -a 256 -c SHA256SUMS-<date>`, then unpack the policy archive into
+   `data/` and load the `.sql.gz` into a fresh ledger. Re-ingest the big tables
+   from their public sources.
 3. Run `glasshouse integrity` and `glasshouse doctor` before doing anything else.
 
 Agents working on this repository are denied the commands that delete these

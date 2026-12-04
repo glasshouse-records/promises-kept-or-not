@@ -86,8 +86,11 @@ why a manager voted as it did; the filings never do.
    `scripts/routine.sh`. Every day it does not run is a day a policy page can
    change uncaptured. Either allow scheduled tasks for this project or run it
    yourself: `scripts/routine.sh`.
-7. **Keep copying `data/backups/` and `data/commitments/` off the laptop**
-   after any day with new captures.
+7. **Keep an off-laptop copy of what cannot be re-downloaded**, after any day
+   with new captures: `scripts/backup.sh /Volumes/<your drive>` (or any synced
+   folder). It backs up the policy archive and the ledger's human decisions
+   (~112 MB, not the 17 GB of re-downloadable votes), verifies them, and checks
+   the copy at the destination.
 
 ## Known limits (stated in the datasheet too)
 
