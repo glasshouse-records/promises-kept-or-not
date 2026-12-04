@@ -22,7 +22,7 @@
     {
       "name": "datasette-ledger",
       "runtimeExecutable": ".venv/bin/datasette",
-      "runtimeArgs": ["data/glasshouse.db", "-m", "datasette/metadata.json", "--port", "8001", "--setting", "sql_time_limit_ms", "5000"],
+      "runtimeArgs": ["data/glasshouse.db", "-m", "datasette/metadata.json", "--port", "8001", "--setting", "sql_time_limit_ms", "5000", "--plugins-dir", "datasette/plugins"],
       "port": 8001
     }
   ]
