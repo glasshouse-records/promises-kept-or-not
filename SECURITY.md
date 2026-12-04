@@ -54,3 +54,15 @@ The project is maintained by one person on a best-effort basis; there is no
 response-time guarantee. The latest Zenodo version is the supported one. Older
 versions stay citable (each has its own DOI) but are superseded by any later
 correction.
+
+## Accepted dependency advisories
+
+Open advisories we have assessed and accepted, with the reason. Each is
+re-checked whenever Dependabot proposes an update.
+
+| Package (locked) | Advisories | Why accepted | Clears when |
+|---|---|---|---|
+| `mcp` 1.29.0 | GHSA for OAuth credential leak, cross-resource bearer tokens, cross-origin redirects, `$ref` fetching, StreamableHTTP session exhaustion (fixed in 1.30.0) | Pulled in only by `semgrep`, which pins `mcp==1.29.0` exactly. It runs in CI over this repository's own source; no MCP HTTP client or server is started. Glasshouse's own MCP server (`engine_mcp`, optional `[mcp]` extra, unpinned floor) speaks stdio, not HTTP. | `semgrep` releases with `mcp>=1.30` |
+| `wcmatch` 8.5.2 | ReDoS on multi-star patterns (fixed in 11.2) | Pulled in only by `semgrep` (`wcmatch~=8.3`). Matches only this repository's own file names in CI; no untrusted names. | `semgrep` allows `wcmatch>=11.2` |
+
+These tools never ship in a release or run against outside input.
