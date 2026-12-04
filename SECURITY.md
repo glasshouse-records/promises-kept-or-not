@@ -48,6 +48,12 @@ Every release is checksummed. After downloading a version from Zenodo, verify th
 files against its `MANIFEST.sha256`. The `DATASHEET.md` in each release records
 the exact code commit that built it.
 
+## If something goes wrong
+
+The maintainer's playbooks for leaked secrets, account takeover, bad code on
+`main`, wrong published data, legal requests and lost local data are in
+[`docs/INCIDENT.md`](docs/INCIDENT.md).
+
 ## Supported versions
 
 The project is maintained by one person on a best-effort basis; there is no
