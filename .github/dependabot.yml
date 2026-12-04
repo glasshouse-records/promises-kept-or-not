@@ -2,14 +2,23 @@
 # in the repository settings (Dependabot alerts -> automated security fixes).
 version: 2
 updates:
+  # Actions are SHA-pinned; Dependabot updates the SHA and its "# vX.Y.Z" comment.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      github-actions:
+        patterns: ["*"]
+  # pyproject.toml holds honest MINIMUM versions; requirements/ci.txt is the exact,
+  # hash-locked set CI installs. "lockfile-only" makes Dependabot update the lock
+  # and leave the floors alone. If Dependabot ever stops refreshing the lock,
+  # run scripts/lock.sh by hand (CI's `pip check` flags drift either way).
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
       interval: "weekly"
+    versioning-strategy: "lockfile-only"
     groups:
       python-dependencies:
         patterns: ["*"]

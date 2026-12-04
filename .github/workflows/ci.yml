@@ -12,11 +12,21 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      # Actions are pinned to full commit SHAs (a moved tag cannot inject code);
+      # Dependabot keeps the SHA and the version comment current.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # CI never pushes; keep the token out of .git/config
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev,release]"   # release brings pyarrow, which restore and its tests need
+      # Install the exact, hash-verified dependency set (scripts/lock.sh), then the
+      # package itself without re-resolving. `pip check` fails if the lock and the
+      # pyproject.toml floors have drifted apart. The lock includes [dev,release]:
+      # release brings pyarrow, which restore and its tests need.
+      - run: pip install --require-hashes -r requirements/ci.txt
+      - run: pip install --no-deps --no-build-isolation -e .
+      - run: pip check
       # Lint (ruff) + invariant scan (semgrep) gate the diff before tests.
       - run: ruff check src/ tests/
       - run: semgrep --config .semgrep.yml src/ --error --metrics off
