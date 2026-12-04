@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-9g4m0DydAONJcpSZz8Mud5lkwaAAIISOmjgdiEu7Skc=' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232547d0'/%3E%3Crect x='8' y='8' width='16' height='16' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
 <title>Glasshouse explorer</title>
 <style>
@@ -160,7 +161,7 @@ queries run locally with DuckDB-WASM 1.29.0</footer>
 </main>
 
 <script type="module">
-import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/+esm";
+import * as duckdb from "./vendor/duckdb-browser.mjs";
 
 // Every parquet file this page queries (all shipped beside index.html).
 const FILES = {
@@ -265,13 +266,14 @@ async function fetchFile(name, label) {
 }
 
 async function init() {
-  const bundles = duckdb.getJsDelivrBundles();
-  const bundle = await duckdb.selectBundle(bundles);
-  const workerUrl = URL.createObjectURL(
-    new Blob(['importScripts("' + bundle.mainWorker + '");'], { type: "text/javascript" }));
-  db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), new Worker(workerUrl));
+  // Self-hosted, same-origin bundles (no CDN): see scripts/vendor_duckdb.sh.
+  const v = new URL("vendor/", location.href).href;
+  const bundle = await duckdb.selectBundle({
+    mvp: { mainModule: v + "duckdb-mvp.wasm", mainWorker: v + "duckdb-browser-mvp.worker.js" },
+    eh: { mainModule: v + "duckdb-eh.wasm", mainWorker: v + "duckdb-browser-eh.worker.js" },
+  });
+  db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), new Worker(bundle.mainWorker));
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
-  URL.revokeObjectURL(workerUrl);
   conn = await db.connect();
   for (const n of ["institutions", "voting_advisers", "policy_versions", "commitments", "filings", "fund_series"])
     await fetchFile(n, n);
