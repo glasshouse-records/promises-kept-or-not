@@ -4,20 +4,41 @@
         --out data/_site/explore
 
 Copies the small release parquet files into ``--out`` and writes one
-``index.html`` that queries them in the browser with DuckDB-WASM (pinned,
-loaded from cdn.jsdelivr.net). No server code: any static host works. Every
+``index.html`` that queries them in the browser with DuckDB-WASM. No server
+code: any static host works. The page runs only code served beside it: the
+DuckDB module is a committed bundle (scripts/vendor_duckdb.sh) and its worker
+and .wasm files come from the npm tarball, verified against a pinned sha512 —
+nothing is loaded from a CDN, and a Content-Security-Policy enforces that. Every
 number on the page comes from a query over the shipped files; nothing is
 hard-coded. The big files (votes, director_decisions) are never shipped.
 """
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
+import io
 import json
 import shutil
 import sys
+import tarfile
+import urllib.request
 from pathlib import Path
 
+from .http import DATA_DIR
+
 DUCKDB_WASM_VERSION = "1.29.0"
+# npm's published integrity for @duckdb/duckdb-wasm@1.29.0 (registry dist.integrity).
+DUCKDB_WASM_SHA512 = ("sha512-8Zq7vafQuIz9gklC/9375KE38UlkaS2n8+yvG+/JK7irm3DjwYNJHL4x"
+                      "fplIj0bSHFIg6we5XhWYFqtE/vO3+Q==")
+DUCKDB_WASM_TARBALL = ("https://registry.npmjs.org/@duckdb/duckdb-wasm/-/"
+                       f"duckdb-wasm-{DUCKDB_WASM_VERSION}.tgz")
+# Served from <out>/vendor/: the two bundles selectBundle() chooses between.
+VENDOR_FILES = ("duckdb-mvp.wasm", "duckdb-eh.wasm",
+                "duckdb-browser-mvp.worker.js", "duckdb-browser-eh.worker.js")
+VENDORED_BUNDLE = Path(__file__).resolve().parent / "vendor" / "duckdb-browser.mjs"
+VENDORED_BUNDLE_SHA256 = "5dc806421608c47afd397fbab8f23af1b2c97f462ecdc6804d787ea64850b687"
+VENDOR_CACHE = DATA_DIR / "cache" / "vendor"
 
 
 def current_doi() -> str:
@@ -73,11 +94,82 @@ def build(release: Path, out: Path) -> list[Path]:
         dst = out / f"{name}.parquet"
         shutil.copyfile(src, dst)
         written.append(dst)
+    written += _write_vendor(out / "vendor")
     version = release.resolve().name
     page = out / "index.html"
     page.write_text(render_index(version), encoding="utf-8")
     written.append(page)
     return written
+
+
+def _fetch_tarball(url: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "glasshouse-explorer-build"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read()
+
+
+def _sri(data: bytes) -> str:
+    return "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+
+
+def _duckdb_tarball() -> bytes:
+    """The DuckDB-WASM npm tarball, verified against the pinned sha512. Cached
+    only after it verifies; a cached copy is re-verified on every use."""
+    cached = VENDOR_CACHE / f"duckdb-wasm-{DUCKDB_WASM_VERSION}.tgz"
+    if cached.is_file() and _sri(cached.read_bytes()) == DUCKDB_WASM_SHA512:
+        return cached.read_bytes()
+    data = _fetch_tarball(DUCKDB_WASM_TARBALL)
+    if _sri(data) != DUCKDB_WASM_SHA512:
+        raise ExplorerBuildError(
+            f"DuckDB-WASM tarball sha512 mismatch (got {_sri(data)[:24]}…): refusing to ship it")
+    VENDOR_CACHE.mkdir(parents=True, exist_ok=True)
+    cached.write_bytes(data)
+    return data
+
+
+def _write_vendor(dest: Path) -> list[Path]:
+    """Self-host DuckDB-WASM: the committed bundle plus worker/.wasm files
+    extracted from the verified tarball. Verification happens before anything
+    is written, so a bad tarball ships nothing."""
+    bundle = VENDORED_BUNDLE.read_bytes()
+    if hashlib.sha256(bundle).hexdigest() != VENDORED_BUNDLE_SHA256:
+        raise ExplorerBuildError(f"{VENDORED_BUNDLE.name} does not match its pinned sha256")
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(_duckdb_tarball()), mode="r:gz") as tf:
+        for name in VENDOR_FILES:
+            member = tf.extractfile(f"package/dist/{name}")
+            if member is None:
+                raise ExplorerBuildError(f"{name} missing from the DuckDB-WASM tarball")
+            files[name] = member.read()
+            if len(files[name]) >= MAX_BYTES:
+                raise ExplorerBuildError(f"{name} is over the {MAX_BYTES} cap")
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    written = []
+    for name, data in {**files, "duckdb-browser.mjs": bundle}.items():
+        (dest / name).write_bytes(data)
+        written.append(dest / name)
+    return written
+
+
+def _csp(html: str) -> str:
+    """Only this page's own inline module (by hash) and same-origin files may
+    run; WASM compilation is allowed, nothing else from anywhere."""
+    import re
+    inline = re.search(r'<script type="module">(.*?)</script>', html, re.S).group(1)
+    digest = base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
+    return "; ".join((
+        "default-src 'self'",
+        f"script-src 'self' 'sha256-{digest}' 'wasm-unsafe-eval'",
+        "worker-src 'self'",
+        "connect-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data:",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'none'",
+    ))
 
 
 def _catch_all() -> set[str]:
@@ -96,7 +188,7 @@ def render_index(release_version: str) -> str:
         "@@CATCH_ALL@@": json.dumps(sorted(_catch_all())),
     }.items():
         html = html.replace(key, val)
-    return html
+    return html.replace("@@CSP@@", _csp(html))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -120,6 +212,7 @@ _HTML = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="@@CSP@@">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232547d0'/%3E%3Crect x='8' y='8' width='16' height='16' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
 <title>Glasshouse explorer</title>
 <style>
@@ -276,7 +369,7 @@ queries run locally with DuckDB-WASM @@WASM_VERSION@@</footer>
 </main>
 
 <script type="module">
-import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@@@WASM_VERSION@@/+esm";
+import * as duckdb from "./vendor/duckdb-browser.mjs";
 
 // Every parquet file this page queries (all shipped beside index.html).
 const FILES = {
@@ -381,13 +474,14 @@ async function fetchFile(name, label) {
 }
 
 async function init() {
-  const bundles = duckdb.getJsDelivrBundles();
-  const bundle = await duckdb.selectBundle(bundles);
-  const workerUrl = URL.createObjectURL(
-    new Blob(['importScripts("' + bundle.mainWorker + '");'], { type: "text/javascript" }));
-  db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), new Worker(workerUrl));
+  // Self-hosted, same-origin bundles (no CDN): see scripts/vendor_duckdb.sh.
+  const v = new URL("vendor/", location.href).href;
+  const bundle = await duckdb.selectBundle({
+    mvp: { mainModule: v + "duckdb-mvp.wasm", mainWorker: v + "duckdb-browser-mvp.worker.js" },
+    eh: { mainModule: v + "duckdb-eh.wasm", mainWorker: v + "duckdb-browser-eh.worker.js" },
+  });
+  db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), new Worker(bundle.mainWorker));
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
-  URL.revokeObjectURL(workerUrl);
   conn = await db.connect();
   for (const n of ["institutions", "voting_advisers", "policy_versions", "commitments", "filings", "fund_series"])
     await fetchFile(n, n);

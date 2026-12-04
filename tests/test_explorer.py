@@ -1,11 +1,43 @@
-"""The static explorer ships only the allowed small parquet files and pins DuckDB-WASM."""
+"""The static explorer ships only the allowed small parquet files and runs only
+its own, pinned code: DuckDB-WASM is self-hosted from a hash-verified npm
+tarball, never loaded from a CDN, and a Content-Security-Policy enforces it."""
+import base64
+import hashlib
+import io
 import re
+import tarfile
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from glasshouse import explorer
+
+
+def _fake_tarball() -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for name in explorer.VENDOR_FILES:
+            data = f"// fake {name}".encode()
+            info = tarfile.TarInfo(f"package/dist/{name}")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _sri(data: bytes) -> str:
+    return "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+
+
+@pytest.fixture(autouse=True)
+def offline_vendor(monkeypatch, tmp_path):
+    """Tests never touch the network or the real cache: serve a fake tarball
+    pinned to its own hash."""
+    tgz = _fake_tarball()
+    monkeypatch.setattr(explorer, "VENDOR_CACHE", tmp_path / "vendor-cache")
+    monkeypatch.setattr(explorer, "_fetch_tarball", lambda url: tgz)
+    monkeypatch.setattr(explorer, "DUCKDB_WASM_SHA512", _sri(tgz))
+    return tgz
 
 
 def _release(tmp_path, extra=("votes", "director_decisions", "holdings")):
@@ -20,7 +52,7 @@ def test_copies_only_allowed_files(tmp_path):
     out = tmp_path / "out"
     explorer.build(_release(tmp_path), out)
     names = {p.name for p in out.iterdir()}
-    assert names == {f"{t}.parquet" for t in explorer.ALLOWED_TABLES} | {"index.html"}
+    assert names == {f"{t}.parquet" for t in explorer.ALLOWED_TABLES} | {"index.html", "vendor"}
     for banned in ("votes", "director_decisions"):
         assert not (out / f"{banned}.parquet").exists()
 
@@ -36,7 +68,7 @@ def test_stale_unlisted_parquet_is_removed(tmp_path):
 def test_every_shipped_file_under_cap(tmp_path, monkeypatch):
     out = tmp_path / "out"
     explorer.build(_release(tmp_path), out)
-    assert all(p.stat().st_size < explorer.MAX_BYTES for p in out.iterdir())
+    assert all(p.stat().st_size < explorer.MAX_BYTES for p in out.rglob("*") if p.is_file())
     monkeypatch.setattr(explorer, "MAX_BYTES", 10)
     with pytest.raises(explorer.ExplorerBuildError, match="cap"):
         explorer.build(_release(tmp_path / "b"), tmp_path / "out2")
@@ -52,9 +84,55 @@ def test_missing_table_fails(tmp_path):
 def test_pins_exact_duckdb_wasm_version(tmp_path):
     explorer.build(_release(tmp_path), tmp_path / "out")
     html = (tmp_path / "out" / "index.html").read_text()
-    m = re.search(r"cdn\.jsdelivr\.net/npm/@duckdb/duckdb-wasm@(\d+\.\d+\.\d+)/", html)
-    assert m and m.group(1) == explorer.DUCKDB_WASM_VERSION
+    assert f"DuckDB-WASM {explorer.DUCKDB_WASM_VERSION}" in html
     assert "@latest" not in html and "@@" not in html
+
+
+def test_no_code_is_loaded_from_another_origin(tmp_path):
+    """A compromised CDN must not be able to change what visitors see."""
+    explorer.build(_release(tmp_path), tmp_path / "out")
+    html = (tmp_path / "out" / "index.html").read_text()
+    assert "cdn.jsdelivr" not in html and "getJsDelivrBundles" not in html
+    assert 'from "./vendor/duckdb-browser.mjs"' in html
+    assert not re.search(r"<script[^>]+src=", html)
+    assert "importScripts" not in html and "createObjectURL" not in html
+
+
+def test_csp_allows_only_the_pages_own_code(tmp_path):
+    explorer.build(_release(tmp_path), tmp_path / "out")
+    html = (tmp_path / "out" / "index.html").read_text()
+    m = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">', html)
+    assert m, "no CSP"
+    csp = dict(d.strip().split(" ", 1) for d in m.group(1).split(";") if d.strip())
+    inline = re.search(r'<script type="module">(.*?)</script>', html, re.S).group(1)
+    digest = base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
+    assert f"'sha256-{digest}'" in csp["script-src"]
+    assert "'unsafe-inline'" not in csp["script-src"] and "http" not in csp["script-src"]
+    for d in ("default-src", "connect-src", "worker-src"):
+        assert csp[d] == "'self'", d
+    assert csp["object-src"] == "'none'" and csp["base-uri"] == "'none'"
+
+
+def test_vendor_files_come_from_the_verified_tarball(tmp_path):
+    out = tmp_path / "out"
+    explorer.build(_release(tmp_path), out)
+    vend = {p.name for p in (out / "vendor").iterdir()}
+    assert vend == {*explorer.VENDOR_FILES, "duckdb-browser.mjs"}
+    assert (out / "vendor" / "duckdb-eh.wasm").read_text() == "// fake duckdb-eh.wasm"
+
+
+def test_a_tampered_tarball_is_rejected_and_nothing_ships(tmp_path, monkeypatch):
+    monkeypatch.setattr(explorer, "DUCKDB_WASM_SHA512", _sri(b"the real one"))
+    monkeypatch.setattr(explorer, "VENDOR_CACHE", tmp_path / "cache")
+    with pytest.raises(explorer.ExplorerBuildError, match="sha512"):
+        explorer.build(_release(tmp_path), tmp_path / "out")
+    assert not (tmp_path / "out" / "vendor").exists()
+    assert not list((tmp_path / "cache").glob("*.tgz"))      # a bad download is not cached
+
+
+def test_committed_bundle_matches_its_pin():
+    data = explorer.VENDORED_BUNDLE.read_bytes()
+    assert hashlib.sha256(data).hexdigest() == explorer.VENDORED_BUNDLE_SHA256
 
 
 def test_page_references_every_shipped_parquet_and_no_other(tmp_path):

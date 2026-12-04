@@ -102,3 +102,7 @@ checklist.
    `python -m glasshouse.explorer --release data/releases/v<DATE> --out data/_site/explore`,
    check it in a browser, then commit the folder's files as the single commit of a fresh
    `gh-pages` branch and force-push it (the branch holds only the current explorer).
+   The build downloads DuckDB-WASM's npm tarball once (cached in `data/cache/vendor/`)
+   and refuses it unless its sha512 matches the pin in `explorer.py`. The page loads
+   no code from a CDN. To change the DuckDB version, update the pins and run
+   `scripts/vendor_duckdb.sh`.
