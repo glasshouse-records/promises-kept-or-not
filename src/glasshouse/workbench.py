@@ -281,6 +281,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if not self._host_ok():
+            return
         if self.path == "/" or self.path.startswith("/index"):
             self._send(200, _page().encode(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
@@ -303,19 +305,35 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             self._send(404, b"not found", "text/plain")
 
+    def _loopback(self) -> tuple[str, ...]:
+        port = self.server.server_address[1]
+        return (f"127.0.0.1:{port}", f"localhost:{port}")
+
+    def _host_ok(self) -> bool:
+        """DNS-rebinding guard: a hostile site can re-point its own name at
+        127.0.0.1, so its requests arrive here with Host: evil.example. Only
+        the fixed loopback names are served — reads included, since the
+        state holds unreviewed leads."""
+        if self.headers.get("Host", "") in self._loopback():
+            return True
+        self._send(403, b"forbidden host", "text/plain")
+        return False
+
     def _origin_ok(self) -> bool:
         """CSRF guard: browsers attach an Origin header to cross-site POSTs.
-        Only the workbench's own origin (or non-browser clients sending no
-        Origin) may write — without this, any webpage open in the operator's
-        browser could forge ledger decisions via fetch() to localhost."""
+        Only the workbench's own loopback origin (or non-browser clients
+        sending no Origin) may write — without this, any webpage open in the
+        operator's browser could forge ledger decisions via fetch() to
+        localhost. Compared against a FIXED list, never the request's own
+        Host (which a rebinding attacker controls)."""
         origin = self.headers.get("Origin")
         if origin is None:
             return True
-        host = self.headers.get("Host", "")
-        return origin in (f"http://{host}", f"http://127.0.0.1:{self.server.server_address[1]}",
-                          f"http://localhost:{self.server.server_address[1]}")
+        return origin in tuple(f"http://{h}" for h in self._loopback())
 
     def do_POST(self):
+        if not self._host_ok():
+            return
         if not self.path.startswith("/api/act/"):
             self._send(404, b"not found", "text/plain")
             return

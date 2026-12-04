@@ -68,3 +68,31 @@ def test_votes_accession_is_indexed(tmp_path):
     conn = ledger.connect(tmp_path / "t.db")
     names = {r[1] for r in conn.execute("PRAGMA index_list(votes)")}
     assert any("accession" in n for n in names)
+
+
+def _get(url, headers: dict | None = None):
+    req = urllib.request.Request(url, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_dns_rebinding_is_rejected_for_reads_and_writes(server):
+    """DNS rebinding: a page on evil.example re-points its name at 127.0.0.1,
+    so the browser sends Host: evil.example:<port> with a MATCHING Origin.
+    An origin==host check passes that; only a fixed loopback Host allowlist
+    stops it. Reads matter too: /api/state holds unreviewed leads."""
+    port = server.rsplit(":", 1)[1]
+    evil = f"evil.example:{port}"
+    code, _ = _get(server + "/api/state", headers={"Host": evil})
+    assert code == 403
+    code, _ = _post(server + "/api/act/signal",
+                    json.dumps({"kind": "other", "detail": "rebound"}).encode(),
+                    headers={"Host": evil, "Origin": f"http://{evil}"})
+    assert code == 403
+    # The real loopback names still work.
+    for host in (f"127.0.0.1:{port}", f"localhost:{port}"):
+        code, _ = _get(server + "/api/state", headers={"Host": host})
+        assert code == 200, host
