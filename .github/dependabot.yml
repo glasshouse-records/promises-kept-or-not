@@ -7,6 +7,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Cooldown: wait 7 days after a release before proposing it. Most malicious
+    # package releases are caught and pulled within days; this keeps us off them.
+    # (Security updates are not delayed by cooldown.)
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ["*"]
@@ -19,6 +24,11 @@ updates:
     schedule:
       interval: "weekly"
     versioning-strategy: "lockfile-only"
+    # Cooldown: wait 7 days after a release before proposing it. Most malicious
+    # package releases are caught and pulled within days; this keeps us off them.
+    # (Security updates are not delayed by cooldown.)
+    cooldown:
+      default-days: 7
     groups:
       python-dependencies:
         patterns: ["*"]
