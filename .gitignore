@@ -28,3 +28,6 @@ id_ed25519
 credentials.json
 service-account*.json
 *.token
+
+# Personal Claude Code settings (may hold local paths/allowlists); project rules live in .claude/settings.json
+.claude/settings.local.json

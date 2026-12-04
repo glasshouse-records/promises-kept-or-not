@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(rm *data/glasshouse.db*)",
+      "Bash(rm *data/commitments*)",
+      "Bash(rm *data/backups*)",
+      "Bash(rm -rf data)",
+      "Bash(rm -rf data/)",
+      "Bash(rm -rf ./data*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)"
+    ]
+  }
+}
