@@ -24,6 +24,12 @@ updates:
     schedule:
       interval: "weekly"
     versioning-strategy: "lockfile-only"
+    # semgrep pins these exactly; the patched versions cannot be installed until
+    # semgrep relaxes its pins. Assessed in SECURITY.md ("Accepted dependency
+    # advisories"). Remove these lines when semgrep allows mcp>=1.30, wcmatch>=11.2.
+    ignore:
+      - dependency-name: "mcp"
+      - dependency-name: "wcmatch"
     # Cooldown: wait 7 days after a release before proposing it. Most malicious
     # package releases are caught and pulled within days; this keeps us off them.
     # (Security updates are not delayed by cooldown.)
