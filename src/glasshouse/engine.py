@@ -324,10 +324,11 @@ def position_from_shares(for_: float, against: float, n_abstain: int) -> str:
     decided = for_ + against
     if decided <= 0:
         return "ABSTAIN" if n_abstain else "NONE"
-    share = for_ / decided
-    if share >= 1 - SPLIT_FLOOR:
+    # "at least 5%" makes a split: a minority of exactly SPLIT_FLOOR is SPLIT
+    # (found by mutation testing 2026-12-04: `>=`/`<=` here called it FOR/AGAINST).
+    if against / decided < SPLIT_FLOOR:
         return "FOR"
-    if share <= SPLIT_FLOOR:
+    if for_ / decided < SPLIT_FLOOR:
         return "AGAINST"
     return "SPLIT"
 

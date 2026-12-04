@@ -168,3 +168,56 @@ def test_reingest_of_a_named_no_cover_filing_without_a_legacy_flag_warns_and_ski
     assert conn.execute("SELECT report_type FROM filings WHERE accession=?",
                         (a1,)).fetchone()[0] == "LEGACY_NO_COVER"
     assert any(a1 in r.message and "LEGACY_NO_COVER" in r.message for r in caplog.records)
+
+
+# ── Mutation-testing gaps (scripts/mutate.sh ingest/npx) ─────────────────────
+
+def _exhibit(issuer: str, n_records: int) -> str:
+    recs = "".join(f"<voteRecord><howVoted>FOR</howVoted><sharesVoted>{i + 1}</sharesVoted>"
+                   "</voteRecord>" for i in range(n_records))
+    return ('<?xml version="1.0"?><edgarSubmission xmlns="http://www.sec.gov/edgar/npx">'
+            f"<proxyVoteTable><proxyTable><issuerName>{issuer}</issuerName><cusip>C</cusip>"
+            f"<meetingDate>05/01/2026</meetingDate><voteDescription>P</voteDescription>"
+            f"{recs}</proxyTable></proxyVoteTable></edgarSubmission>")
+
+
+def test_exhibits_cover_period_batches_and_stats(tmp_path, monkeypatch):
+    """Two exhibits of one filing are cached under their own names (a shared
+    cache path re-reads the first exhibit, since the cache never refreshes);
+    the cover's period wins over the index header's (period is a dedupe key);
+    a table past the 5000-row insert batch is stored whole and counted whole;
+    stats add up across filings."""
+    conn = ledger.connect(tmp_path / "l.db")
+    cover = (FIX / "npx_cover_notice.xml").read_bytes().replace(
+        b"FUND NOTICE REPORT", b"FUND VOTING REPORT")
+    assert b"06/30/2025" in cover               # the cover's own period
+
+    class R:
+        content = cover
+    exhibits = {"a.xml": _exhibit("ALPHA", 5001), "b.xml": _exhibit("BETA", 2)}
+    monkeypatch.setattr(http, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(npx, "list_filings", lambda *a, **k: [_filing(1), _filing(2)])
+    monkeypatch.setattr(http, "get", lambda url, **k: R())
+    monkeypatch.setattr(npx, "find_vote_table_exhibits",
+                        lambda f: [f"{f.directory_url}/a.xml", f"{f.directory_url}/b.xml"])
+
+    def download(url, dest, **k):                # same cache semantics as http.download
+        if dest.exists() and dest.stat().st_size > 0:
+            return dest
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(exhibits[url.rsplit("/", 1)[-1]])
+        return dest
+    monkeypatch.setattr(http, "download", download)
+
+    stats = npx.ingest_npx(conn, "1")
+    assert (stats["filings"], stats["votes"], stats["failed"], stats["notices"]) == (2, 10006, 0, 0)
+    per = conn.execute("SELECT v.accession, v.issuer_name, COUNT(*), SUM(v.shares_voted) "
+                       "FROM votes v GROUP BY 1, 2 ORDER BY 1, 2").fetchall()
+    assert [tuple(r) for r in per] == [
+        (_filing(1).accession_number, "ALPHA", 5001, 5001 * 5002 / 2),
+        (_filing(1).accession_number, "BETA", 2, 3),
+        (_filing(2).accession_number, "ALPHA", 5001, 5001 * 5002 / 2),
+        (_filing(2).accession_number, "BETA", 2, 3)]
+    periods = {r[0] for r in conn.execute("SELECT period_of_report FROM filings")}
+    assert periods == {"06/30/2025"}            # header said 2026-06-30
+

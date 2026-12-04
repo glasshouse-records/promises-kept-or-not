@@ -4,6 +4,13 @@ All notable changes to the Glasshouse dataset and tooling. The **dataset** is
 versioned by release date (`release/v<DATE>/`); each release is checksummed
 (`MANIFEST.sha256`) and self-describing (`datapackage.json`, `DATASHEET.md`).
 
+## Unreleased
+
+- Engine: a manager whose minority side carries exactly 5% of shares voted is now
+  `SPLIT`, as METHODOLOGY.md states ("at least 5%"); the code had called it FOR /
+  AGAINST. Affects only proposals at exactly the boundary, after the next
+  `glasshouse engine build`. Found by mutation testing (`scripts/mutate.sh`).
+
 ## Correction (2026-11-18)
 
 Releases 2026-11-17.2, 2026-11-17.3, 2026-11-18 and 2026-11-18.2 shipped repeated

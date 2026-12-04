@@ -78,3 +78,82 @@ def test_two_originals_without_an_amendment_are_not_superseded(tmp_path):
     c.commit()
     ledger.dedupe_votes(c)
     assert len(_live(c)) == 2
+
+
+# ── Mutation-testing gaps (scripts/mutate.sh dedupe) ────────────────────────
+
+def test_latest_amendment_wins_whatever_order_its_lines_are_read(tmp_path):
+    """The latest-amendment rank must be a MAX over every line of the item.
+    Remembering only the last line seen let the earlier amendment survive
+    whenever the later amendment's lines were read first (here both by row id
+    and by accession, the two orders SQLite may return them in)."""
+    c = ledger.connect(tmp_path / "l.db")
+    _filing(c, "O", "N-PX", "2026-08-24")
+    _filing(c, "Z1", "N-PX/A", "2026-08-25")
+    _filing(c, "A2", "N-PX/A", "2026-09-01")
+    for acc, n in (("A2", 3), ("Z1", 2), ("O", 1)):   # latest first by row id and name
+        _vote(c, acc, "X", "FOR", n)
+    c.commit()
+    assert ledger.dedupe_votes(c) == 2
+    assert _live(c) == [("A2", "X", "FOR", 3)]
+
+
+def test_an_amendment_filed_alone_or_first_is_never_superseded_by_itself(tmp_path):
+    c = ledger.connect(tmp_path / "l.db")
+    _filing(c, "A", "N-PX/A", "2026-08-25")                       # no original on file
+    _filing(c, "B", "N-PX/A", "2026-08-20", cik="2")              # amendment ranks first,
+    _filing(c, "C", "N-PX", "2026-08-30", cik="2")                # original filed after it
+    _vote(c, "A", "X", "FOR", 1)
+    _vote(c, "B", "X", "FOR", 2)
+    _vote(c, "C", "Y", "FOR", 3)
+    c.commit()
+    assert ledger.dedupe_votes(c) == 0
+    assert len(_live(c)) == 3
+
+
+def test_marked_count_sums_exact_duplicates_and_supersessions_across_filers(tmp_path):
+    c = ledger.connect(tmp_path / "l.db")
+    for cik in ("1", "2"):
+        _filing(c, f"O{cik}", "N-PX", "2026-08-24", cik=cik)
+        _filing(c, f"A{cik}", "N-PX/A", "2026-08-25", cik=cik)
+        _vote(c, f"O{cik}", "X", "FOR", 1)    # superseded
+        _vote(c, f"A{cik}", "X", "FOR", 2)
+        _vote(c, f"A{cik}", "X", "FOR", 2)    # exact duplicate of the line above
+    c.commit()
+    assert ledger.dedupe_votes(c) == 4        # 2 exact + 2 superseded
+    assert ledger.dedupe_votes(c) == 4        # re-runnable: same answer
+    row = c.execute("SELECT marked FROM dedupe_runs ORDER BY id DESC").fetchone()
+    assert row[0] == 4
+
+
+def test_scoped_run_over_several_filers_and_no_further(tmp_path):
+    """Scoping by two or more CIKs (one placeholder each), and supersession
+    confined to the scope: a scoped run must not mark another filer's lines."""
+    c = ledger.connect(tmp_path / "l.db")
+    for cik in ("1", "2", "3"):
+        _filing(c, f"O{cik}", "N-PX", "2026-08-24", cik=cik)
+        _filing(c, f"A{cik}", "N-PX/A", "2026-08-25", cik=cik)
+        _vote(c, f"O{cik}", "X", "FOR", 1)
+        _vote(c, f"A{cik}", "X", "FOR", 2)
+        _vote(c, f"A{cik}", "Y", "FOR", 5)
+        _vote(c, f"A{cik}", "Y", "FOR", 5)
+    c.commit()
+    assert ledger.dedupe_votes(c, ciks=["3", "1"]) == 4
+    flags = dict(c.execute("SELECT f.cik, SUM(v.is_duplicate) FROM votes v "
+                           "JOIN filings f USING (accession) GROUP BY f.cik"))
+    assert flags == {"1": 2, "2": 0, "3": 2}
+    assert ledger.duplicate_flags_stale(c) != ""   # filer 2 never checked
+    # Covering every filer that has new votes advances the watermark.
+    assert ledger.dedupe_votes(c, ciks=["1", "2", "3"]) == 6
+    assert ledger.duplicate_flags_stale(c) == ""
+
+
+def test_an_empty_scope_does_nothing(tmp_path):
+    c = ledger.connect(tmp_path / "l.db")
+    _filing(c, "O", "N-PX", "2026-08-24")
+    _vote(c, "O", "X", "FOR", 1)
+    _vote(c, "O", "X", "FOR", 1)
+    c.commit()
+    assert ledger.dedupe_votes(c, ciks=[]) == 0
+    assert c.execute("SELECT COUNT(*) FROM dedupe_runs").fetchone()[0] == 0
+    assert len(_live(c)) == 2

@@ -169,3 +169,73 @@ def test_titles_differing_after_token_14_never_share_a_ballot_key(base, x, y):
     a = _ballot_key("000111222", "ACME", "2024-05-20", " ".join(base + [x]))
     b = _ballot_key("000111222", "ACME", "2024-05-20", " ".join(base + [y]))
     assert a != b
+
+
+# ── concern_index against the documented formula (mutation-testing gaps) ─────
+# scripts/mutate.sh scoring showed the tests above pinned only bounds and
+# orderings: a wrong decay base, a 1-year age floor, an unknown type scored
+# 1.0, or a renamed breakdown key all survived. The breakdown is the audit
+# trail ("every score is auditable"), so its exact content is the contract.
+
+import math  # noqa: E402
+from datetime import timedelta  # noqa: E402
+
+_TODAY = date(2030, 1, 1)
+_action_type = st.one_of(st.sampled_from(sorted(SEVERITY)),
+                         st.sampled_from(["new_kind", "", "GUILTY_PLEA"]))
+_action_date = st.one_of(
+    st.integers(min_value=-400, max_value=20000).map(
+        lambda d: (_TODAY - timedelta(days=d)).isoformat()),
+    st.integers(min_value=0, max_value=20000).map(
+        lambda d: (_TODAY - timedelta(days=d)).isoformat() + "T09:30:00Z"),
+    st.sampled_from(["", "n/a", "2021", None]))
+
+
+def _documented_concern(actions):
+    """The formula exactly as METHODOLOGY.md / the scoring docstring state it."""
+    parts = []
+    for a in actions:
+        sev = SEVERITY.get(a["resolution_type"], 0.0)  # unknown types score zero
+        if not sev:
+            continue
+        try:
+            age = max(0.0, (_TODAY - date.fromisoformat(a.get("action_date", "")[:10])).days / 365.25)
+        except (TypeError, ValueError):
+            age = 10.0  # undated: discounted as if ten years old
+        decay = 0.5 ** (age / 5)
+        parts.append({"resolution_type": a["resolution_type"],
+                      "action_date": a.get("action_date", ""), "severity": sev,
+                      "decay": round(decay, 3), "contribution": sev * decay})
+    mult = min(2.0, 1 + 0.15 * max(0, len(parts) - 1))
+    raw = mult * sum(p["contribution"] for p in parts)
+    return {"raw": round(raw, 2), "score": round(100 * (1 - math.exp(-raw / 20)), 1),
+            "n_scored_actions": len(parts), "recidivism_multiplier": round(mult, 2),
+            "breakdown": parts}
+
+
+@given(st.lists(st.tuples(_action_type, _action_date, st.booleans()), max_size=10))
+def test_concern_index_matches_documented_formula(rows):
+    actions = []
+    for t, d, has_date in rows:
+        a = {"resolution_type": t}
+        if has_date:
+            a["action_date"] = d
+        actions.append(a)
+    got = concern_index(actions, today=_TODAY)
+    want = _documented_concern(actions)
+    assert got["breakdown"] == want["breakdown"]
+    assert got == want
+
+
+def test_concern_index_anchor_values():
+    """Hand-computed anchors, independent of any re-implementation."""
+    def one(t, d):
+        return concern_index([{"resolution_type": t, "action_date": d}], today=_TODAY)
+    assert one("guilty_plea", "2030-01-01")["breakdown"][0]["decay"] == 1.0   # no age floor
+    assert one("guilty_plea", "2030-06-01")["breakdown"][0]["decay"] == 1.0   # future: age 0
+    assert one("guilty_plea", "2020-01-01")["breakdown"][0]["decay"] == 0.25  # 10y = 2 half-lives
+    assert one("guilty_plea", "undated")["breakdown"][0]["decay"] == 0.25     # undated = 10y
+    assert one("guilty_plea", "2020-01-01T12:00:00Z")["raw"] == 2.5          # timestamps parse
+    assert one("some_new_type", "2030-01-01")["n_scored_actions"] == 0       # unknown: zero
+    s = one("dpa", "2030-01-01")
+    assert (s["raw"], s["score"], s["recidivism_multiplier"]) == (7.0, 29.5, 1.0)

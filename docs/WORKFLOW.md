@@ -55,3 +55,57 @@ After every `glasshouse engine build` that follows an ingest or a release, run `
 
 Type `/next`. It reads the roadmap and carries on from the top open item, so a
 new session does not need the history of the old one.
+
+## Mutation testing (local, never CI)
+
+Do the tests notice when the code is wrong? `scripts/mutate.sh <module|preset>`
+mutates one module (mutmut 3.6, from its own `.venv-mutate`, in a scratch copy of
+the tree) and prints the surviving mutants; `--show <name>` prints one. Run it
+after changing a target, and kill every real survivor with a test (red against
+the mutant first). The targets are the code that decides what a vote or holding
+is and whether it is counted once:
+
+| target | command | 2026-12-04: before → after (killed / survived / untested) |
+|---|---|---|
+| dedupe (`ledger.dedupe_votes`, `_supersede_amended`, `duplicate_flags_stale`, `dedupe_enforcement`) | `scripts/mutate.sh dedupe` | 162/33/0 → 172/23/0 |
+| N-PX parser + ingest | `scripts/mutate.sh ingest/npx` | 680/516/83 → 765/480/56 (parsers: all real gaps killed; see below) |
+| 13-F | `scripts/mutate.sh ingest/thirteenf` | 79/66/135 → 243/37/0 |
+| N-PORT | `scripts/mutate.sh ingest/nport` | 84/36/104 → 188/36/0 |
+| entity matcher | `scripts/mutate.sh entities` | 97/21/156 → 236/38/0 |
+| engine rates and identity keys | `scripts/mutate.sh engine-rates` | 380/94/0 → 439/33/0 |
+| concern index | `scripts/mutate.sh scoring` | 78/44/21 → 137/6/0 |
+
+**What was real.** The tests pinned bounds and orderings, not values: blank or
+garbled share counts that a mutant turned into 1.0, unasserted fields (ISIN,
+meeting date, vote source, put/call, voting authority), the cover page's period
+and reporting person, exhibit selection, `max_tables`, the 5,000-row insert
+batch, scoped dedupe over 2+ CIKs, supersession when the later amendment's lines
+are read first, `entities.resolve`/`best_match` (no tests at all), the merge-key
+boundaries, the target's own firm in the peer median, and the concern-index
+breakdown. New tests: `tests/test_engine_rates.py`, `tests/test_mutation_gaps.py`,
+and additions to the parser, dedupe, entities and property tests.
+
+**One bug.** `position_from_shares` called a minority of exactly 5% FOR or AGAINST;
+METHODOLOGY.md says a minority of "at least 5%" is SPLIT. Fixed, with a regression
+test. Positions change only for proposals at exactly the boundary, and only after the
+next `glasshouse engine build`.
+
+**What survives, and why it is accepted (equivalent mutants).**
+- SQL keyword/identifier case (`select` vs `SELECT`), SQLite function-name case,
+  and `sqlite3.Row` key case: SQLite and `Row` are case-insensitive.
+- `'XX,XX'.join('?' * n)` when the test passes one CIK; sentinel `-1` vs `-2`
+  below every rank; `lstrip("XX0XX")` on digit-only CIKs; `"XXXX"` defaults that
+  can never equal a real element name or key.
+- lxml `iterparse` arguments that equal the defaults (`events`), `huge_tree`
+  (only matters past 10 MB text nodes), the sibling-deletion memory hygiene, and
+  cache directory names.
+- Engine: tie-breaking order of equal scores, `_tally` sort key (bases are never
+  None), `_series_position`'s abstain count (ABSTAIN and NONE both map to OTHER),
+  `_peer_median`'s per-entity guard (the firm-level exclusion already covers it),
+  and the wording of caveat strings.
+- `ingest_npx` orchestration (~380): log arguments, stats counters on skip paths,
+  and the legacy-format dispatch, which tests check only by grepping the source.
+  This is the largest untested surface left; see follow-ups.
+
+Mutation testing cannot see a dropped `AND is_duplicate = 0` inside SQL text (it
+only wraps whole strings); `tests/test_invariants.py` guards that statically.
