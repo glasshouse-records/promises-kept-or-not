@@ -30,6 +30,8 @@ jobs:
       # Lint (ruff) + invariant scan (semgrep) gate the diff before tests.
       - run: ruff check src/ tests/
       - run: semgrep --config .semgrep.yml src/ --error --metrics off
+      # Workflow audit: template injection, dangerous triggers, token exposure.
+      - run: zizmor --offline .github/workflows
       - run: pytest
       # Ledger integrity gate: seed the curated snapshots into a fresh ledger
       # and run the integrity checker (exit 1 on any hard failure).

@@ -48,3 +48,12 @@ def test_ci_installs_from_the_hashed_lock_and_checks_consistency():
     assert "--require-hashes -r requirements/ci.txt" in ci
     assert "pip install --no-deps --no-build-isolation -e ." in ci, "build backend must come from the hashed lock, not an unverified download"
     assert "pip check" in ci, "pip check catches drift between the lock and pyproject floors"
+
+
+def test_ci_audits_its_own_workflows_with_zizmor():
+    """zizmor catches workflow-level attacks the pin test cannot: template
+    injection from PR titles/branch names, dangerous triggers, credential
+    persistence. It must block CI, not just advise."""
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert "zizmor --offline .github/workflows" in ci
+    assert re.search(r"^zizmor==", LOCK.read_text(), re.MULTILINE), "zizmor must come from the hashed lock"
