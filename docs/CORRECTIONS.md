@@ -8,6 +8,30 @@ Found an error? Report it with the "Report a data error" form on the code
 repository's Issues page (github.com/glasshouse-records/promises-kept-or-not/issues/new/choose).
 Each confirmed report is recorded here.
 
+## 2026-12-05: a 5% minority was labelled FOR / AGAINST, not SPLIT
+
+**What was wrong.** METHODOLOGY.md says a manager's position on a proposal is SPLIT
+when the minority side carries at least 5% of what was voted. The code called a
+minority of exactly 5% FOR or AGAINST. Found by mutation testing
+(`scripts/mutate.sh`), which checks that the tests notice small changes to the code.
+
+**Which releases, how many decisions.** Every release since the rule was added
+(2026-11-16), i.e. v2026-11-17 onwards; checked row by row in v2026-11-29 and
+v2026-11-30. 21 of 328,490 rows in `proposal_decisions`: 14 labelled FOR and 7
+labelled AGAINST that should read SPLIT. All 21 are line-weighted (`weight_basis` =
+`lines`, the 2022-23 filings that print no share counts; 1 from 2022, 20 from 2023):
+13 Victory Capital, 5 J.P. Morgan, 2 American Century, 1 PGIM. No share-weighted
+decision (0 of 224,626), director vote or pay vote sits on the boundary.
+
+**Effect.** Only the `position` of those 21 rows, and rates computed from them, are
+affected. The vote lines themselves (issuer, proposal, how voted, counts) are as
+filed. Line-weighted 2022-23 decisions are already marked as not comparable with
+share-weighted ones.
+
+**Fix.** `engine.position_from_shares` now treats a minority of exactly 5% as SPLIT,
+pinned by tests in `tests/test_engine_rates.py`. The next release carries the
+corrected labels; published Zenodo files are not changed.
+
 ## 2026-11-30: voting-choice funds carried a single adviser key
 
 **What was wrong.** In v2026-11-29 and earlier, lines of 32 voting-choice fund series
