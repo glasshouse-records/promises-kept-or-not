@@ -54,6 +54,10 @@ logger = logging.getLogger(__name__)
 
 ENGINE_PATH = DATA_DIR / "engine.db"
 
+
+class EngineBuildError(RuntimeError):
+    """The build refused to run: its output would be wrong."""
+
 SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE proposals (
@@ -861,6 +865,20 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     for (iid, label), r in doc_rules.items():
         validate_rules(r, f"{iid} document {label}")
     led = _ro(ledger_path)
+    # Every archived policy file the ledger names must be where it says. Paths
+    # are stored relative (data/commitments/...), so a build run outside the
+    # repository root would otherwise read no policy text and still "succeed".
+    # Checked first, so a bad run fails in seconds and the old engine is kept.
+    # An empty content_path (ledger restored from a bundle) is legitimate.
+    paths = [r[0] for r in led.execute(
+        "SELECT content_path FROM commitments WHERE superseded=0 AND content_path != ''")]
+    missing = [p for p in paths if not Path(p).is_file()]
+    if missing:
+        led.close()
+        raise EngineBuildError(
+            f"{len(missing)} of {len(paths)} archived policy files are missing "
+            f"(first: {missing[0]}; current directory: {Path.cwd()}). Run from the "
+            "repository root, or restore data/commitments/; the previous engine is kept.")
     tmp = engine_path.with_suffix(".building")
     tmp.unlink(missing_ok=True)
     tmp.parent.mkdir(parents=True, exist_ok=True)

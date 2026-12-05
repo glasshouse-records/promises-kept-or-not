@@ -33,6 +33,7 @@ def _candidate():
 
 
 # Operator-internal secrets that must NEVER surface in a release, anywhere.
+SECRET_DIR = "op-secret-archive"     # marks the operator's local archive path
 SECRET_DRAFT = "TOP SECRET unsent outreach draft"
 SECRET_SIGNAL = "internal operator-only signal note"
 SECRET_LLM = "raw advisory model output not for publication"
@@ -199,13 +200,20 @@ def test_release_quarantines_legacy_html_votes(conn, tmp_path):
     assert len(rows) == 1  # only the structured, deduped vote
 
 
+def _archived(tmp_path):
+    f = tmp_path / SECRET_DIR / "x.html"
+    f.parent.mkdir(exist_ok=True)
+    f.write_text("<html><body><p>" + "We vote on principles. " * 6 + "</p></body></html>")
+    return f
+
+
 def test_release_drops_operator_columns_and_non_votes(conn, tmp_path):
     """The public release must not ship content_path (a local operator path),
     and must exclude administrative N-PX rows with no cast vote."""
     conn.execute("INSERT INTO commitments (institution_id, doc_label, url, retrieval_date, "
                  "sha256, content_path, content_type, size_bytes) VALUES "
                  "('blackrock','principles','https://x/p.pdf','2025-01-01',?,?, 'application/pdf',9)",
-                 ("b" * 64, "/Users/op/glasshouse/data/commitments/x.pdf"))
+                 ("b" * 64, str(_archived(tmp_path))))
     conn.execute("INSERT INTO votes (accession, issuer_name, how_voted, shares_voted, is_duplicate) "
                  "VALUES ('ACC-1','POSTAL NOTICE CO','',0,0)")   # non-vote (empty how_voted)
     conn.commit()
@@ -237,18 +245,23 @@ def test_release_parquet_when_pyarrow_available(conn, tmp_path):
     assert pq.read_table(pf).num_rows == 1  # deduped
 
 
-def _commitment(conn):
+def _commitment(conn, tmp_path):
+    """A captured policy whose archive file exists on the operator's disk (the
+    engine refuses to build when a file the ledger names is missing)."""
+    f = tmp_path / SECRET_DIR / "path.html"
+    f.parent.mkdir(exist_ok=True)
+    f.write_text("<html><body><p>" + "We vote on stewardship matters. " * 6 + "</p></body></html>")
     conn.execute("INSERT INTO commitments (institution_id, doc_label, url, retrieval_date, "
                  "sha256, text_sha256, content_path, content_type, size_bytes, "
                  "wayback_timestamp, doc_created_at) VALUES ('blackrock','stewardship',"
-                 "'https://x/p.pdf','2025-01-01',?,?,'/Users/op/secret/path.pdf',"
+                 "'https://x/p.pdf','2025-01-01',?,?,?,"
                  "'application/pdf',9,'20250102030405','2024-12-20T00:00:00')",
-                 ("b" * 64, "c" * 64))
+                 ("b" * 64, "c" * 64, str(f)))
     conn.commit()
 
 
 def test_new_tables_present_with_expected_rows(conn, tmp_path):
-    _commitment(conn)
+    _commitment(conn, tmp_path)
     ep = _build_engine(conn, tmp_path)
     release.build_release(conn, root=tmp_path, version="n1", with_parquet=False,
                           engine_path=ep, institutions=REGISTRY)
@@ -302,14 +315,14 @@ def test_derived_tables_carry_adviser_key_and_provenance(conn, tmp_path):
 
 
 def test_policy_versions_ships_no_text_or_paths(conn, tmp_path):
-    _commitment(conn)
+    _commitment(conn, tmp_path)
     ep = _build_engine(conn, tmp_path)
     release.build_release(conn, root=tmp_path, version="n3", with_parquet=False,
                           engine_path=ep, institutions=REGISTRY)
     cols = next(csv.reader(open(tmp_path / "vn3" / "facts" / "policy_versions.csv")))
     assert not {"text", "content_path", "path", "sentences"} & set(cols)
     blob = b"".join(p.read_bytes() for p in (tmp_path / "vn3").rglob("*") if p.is_file())
-    assert b"/Users/op/secret" not in blob
+    assert SECRET_DIR.encode() not in blob
 
 
 def test_stale_engine_is_refused_and_no_derived_overrides(conn, tmp_path):

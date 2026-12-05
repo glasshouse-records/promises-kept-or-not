@@ -1055,7 +1055,12 @@ def _kv(pairs: list[str]) -> dict:
 def cmd_engine(args) -> int:
     """Rebuild the derived evidence index from the ledger."""
     from . import engine
-    for k, v in engine.build().items():
+    try:
+        stats = engine.build()
+    except engine.EngineBuildError as exc:
+        print(f"engine build refused: {exc}", file=sys.stderr)
+        return 1
+    for k, v in stats.items():
         print(f"  {k:<22} {v}")
     return 0
 

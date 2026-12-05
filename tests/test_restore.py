@@ -31,14 +31,20 @@ def bundle(tmp_path):
             "category_type, vote_source, how_voted, shares_voted, management_recommendation, "
             "is_duplicate) VALUES ('ACC-1','ACME','000000001','2025-05-01',?,"
             "'SHAREHOLDER PROPOSALS','SECURITY HOLDER','AGAINST',500,'AGAINST',?)", (desc, dup))
+    # The maintainer's archive: real files (the engine refuses to build when a
+    # file the ledger names is missing). The bundle never ships these paths.
+    archive = tmp_path / "maintainer"
+    archive.mkdir()
+    for name, words in (("p.html", "We vote case by case."), ("q.html", "We vote on climate.")):
+        (archive / name).write_text(f"<html><body><p>{words * 5}</p></body></html>")
     src.execute("INSERT INTO commitments (institution_id, doc_label, url, retrieval_date, "
                 "sha256, content_path, text_sha256, wayback_timestamp) VALUES "
-                "('vanguard','policy','https://v/p.pdf','2026-06-11','aa','/maintainer/p.pdf',"
-                "'tt','20240101000000')")
+                "('vanguard','policy','https://v/p.pdf','2026-06-11','aa',?,"
+                "'tt','20240101000000')", (str(archive / "p.html"),))
     src.execute("INSERT INTO commitments (institution_id, doc_label, url, retrieval_date, "
                 "sha256, content_path, text_sha256, wayback_timestamp) VALUES "
-                "('vanguard','policy','https://v/p.pdf','2026-06-12','bb','/maintainer/q.pdf',"
-                "'uu','20250101000000')")
+                "('vanguard','policy','https://v/p.pdf','2026-06-12','bb',?,"
+                "'uu','20250101000000')", (str(archive / "q.html"),))
     ledger.insert_enforcement(src, [EnforcementAction(
         agency="SEC", company_name="Oracle", action_date="2020-01-01",
         resolution_type="civil_settlement", primary_ref="LR-1", source_url="https://s")])
