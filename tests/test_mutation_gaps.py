@@ -236,3 +236,57 @@ def test_ingest_13f_records_provenance_rows_and_is_idempotent(tmp_path, monkeypa
     assert asked[-1] == 1                            # default: newest filing only
     assert fetched == [(d.directory_url + "/infotable.xml", "infotable.xml")]
     assert c.execute("SELECT COUNT(*) FROM holdings").fetchone()[0] == 4
+
+
+def test_13f_info_table_with_xml_comments_still_parses(tmp_path):
+    """Found 2026-12-04 while triaging mutants: the 13-F parser called
+    etree.QName() on every child, which raises on a comment node, so one
+    comment inside an <infoTable> aborted the filer's whole 13-F ingest. The
+    N-PX and N-PORT parsers already skip non-element nodes."""
+    from glasshouse.ingest.thirteenf import iter_holdings
+    p = tmp_path / "infotable.xml"
+    p.write_text(INFOTABLE.replace("<nameOfIssuer>ACME CORP",
+                                   "<!-- generated --><nameOfIssuer>ACME CORP")
+                          .replace("<value>1,234,567</value>",
+                                   "<value>1,234,567</value><?pi x?>"))
+    rows = list(iter_holdings(p))
+    assert [(r["issuer_name"], r["value_usd"], r["voting_sole"]) for r in rows] == [
+        ("ACME CORP", 1234567, 7000), ("BETA PLC", 0, 0)]
+
+
+def test_a_failed_13f_download_skips_that_filing_and_the_run_goes_on(tmp_path, monkeypatch):
+    """One failed download used to raise out of ingest_13f, so every later
+    filing in the run was never tried. Like N-PORT: nothing is recorded for
+    the failed filing, the rest are ingested, and the next run retries it."""
+    from glasshouse.ingest import thirteenf
+    bad, good = _FakeFiling("0000012345-25-000001"), _FakeFiling("0000012345-25-000002")
+    unlisted = _FakeFiling("0000012345-25-000003")
+    monkeypatch.setattr(thirteenf, "list_filings",
+                        lambda cik, forms, limit=None: [unlisted, bad, good])
+
+    def find(f):                      # the directory listing is a network call too
+        if f is unlisted and state["down"]:
+            raise OSError("503 on index.json")
+        return f"{f.directory_url}/it.xml"
+    monkeypatch.setattr(thirteenf, "find_infotable_url", find)
+    monkeypatch.setattr(thirteenf.http, "CACHE_DIR", tmp_path / "cache")
+    state = {"down": True}
+
+    def download(url, dest):
+        if state["down"] and url.startswith(bad.directory_url):
+            raise OSError("503")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(INFOTABLE)
+        return dest
+    monkeypatch.setattr(thirteenf.http, "download", download)
+    c = ledger.connect(tmp_path / "l.db")
+    assert thirteenf.ingest_13f(c, "12345", max_filings=None) == {
+        "filings": 1, "skipped": 2, "holdings": 2}
+    c.rollback()                      # whatever the caller does, no row for `bad` survives
+    accs = [r[0] for r in c.execute("SELECT accession FROM filings")]
+    assert accs == [good.accession_number]
+    state["down"] = False
+    assert thirteenf.ingest_13f(c, "12345", max_filings=None) == {
+        "filings": 2, "skipped": 1, "holdings": 4}
+    assert c.execute("SELECT COUNT(*) FROM holdings WHERE accession = ?",
+                     (bad.accession_number,)).fetchone()[0] == 2

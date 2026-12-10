@@ -10,6 +10,12 @@ versioned by release date (`release/v<DATE>/`); each release is checksummed
   `SPLIT`, as METHODOLOGY.md states ("at least 5%"); the code had called it FOR /
   AGAINST. Affects only proposals at exactly the boundary, after the next
   `glasshouse engine build`. Found by mutation testing (`scripts/mutate.sh`).
+- 13-F ingest: an XML comment inside an info table no longer aborts the filer's
+  ingest; a failed listing or download is skipped, writes no filing row, and is
+  retried on the next run instead of ending the run.
+- `entities.resolve`: two equally good fuzzy candidates are an ambiguity and resolve
+  to nothing (it used to take the first in table order); only the chosen candidate is
+  logged as accepted.
 
 ## Correction (2026-11-18)
 

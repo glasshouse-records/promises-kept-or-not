@@ -35,9 +35,17 @@ def find_infotable_url(filing: Filing) -> str | None:
     return None
 
 
+def _local(el) -> str:
+    # Comments and processing instructions have non-string tags; QName() raises
+    # on them (one comment in an infoTable used to abort the whole ingest).
+    if not isinstance(el.tag, str):
+        return ""
+    return etree.QName(el).localname
+
+
 def _text(el, localname: str) -> str:
     for child in el.iter():
-        if etree.QName(child).localname == localname:
+        if _local(child) == localname:
             return (child.text or "").strip()
     return ""
 
@@ -84,24 +92,33 @@ def ingest_13f(conn: sqlite3.Connection, cik: str, *, institution_id: str | None
                         (filing.accession_number,)).fetchone():
             stats["skipped"] += 1
             continue
-        url = find_infotable_url(filing)
-        if not url:
-            logger.warning("no info table XML in %s", filing.accession_number)
+        # List, download and parse BEFORE recording the filing: a network failure
+        # must leave no row (a recorded filing is skipped forever) and must not end
+        # the run for the filer's other filings.
+        try:
+            url = find_infotable_url(filing)
+            if not url:
+                logger.warning("no info table XML in %s", filing.accession_number)
+                continue
+            local = http.CACHE_DIR / "13f" / filing.accession_clean / url.rsplit("/", 1)[-1]
+            http.download(url, local)
+        except Exception as exc:
+            logger.warning("13-F %s download failed (%s) — will retry next run",
+                           filing.accession_number, exc)
+            stats["skipped"] += 1
             continue
-        conn.execute(
-            """INSERT INTO filings (accession, cik, institution_id, form_type, filing_date,
-                                    period_of_report, source_url, retrieval_date)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            (filing.accession_number, filing.cik, institution_id, filing.form_type,
-             filing.filing_date, filing.period_of_report, filing.directory_url, today))
-        local = http.CACHE_DIR / "13f" / filing.accession_clean / url.rsplit("/", 1)[-1]
-        http.download(url, local)
         rows = [
             (filing.accession_number, h["issuer_name"], h["cusip"], h["title_class"],
              h["value_usd"], h["shares"], h["shares_type"], h["put_call"],
              h["discretion"], h["voting_sole"], h["voting_shared"], h["voting_none"])
             for h in iter_holdings(local)
         ]
+        conn.execute(
+            """INSERT INTO filings (accession, cik, institution_id, form_type, filing_date,
+                                    period_of_report, source_url, retrieval_date)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (filing.accession_number, filing.cik, institution_id, filing.form_type,
+             filing.filing_date, filing.period_of_report, filing.directory_url, today))
         conn.executemany(
             """INSERT INTO holdings (accession, issuer_name, cusip, title_class, value_usd,
                                      shares, shares_type, put_call, discretion,

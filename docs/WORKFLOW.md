@@ -90,6 +90,26 @@ METHODOLOGY.md says a minority of "at least 5%" is SPLIT. Fixed, with a regressi
 test. Positions change only for proposals at exactly the boundary, and only after the
 next `glasshouse engine build`.
 
+**Fixed afterwards (2026-12-10), each from a failing test first.** Triage turned up
+three more faults that no mutant could prove on its own:
+- 13-F: an XML comment or processing instruction inside an `<infoTable>` crashed the
+  parser (`etree.QName` on a non-element), aborting the filer's whole 13-F ingest.
+  Non-element nodes are now skipped, as the N-PX and N-PORT parsers already did.
+- 13-F: a failed directory listing or download raised out of `ingest_13f`, so the
+  run's later filings were never tried, and the filing row was written before the
+  download. Now a failure is logged, counted as skipped, writes nothing, and is
+  retried on the next run (as N-PORT does).
+- `entities.resolve`: two candidates with the same best fuzzy score resolved to the
+  first in table order, and every candidate over the threshold was logged as
+  accepted. A tie is now an ambiguity: no join, and only the chosen candidate is
+  logged accepted. The matcher gives every token-containment match the same 0.85, so
+  ties are common. `resolve` has no production caller today; `best_match` (also
+  unused) still takes the first of a tie.
+
+**Still open, a design decision:** the parsers use lxml `recover=True`, which
+silently rewrites malformed text (a bare `&` in "AT&T INC" gives "AT INC"). A
+strict parse with a logged, counted fallback would surface those filings instead.
+
 **What survives, and why it is accepted (equivalent mutants).**
 - SQL keyword/identifier case (`select` vs `SELECT`), SQLite function-name case,
   and `sqlite3.Row` key case: SQLite and `Row` are case-insensitive.

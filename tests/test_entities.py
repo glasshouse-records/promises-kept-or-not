@@ -225,3 +225,24 @@ def test_match_log_timestamps_are_utc(tmp_path):
     c, _a, _b = _entities_db(tmp_path)
     resolve(c, name="Alpha Widgets Global Holdings")
     assert c.execute("SELECT ts FROM match_log").fetchone()[0].endswith("+00:00")
+
+
+def test_a_name_two_entities_match_equally_well_resolves_to_neither(tmp_path):
+    """Found 2026-12-04 by mutation testing (`score > best` vs `>=` survived):
+    on a tie the first entity in table order won. Two equally good candidates
+    are an ambiguity, and precision beats recall: no join, and the match log
+    records no accepted join."""
+    c = ledger.connect(tmp_path / "e.db")
+    upsert_entity(c, "Acme Widgets Europe")
+    upsert_entity(c, "Acme Widgets Asia")
+    assert resolve(c, name="Acme Widgets") is None            # 0.85 each: ambiguous
+    log = sorted(tuple(r) for r in c.execute("SELECT candidate, score, accepted FROM match_log"))
+    assert log == [("Acme Widgets Asia", 0.85, 0), ("Acme Widgets Europe", 0.85, 0)]
+    # a strictly better candidate still wins, and only it is logged as accepted
+    c.execute("DELETE FROM match_log")
+    upsert_entity(c, "Zeta Beta Gamma Delta Epsilon")       # token subsequence: 0.85
+    upsert_entity(c, "Zeta Beta Gamma Omega")                # Jaccard 3/5 = 0.6
+    got = resolve(c, name="Zeta Beta Gamma Delta")
+    assert got["canonical_name"] == "Zeta Beta Gamma Delta Epsilon"
+    log = sorted(tuple(r) for r in c.execute("SELECT candidate, score, accepted FROM match_log"))
+    assert log == [("Zeta Beta Gamma Delta Epsilon", 0.85, 1), ("Zeta Beta Gamma Omega", 0.6, 0)]
