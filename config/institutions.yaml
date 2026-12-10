@@ -3703,6 +3703,7 @@ institutions:
           - "https://www.hermes-investment.com/uploads/2024/09/44c9f915c44029477091fe85ac80643d/fhl-corporate-global-voting-policy-and-guidelines-08-2024.pdf"
           - "https://www.hermes-investment.com/uploads/2023/03/452aea02996f73bd9ed98fb19e9d5629/fhl-corporate-global-voting-policy-and-guidelines-12-2022.pdf"
         adviser: "Hermes Investment Management Limited (Federated Hermes Limited)"
+        access: {status: gone, reason: "hermes-investment.com answers 301 to www.federatedhermes.com, which answers 404 for every edition; the new site's /siteassets/documents/policies/ names were tried (2026-11-29, 2026-12-10) and no Wayback capture of the 05-2026 edition exists; earlier editions kept from Wayback", checked: "2026-12-10"}
         adviser_key: "HERMES_HIML"
       # The same policy as printed in the Federated Hermes Global Allocation Fund SAI, dated by EDGAR filing date. Separate label from the website PDF (different formatting would
       # invent alternating versions). Page numbers 30-49 print mid-text and shift by edition, so they are stripped. The section ends at the N-PX availability paragraph, after the

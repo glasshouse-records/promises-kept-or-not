@@ -458,6 +458,23 @@ def log_attempt(conn: sqlite3.Connection, institution_id: str, doc_label: str,
     conn.commit()
 
 
+def _failed(conn: sqlite3.Connection, doc: dict, inst_id: str, label: str, url: str,
+            detail: str, message: str) -> int:
+    """Record a failed capture. A failure the config already documents (an honest
+    client refused, `access: blocked`; a definitive 404, `access: gone`) is logged at
+    INFO: it is not news, and repeating it daily buries a NEW rotted URL. Anything
+    else warns. Returns the number of unexpected failures (0 or 1). The rule is the
+    doctor's own (`doctor.apply_access`), so the two never disagree."""
+    from ..doctor import apply_access
+    log_attempt(conn, inst_id, label, url, "failed", detail)
+    excused, why = apply_access(doc, False, detail, "error")
+    if excused:
+        logger.info("%s/%s: %s", inst_id, label, why)
+        return 0
+    logger.warning("%s", message)
+    return 1
+
+
 def fetch_live(conn: sqlite3.Connection, institutions: dict[str, dict]) -> dict[str, int]:
     """Fetch the current version of every configured commitment document.
 
@@ -476,9 +493,8 @@ def fetch_live(conn: sqlite3.Connection, institutions: dict[str, dict]) -> dict[
             try:
                 resp = http.get(url, timeout=60)
             except Exception as exc:
-                logger.warning("%s/%s fetch failed: %s", inst_id, label, exc)
-                log_attempt(conn, inst_id, label, url, "failed", f"fetch failed: {exc}")
-                failed += 1
+                failed += _failed(conn, doc, inst_id, label, url, f"fetch failed: {exc}",
+                                  f"{inst_id}/{label} fetch failed: {exc}")
                 continue
             ctype = resp.headers.get("Content-Type", "")
             if content_is_pdf(resp.content, ctype, url) and pdf_looks_truncated(
@@ -487,37 +503,33 @@ def fetch_live(conn: sqlite3.Connection, institutions: dict[str, dict]) -> dict[
                 try:
                     resp = http.get(url, timeout=60)
                 except Exception as exc:
-                    logger.warning("%s/%s retry failed: %s", inst_id, label, exc)
-                    log_attempt(conn, inst_id, label, url, "failed", f"fetch failed: {exc}")
-                    failed += 1
+                    failed += _failed(conn, doc, inst_id, label, url, f"fetch failed: {exc}",
+                                      f"{inst_id}/{label} retry failed: {exc}")
                     continue
                 ctype = resp.headers.get("Content-Type", "")
                 if content_is_pdf(resp.content, ctype, url) and pdf_looks_truncated(
                         resp.content, resp.headers.get("Content-Length")):
-                    logger.warning("%s/%s: PDF download truncated (%d bytes, declared %s) "
-                                   "— not captured", inst_id, label, len(resp.content),
-                                   resp.headers.get("Content-Length"))
-                    log_attempt(conn, inst_id, label, url, "failed",
-                                f"truncated PDF ({len(resp.content)} bytes)")
-                    failed += 1
+                    failed += _failed(
+                        conn, doc, inst_id, label, url,
+                        f"truncated PDF ({len(resp.content)} bytes)",
+                        f"{inst_id}/{label}: PDF download truncated ({len(resp.content)} "
+                        f"bytes, declared {resp.headers.get('Content-Length')}) — not captured")
                     continue
             # Soft-404 guard: a .pdf URL answering with HTML is an error page
             # with status 200 (observed live: Vanguard, 2026-06-11). Recording
             # it would forge a phantom policy "version".
             if url.lower().split("?")[0].endswith(".pdf") and "html" in ctype.lower():
-                logger.warning("%s/%s: .pdf URL returned HTML (soft 404) — skipping; "
-                               "wayback history may still serve", inst_id, label)
-                log_attempt(conn, inst_id, label, url, "failed",
-                            ".pdf URL returned HTML (soft 404)")
-                failed += 1
+                failed += _failed(conn, doc, inst_id, label, url,
+                                  ".pdf URL returned HTML (soft 404)",
+                                  f"{inst_id}/{label}: .pdf URL returned HTML (soft 404) — "
+                                  "skipping; wayback history may still serve")
                 continue
             # record_snapshot refuses an error page by returning False — the
             # same value as "unchanged". It must not be reported as a capture.
             if looks_like_error_page(resp.content, ctype):
-                logger.warning("%s/%s: live URL served an error page (rotted URL?) — "
-                               "not captured", inst_id, label)
-                log_attempt(conn, inst_id, label, url, "failed", "URL served an error page")
-                failed += 1
+                failed += _failed(conn, doc, inst_id, label, url, "URL served an error page",
+                                  f"{inst_id}/{label}: live URL served an error page "
+                                  "(rotted URL?) — not captured")
                 continue
             is_new = record_snapshot(conn, inst_id, label, url, resp.content, ctype)
             log_attempt(conn, inst_id, label, url, "new_version" if is_new else "unchanged")

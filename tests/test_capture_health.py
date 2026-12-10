@@ -255,3 +255,40 @@ def test_a_truncated_wayback_pdf_is_skipped_by_the_walk(conn, monkeypatch):
     assert commitments._wayback_one(conn, "alpha", "policy", "https://alpha.example/policy.pdf", 10) == 1
     rows = conn.execute("SELECT wayback_timestamp FROM commitments").fetchall()
     assert [r[0] for r in rows] == ["20220517182351"]
+
+
+# --- a documented block or removal is recorded, but is not news every day ----
+# Found 2026-12-10: the daily routine reported the same four documented failures
+# (Manulife 403, Neuberger Berman bot wall, IndexIQ 404, Hermes 404) every day, so a
+# NEW rotted URL would arrive buried in known noise.
+
+def _http_error(code: int) -> requests.HTTPError:
+    return requests.HTTPError(f"{code} Client Error: X for url: https://alpha.example/p")
+
+
+def _insts_with(access: dict) -> dict:
+    return {"alpha": {"display_name": "Alpha AM", "commitments": [
+        {"label": "policy", "url": "https://alpha.example/policy.pdf", "access": access}]}}
+
+
+@pytest.mark.parametrize("access,err", [
+    ({"status": "blocked", "reason": "403 to honest clients", "checked": "2026-11-20"}, 403),
+    ({"status": "gone", "reason": "canonical URL 404", "checked": "2026-12-10"}, 404),
+])
+def test_documented_failure_is_recorded_but_not_warned(conn, monkeypatch, caplog, access, err):
+    _serve(monkeypatch, _http_error(err))
+    commitments.fetch_live(conn, _insts_with(access))
+    assert _attempts(conn) == [("failed", "https://alpha.example/policy.pdf")]
+    warned = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert warned == []
+
+
+@pytest.mark.parametrize("access,err", [
+    ({}, 404),                                                    # undocumented
+    ({"status": "gone", "reason": "r", "checked": "2026-12-10"}, 403),  # gone excuses only a 404
+])
+def test_new_or_unexcused_failure_still_warns(conn, monkeypatch, caplog, access, err):
+    _serve(monkeypatch, _http_error(err))
+    commitments.fetch_live(conn, _insts_with(access))
+    text = caplog.text
+    assert "alpha/policy fetch failed" in text and "NOT captured today" in text
