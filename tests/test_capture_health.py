@@ -292,3 +292,36 @@ def test_new_or_unexcused_failure_still_warns(conn, monkeypatch, caplog, access,
     commitments.fetch_live(conn, _insts_with(access))
     text = caplog.text
     assert "alpha/policy fetch failed" in text and "NOT captured today" in text
+
+
+# --- "NEW VERSION" means new policy wording, not a re-dressed page -------------
+# Found 2026-12-10: ProShares' policy page was announced as NEW VERSION on 12-03 and
+# 12-10, but all 37 captures carry one identity hash (the policy wording is
+# unchanged; only the page around it moved). The dataset ships one version; the
+# daily message must not tell the owner a policy changed.
+
+def test_same_policy_identity_is_not_announced_as_new_version(conn, monkeypatch, caplog):
+    import logging
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(commitments, "identity_hash_from_file", lambda *a, **k: "same-wording")
+    _serve(monkeypatch, _Resp(_page("Menu v1. We vote for independent boards.")))
+    first = commitments.fetch_live(conn, _INSTS)
+    _serve(monkeypatch, _Resp(_page("Menu v2, new banner. We vote for independent boards.")))
+    second = commitments.fetch_live(conn, _INSTS)
+    assert first == {"alpha/policy": 1}
+    assert second == {"alpha/policy": 0}
+    assert caplog.text.count("NEW VERSION") == 1
+    assert "same policy wording" in caplog.text
+    assert conn.execute("SELECT count(*) FROM commitments").fetchone()[0] == 2  # both kept
+
+
+def test_changed_policy_identity_is_announced(conn, monkeypatch, caplog):
+    import logging
+    caplog.set_level(logging.INFO)
+    ids = iter(["wording-1", "wording-2"])
+    monkeypatch.setattr(commitments, "identity_hash_from_file", lambda *a, **k: next(ids))
+    _serve(monkeypatch, _Resp(_page("We vote for independent boards.")))
+    commitments.fetch_live(conn, _INSTS)
+    _serve(monkeypatch, _Resp(_page("We vote against all boards.")))
+    assert commitments.fetch_live(conn, _INSTS) == {"alpha/policy": 1}
+    assert caplog.text.count("NEW VERSION") == 2

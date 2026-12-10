@@ -475,6 +475,18 @@ def _failed(conn: sqlite3.Connection, doc: dict, inst_id: str, label: str, url: 
     return 1
 
 
+def _new_wording(conn: sqlite3.Connection, inst_id: str, label: str) -> bool:
+    """Whether the snapshot just recorded carries policy wording (identity hash, the
+    one released versions are built on) that no earlier snapshot of the label had.
+    An empty identity (unreadable document) counts as new: over-announcing is
+    recoverable, hiding a real change is not."""
+    rows = conn.execute("SELECT id, identity_sha256 FROM commitments WHERE institution_id=? "
+                        "AND doc_label=? ORDER BY id DESC", (inst_id, label)).fetchall()
+    if not rows or not rows[0][1]:
+        return True
+    return all(r[1] != rows[0][1] for r in rows[1:])
+
+
 def fetch_live(conn: sqlite3.Connection, institutions: dict[str, dict]) -> dict[str, int]:
     """Fetch the current version of every configured commitment document.
 
@@ -534,6 +546,13 @@ def fetch_live(conn: sqlite3.Connection, institutions: dict[str, dict]) -> dict[
             is_new = record_snapshot(conn, inst_id, label, url, resp.content, ctype)
             log_attempt(conn, inst_id, label, url, "new_version" if is_new else "unchanged")
             key = f"{inst_id}/{label}"
+            if is_new and not _new_wording(conn, inst_id, label):
+                # The page changed but the policy's own words did not (menus, banners):
+                # stored as a capture, but the dataset ships no new version, so it is
+                # not announced as one.
+                new_versions[key] = 0
+                logger.info("%s: new capture, same policy wording (page around it changed)", key)
+                continue
             new_versions[key] = int(is_new)
             logger.info("%s: %s", key, "NEW VERSION" if is_new else "unchanged")
     if failed:
