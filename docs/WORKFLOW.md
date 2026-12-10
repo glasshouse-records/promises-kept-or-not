@@ -106,9 +106,13 @@ three more faults that no mutant could prove on its own:
   ties are common. `resolve` has no production caller today; `best_match` (also
   unused) still takes the first of a tie.
 
-**Still open, a design decision:** the parsers use lxml `recover=True`, which
-silently rewrites malformed text (a bare `&` in "AT&T INC" gives "AT INC"). A
-strict parse with a logged, counted fallback would surface those filings instead.
+**Closed 2026-12-10:** the parsers use lxml `recover=True`, which silently deletes
+text at a bare `&` ("AT&T INC" gives "AT INC"). The N-PX, N-PORT and 13-F parsers
+now pass every file through `ingest/xmlsafe.py` first, which rewrites each `&` that
+starts no XML entity to `&amp;` in a sibling copy and logs the repair, so the filed
+text survives. A strict parse with a recover fallback was rejected: rows already
+streamed before the error would be yielded twice. Checked against the ledger: no
+XML-sourced issuer name shows the fingerprint, so no published value changes.
 
 **What survives, and why it is accepted (equivalent mutants).**
 - SQL keyword/identifier case (`select` vs `SELECT`), SQLite function-name case,

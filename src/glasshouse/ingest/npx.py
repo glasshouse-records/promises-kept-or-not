@@ -35,6 +35,7 @@ from . import (
     legacy_period,
     legacy_regvoted,
     legacy_regvoted_html,
+    xmlsafe,
 )
 from .edgar import Filing, filing_directory, list_filings
 
@@ -139,7 +140,7 @@ def iter_vote_rows(xml_path: Path, max_tables: int | None = None,
     yield one row with empty vote fields so the proposal is still recorded.
     """
     n_tables = 0
-    context = etree.iterparse(str(xml_path), events=("end",), tag="{*}proxyTable",
+    context = etree.iterparse(str(xmlsafe.repaired(xml_path)), events=("end",), tag="{*}proxyTable",
                               recover=True, huge_tree=True)
     for _event, table in context:
         if max_tables and n_tables >= max_tables:

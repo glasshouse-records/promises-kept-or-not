@@ -16,6 +16,7 @@ from pathlib import Path
 from lxml import etree
 
 from .. import http
+from . import xmlsafe
 from .edgar import Filing, filing_directory, list_filings
 
 logger = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ def _num(el, localname: str) -> float:
 
 def iter_holdings(xml_path: Path):
     """Stream holding rows from a 13-F info table."""
-    context = etree.iterparse(str(xml_path), events=("end",), tag="{*}infoTable",
+    context = etree.iterparse(str(xmlsafe.repaired(xml_path)), events=("end",), tag="{*}infoTable",
                               recover=True, huge_tree=True)
     for _event, info in context:
         yield {

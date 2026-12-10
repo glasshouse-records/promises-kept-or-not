@@ -16,6 +16,9 @@ versioned by release date (`release/v<DATE>/`); each release is checksummed
 - `entities.resolve`: two equally good fuzzy candidates are an ambiguity and resolve
   to nothing (it used to take the first in table order); only the chosen candidate is
   logged as accepted.
+- N-PX, N-PORT and 13-F parsing: an unescaped `&` in a filer's XML no longer
+  deletes text ("AT&T INC" read as "AT INC"); it is repaired to `&amp;` before
+  parsing and logged. No published value was affected (checked against the ledger).
 
 ## Correction (2026-11-18)
 

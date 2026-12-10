@@ -18,6 +18,7 @@ from pathlib import Path
 from lxml import etree
 
 from .. import http
+from . import xmlsafe
 from .edgar import list_filings
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ def _num(el, localname: str) -> float:
 
 def iter_positions(xml_path: Path):
     """Stream portfolio positions from an NPORT-P primary document."""
-    context = etree.iterparse(str(xml_path), events=("end",), tag="{*}invstOrSec",
+    context = etree.iterparse(str(xmlsafe.repaired(xml_path)), events=("end",), tag="{*}invstOrSec",
                               recover=True, huge_tree=True)
     for _event, sec in context:
         isin = ""
