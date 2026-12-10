@@ -18,3 +18,40 @@ Researched 2026-12-01 from each organisation's own site (and search results for 
 1. Approach ICCR first: it already publishes N-PX-based manager comparisons and buys the data, so Glasshouse's 64 institutions and dated policy archive add direct value (policy-vs-vote evidence); use its contact form.
 2. Approach Majority Action second (or ShareAction if you want a UK/EU voice): both publish open vote-based manager scorecards, and a citable, provenance-tracked dataset serves their reports; check current activity first.
 3. Treat ECGI (citation/paper venue) and the Harvard Forum (visibility) as later, low-commitment follow-ups; avoid As You Sow and InfluenceMap as first asks because of their data-licensing and climate-only focus.
+
+## Addendum 2026-12-10: balance, and passive discovery
+
+The list above leans to one side of the ESG debate: every user-with-a-stake
+candidate wants managers to back more environmental and social proposals.
+Glasshouse is a neutral registrar, and its data answers the opposite
+question just as well (does a manager that says it votes on financial
+grounds only actually do so?). Approaching only one side would make the
+record look like a campaign tool, which is the main reputational and
+legal risk. So candidates from the other side and neutral trackers are
+approached **in the same round**, with the same neutral note.
+
+Research only: nobody was contacted. Contact routes are not confirmed.
+
+| # | Organisation | Why it fits | Reasons it might NOT fit |
+|---|---|---|---|
+| 9 | Committee to Unleash Prosperity (report card "Putting Politics Over Pensions", 2025 edition, grades about 40 fund families on 50 ESG resolutions; summarised by the [Competitive Enterprise Institute](https://cei.org/blog/politics-over-pensions-an-esg-report-card-for-proxy-voting/)) | Grades managers' votes against a stated fiduciary-only standard: the mirror image of ICCR's question, on the same N-PX source. | Openly partisan. A 2026 edition was not found. Uses a small hand-picked set of resolutions; our proposal-level data is far wider, which they may not want. |
+| 10 | Ballotpedia ([ESG proposal coverage](https://news.ballotpedia.org/2026/06/17/no-esg-related-shareholder-proposals-pass-in-2026-proxy-season/)) | Non-partisan; tracks ESG and anti-ESG shareholder proposals every season and has written on individual managers' support rates. A natural neutral user and citer. | Encyclopedia, not a data host; route for data tips not confirmed. |
+| 11 | OxProx with Kaivalya Research (June 2026 study of 4.57 million voting records, owners vs. managers; reported by [Benefits and Pensions Monitor](https://www.benefitsandpensionsmonitor.com/investments/esg-investing/asset-managers-vote-against-their-clients-esg-positions-more-often-than-not-report/393639)) | Researchers working on exactly this vote data; the dated policy archive is what they lack. | Commercial voting-analytics firm: may see a free dataset as competition. |
+| 12 | Morningstar proxy-voting research ([2025 in review](https://www.morningstar.com/business/insights/research/esg-proxy-voting)) | Publishes the most-cited annual analysis of managers' ESG and anti-ESG votes, read by both sides. | Commercial data vendor; at most a citation, not a partner. |
+
+**Passive discovery (no message to anyone, no legal exposure):**
+- Google Dataset Search: the explorer page now carries schema.org/Dataset
+  markup generated from CITATION.cff, so it can be indexed without any
+  submission.
+- Data Is Plural: suggestions go by email to its editor, but the last
+  edition is dated 2025-08-27, so the newsletter appears dormant. Low
+  priority; a short note costs nothing if it resumes.
+
+**Prerequisite for any outreach:** a reply address for the project that
+does not carry the maintainer's name (the repository's address is
+deliberately undeliverable). Opening it is the owner's step.
+
+**Revised order:** (1) passive discovery; (2) neutral users and academics
+(Ballotpedia, ECGI, Harvard Forum, a data paper); (3) both sides together
+(ICCR plus Committee to Unleash Prosperity, same neutral note); (4) no
+direct pitches to journalists about named firms.
