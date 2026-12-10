@@ -179,8 +179,55 @@ def _catch_all() -> set[str]:
     return set(engine.CATCH_ALL) | {engine.UNDATED}
 
 
+SITE_URL = "https://glasshouse-records.github.io/promises-kept-or-not/"
+
+
+def _citation() -> dict:
+    import yaml
+    cff = Path(__file__).resolve().parents[2] / "CITATION.cff"
+    return yaml.safe_load(cff.read_text())
+
+
+def _dataset_jsonld() -> tuple[str, str]:
+    """schema.org/Dataset markup (what Google Dataset Search indexes) built
+    from CITATION.cff, plus a plain meta description. Returns (json, text)."""
+    import html as _h
+    cff = _citation()
+    doi = str(cff["doi"])
+    concept = next((str(i["value"]) for i in cff.get("identifiers", [])
+                    if "concept" in str(i.get("description", "")).lower()), doi)
+    description = " ".join(str(cff["abstract"]).split())
+    ld = {
+        "@context": "https://schema.org/",
+        "@type": "Dataset",
+        "name": cff["title"],
+        "description": description,
+        "url": SITE_URL,
+        "identifier": f"https://doi.org/{doi}",
+        "sameAs": [f"https://doi.org/{concept}", cff["repository-code"]],
+        "version": str(cff["version"]),
+        "datePublished": str(cff["date-released"]),
+        "keywords": list(cff["keywords"]),
+        "license": "https://creativecommons.org/licenses/by/4.0/",
+        "isAccessibleForFree": True,
+        "creator": {"@type": "Organization", "name": "Glasshouse"},
+        "publisher": {"@type": "Organization", "name": "Glasshouse"},
+        "citation": f"https://doi.org/{concept}",
+        "distribution": [{
+            "@type": "DataDownload",
+            "encodingFormat": "application/zip",
+            "contentUrl": f"https://zenodo.org/records/{doi.rsplit('.', 1)[-1]}",
+        }],
+    }
+    # No raw "<" inside the element, so the data can never end or open a tag.
+    text = (json.dumps(ld, ensure_ascii=False, indent=1)
+            .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
+    return text, _h.escape(description, quote=True)
+
+
 def render_index(release_version: str) -> str:
-    html = _HTML
+    ld, meta = _dataset_jsonld()
+    html = _HTML.replace("@@JSONLD@@", ld).replace("@@META_DESCRIPTION@@", meta)
     for key, val in {
         "@@WASM_VERSION@@": DUCKDB_WASM_VERSION,
         "@@DOI@@": current_doi(),
@@ -215,6 +262,8 @@ _HTML = r"""<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="@@CSP@@">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232547d0'/%3E%3Crect x='8' y='8' width='16' height='16' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
 <title>Glasshouse explorer</title>
+<meta name="description" content="@@META_DESCRIPTION@@">
+<script type="application/ld+json">@@JSONLD@@</script>
 <style>
 :root{
   --bg:#eff3f2; --panel:#fdfefe; --ink:#0d1f26; --muted:#5b6e74;

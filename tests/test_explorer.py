@@ -187,3 +187,43 @@ def test_explorer_cites_the_doi_in_citation_cff():
     cff = (Path(__file__).resolve().parents[1] / "CITATION.cff").read_text()
     doi = re.search(r"^doi:\s*(\S+)", cff, re.M).group(1)
     assert explorer.current_doi() == doi
+
+
+def _jsonld(html):
+    import json
+    blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+    assert len(blocks) == 1
+    return json.loads(blocks[0])
+
+
+def test_page_describes_the_dataset_for_dataset_search(tmp_path):
+    """Google Dataset Search indexes schema.org/Dataset markup: the page must
+    say what the data is, who publishes it, its licence and where to get it."""
+    import yaml
+    cff = yaml.safe_load((explorer.Path(explorer.__file__).resolve().parents[2]
+                          / "CITATION.cff").read_text())
+    html = _html(tmp_path)
+    ld = _jsonld(html)
+    assert ld["@context"] == "https://schema.org/" and ld["@type"] == "Dataset"
+    assert 50 <= len(ld["description"]) <= 5000
+    assert ld["license"] == "https://creativecommons.org/licenses/by/4.0/"
+    assert ld["creator"] == {"@type": "Organization", "name": "Glasshouse"}
+    assert ld["isAccessibleForFree"] is True
+    assert ld["version"] == cff["version"]
+    assert ld["identifier"] == f"https://doi.org/{cff['doi']}"
+    assert set(cff["keywords"]) <= set(ld["keywords"])
+    assert ld["distribution"][0]["contentUrl"].startswith("https://zenodo.org/records/")
+    meta = re.search(r'<meta name="description" content="([^"]+)">', html)
+    assert meta and len(meta.group(1)) > 50
+
+
+def test_dataset_markup_cannot_close_its_own_script(tmp_path, monkeypatch):
+    """CITATION.cff text is embedded in a script element: a '</script>' inside
+    it must not end the element early."""
+    real = explorer._citation
+    monkeypatch.setattr(explorer, "_citation",
+                        lambda: {**real(), "abstract": "x" * 60 + "</script><img src=x onerror=alert(1)>"})
+    html = _html(tmp_path)
+    assert "<img src=x" not in html
+    assert _jsonld(html)["description"].endswith("onerror=alert(1)>")
+
