@@ -172,16 +172,22 @@ def resolve(conn: sqlite3.Connection, *, name: str = "", cusip: str = "",
         ).fetchone()
         if row:
             return row
-        best: tuple[sqlite3.Row, float] | None = None
+        scored = []
         for cand in conn.execute("SELECT * FROM entities").fetchall():
             matched, score = fuzzy_match(name, cand["canonical_name"], threshold=threshold)
-            accepted = matched and score >= threshold
-            if matched or score > 0.4:
-                log_match(conn, name, cand["canonical_name"], "fuzzy", score, accepted)
-            if accepted and (best is None or score > best[1]):
-                best = (cand, score)
-        if best:
-            return best[0]
+            scored.append((cand, score, matched and score >= threshold))
+        top = max((sc for _, sc, ok in scored if ok), default=None)
+        winners = [c for c, sc, ok in scored if ok and sc == top]
+        # Two equally good candidates are an ambiguity, not a match: precision
+        # beats recall, so neither is joined (found by mutation testing 2026-12-04:
+        # the first in table order used to win).
+        chosen = winners[0] if len(winners) == 1 else None
+        for cand, score, ok in scored:
+            if ok or score > 0.4:
+                log_match(conn, name, cand["canonical_name"], "fuzzy", score,
+                          cand is chosen)
+        if chosen is not None:
+            return chosen
     return None
 
 
