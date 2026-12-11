@@ -82,10 +82,12 @@ why a manager voted as it did; the filings never do.
 5. **Find a host or co-signer.** Earlier reviews concluded the binding
    constraint is a credible organisation, not code. The asset that is scarce is
    the dated policy archive plus the verified adviser map.
-6. **Allow the daily chore.** The app refused to let me schedule
-   `scripts/routine.sh`. Every day it does not run is a day a policy page can
-   change uncaptured. Either allow scheduled tasks for this project or run it
-   yourself: `scripts/routine.sh`.
+6. **Let the daily chore run unattended.** It is scheduled (desktop task
+   `glasshouse-daily-routine`), but on 5, 6, 8 and 9 December 2026 it stopped at a
+   permission prompt nobody was there to answer, and those days' captures are
+   lost for good. The task runs exactly one command, `scripts/routine.sh` (it
+   checks for other running jobs itself and exits 3 if one is writing); allow
+   that one command for the task, or run it yourself.
 7. **Keep an off-laptop copy of what cannot be re-downloaded**, after any day
    with new captures: `scripts/backup.sh /Volumes/<your drive>` (or any synced
    folder). It backs up the policy archive and the ledger's human decisions

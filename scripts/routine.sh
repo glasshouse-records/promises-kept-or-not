@@ -3,8 +3,16 @@
 # page (the one artefact that cannot be back-filled once a page changes),
 # refresh the enforcement sources that have a working endpoint, then ask the
 # doctor what is wrong. Prints only what needs attention. Exit 0 = nothing to
-# do; exit 1 = a human or the source-medic agent should look at the output.
+# do; exit 1 = a human or the source-medic agent should look at the output;
+# exit 3 = skipped because another Glasshouse job was writing.
 cd "$(dirname "$0")/.." || exit 2
+# Never write beside another writer (an engine build, release or ingest holds the
+# ledger). Checked here, not by the caller, so the scheduled task runs ONE command.
+busy=$(ps -Ao command | grep -E "glasshouse (engine build|release|ingest)" | grep -v grep)
+if [ -n "$busy" ]; then
+  echo "skipped: another Glasshouse job was running: $(echo "$busy" | head -1 | cut -c1-160)"
+  exit 3
+fi
 log=data/routine/$(date +%F-%H%M%S).log   # one log per run: a 2nd run the same day must not re-report the 1st run's news
 mkdir -p data/routine
 : >"$log.errors"
