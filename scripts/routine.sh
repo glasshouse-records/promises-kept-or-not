@@ -8,7 +8,7 @@
 cd "$(dirname "$0")/.." || exit 2
 # Never write beside another writer (an engine build, release or ingest holds the
 # ledger). Checked here, not by the caller, so the scheduled task runs ONE command.
-busy=$(ps -Ao command | grep -E "glasshouse (engine build|release|ingest)" | grep -v grep)
+busy=$(ps -Aww -o command | grep -E "glasshouse (engine build|release|ingest)" | grep -v grep)
 if [ -n "$busy" ]; then
   echo "skipped: another Glasshouse job was running: $(echo "$busy" | head -1 | cut -c1-160)"
   exit 3

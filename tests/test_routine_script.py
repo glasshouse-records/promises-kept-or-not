@@ -9,6 +9,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -52,6 +53,12 @@ def test_routine_refuses_to_run_beside_another_writing_job(project: Path) -> Non
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)",
                               "glasshouse", "ingest", "nport"])
     try:
+        # Popen returns before the child has exec'd; wait (bounded) until ps shows it.
+        for _ in range(50):
+            ps = subprocess.run(["ps", "-Aww", "-o", "command"], capture_output=True, text=True)
+            if "glasshouse ingest nport" in ps.stdout:
+                break
+            time.sleep(0.1)
         out = _run(project)
     finally:
         other.kill()
