@@ -7,6 +7,49 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-9g4m0DydAONJcpSZz8Mud5lkwaAAIISOmjgdiEu7Skc=' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232547d0'/%3E%3Crect x='8' y='8' width='16' height='16' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
 <title>Glasshouse explorer</title>
+<meta name="description" content="A public-interest dataset joining what major financial institutions publicly commit to (archived proxy-voting / stewardship policies) with what they actually do (SEC N-PX proxy votes, 13-F / N-PORT holdings) and the public enforcement record. Primary-source-cited, de-duplicated, and self-describing; built for researchers and journalists to find and verify insights. Findings are human-gated and the data ships as facts, not accusations.">
+<script type="application/ld+json">{
+ "@context": "https://schema.org/",
+ "@type": "Dataset",
+ "name": "Glasshouse — institutional accountability evidence dataset (say vs. do)",
+ "description": "A public-interest dataset joining what major financial institutions publicly commit to (archived proxy-voting / stewardship policies) with what they actually do (SEC N-PX proxy votes, 13-F / N-PORT holdings) and the public enforcement record. Primary-source-cited, de-duplicated, and self-describing; built for researchers and journalists to find and verify insights. Findings are human-gated and the data ships as facts, not accusations.",
+ "url": "https://glasshouse-records.github.io/promises-kept-or-not/",
+ "identifier": "https://doi.org/10.5281/zenodo.25390585",
+ "sameAs": [
+  "https://doi.org/10.5281/zenodo.24321606",
+  "https://github.com/glasshouse-records/promises-kept-or-not"
+ ],
+ "version": "2026-12-05",
+ "datePublished": "2026-12-18",
+ "keywords": [
+  "proxy voting",
+  "SEC N-PX",
+  "asset managers",
+  "corporate governance",
+  "stewardship",
+  "shareholder voting",
+  "ESG accountability",
+  "financial transparency"
+ ],
+ "license": "https://creativecommons.org/licenses/by/4.0/",
+ "isAccessibleForFree": true,
+ "creator": {
+  "@type": "Organization",
+  "name": "Glasshouse"
+ },
+ "publisher": {
+  "@type": "Organization",
+  "name": "Glasshouse"
+ },
+ "citation": "https://doi.org/10.5281/zenodo.24321606",
+ "distribution": [
+  {
+   "@type": "DataDownload",
+   "encodingFormat": "application/zip",
+   "contentUrl": "https://zenodo.org/records/25390585"
+  }
+ ]
+}</script>
 <style>
 :root{
   --bg:#eff3f2; --panel:#fdfefe; --ink:#0d1f26; --muted:#5b6e74;
@@ -91,7 +134,7 @@ footer{margin:3rem 0 2rem;color:var(--muted);font:400 .8rem var(--mono)}
 <body>
 <header><div class="wrap"><span class="wordmark">Glass<em>house</em> explorer</span></div></header>
 <main class="wrap">
-<div class="kicker">Release v2026-11-30 &middot; DOI 10.5281/zenodo.24702836</div>
+<div class="kicker">Release v2026-12-05 &middot; DOI 10.5281/zenodo.25390585</div>
 <h1>What they voted, what they said</h1>
 <p class="lede">Pick a financial institution and the proxy adviser that votes for its funds. See the
 archived voting policies, how its funds voted on shareholder proposals, and every ballot with a link to
@@ -110,8 +153,8 @@ the two bases; they sit on separate rows.</li>
 <li><b>Rates use FOR / (FOR + AGAINST)</b> as defined in the dataset's datasheet. SPLIT, NONE and ABSTAIN
 items are counted beside the rate, never inside it. The count behind every rate is shown as n.</li>
 <li><b>Known gaps</b> are listed in <code>docs/KNOWN-GAPS.md</code> in the project repository.</li>
-<li><b>Cite it:</b> Glasshouse evidence dataset, release v2026-11-30, DOI
-<a href="https://doi.org/10.5281/zenodo.24702836">10.5281/zenodo.24702836</a>.</li>
+<li><b>Cite it:</b> Glasshouse evidence dataset, release v2026-12-05, DOI
+<a href="https://doi.org/10.5281/zenodo.25390585">10.5281/zenodo.25390585</a>.</li>
 </ul>
 </section>
 
@@ -156,7 +199,7 @@ N-PX filing the vote came from. Newest first, filtered by the theme above.</p>
 <p><button id="more" hidden>Show more</button> <span class="sub" id="ballotcount"></span></p></div></div>
 </div></div>
 
-<footer>Glasshouse &middot; release v2026-11-30 &middot; DOI 10.5281/zenodo.24702836 &middot; CC-BY-4.0 &middot;
+<footer>Glasshouse &middot; release v2026-12-05 &middot; DOI 10.5281/zenodo.25390585 &middot; CC-BY-4.0 &middot;
 queries run locally with DuckDB-WASM 1.29.0</footer>
 </main>
 
