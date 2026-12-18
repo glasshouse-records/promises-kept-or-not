@@ -19,6 +19,7 @@ import base64
 import hashlib
 import io
 import json
+import re
 import shutil
 import sys
 import tarfile
@@ -43,7 +44,6 @@ VENDOR_CACHE = DATA_DIR / "cache" / "vendor"
 
 def current_doi() -> str:
     """The version DOI CITATION.cff names (kept current at every Zenodo release)."""
-    import re
     cff = Path(__file__).resolve().parents[2] / "CITATION.cff"
     m = re.search(r"^doi:\s*(\S+)", cff.read_text(), re.M)
     if not m:
@@ -74,6 +74,16 @@ def build(release: Path, out: Path) -> list[Path]:
     """Copy the allowed parquet files and write index.html. Returns the paths
     written. Raises ExplorerBuildError if a file is missing or over the cap."""
     release, out = Path(release), Path(out)
+    # A dated release (vYYYY-MM-DD) must be the one CITATION.cff names, or the page
+    # would print one release beside another release's DOI. Update CITATION.cff
+    # after the Zenodo record exists, then build.
+    name = release.resolve().name
+    if re.fullmatch(r"v\d{4}-\d{2}-\d{2}", name):
+        cited = str(_citation()["version"])
+        if name[1:] != cited:
+            raise ExplorerBuildError(
+                f"release {name} is not the version CITATION.cff names ({cited}); "
+                "publish it on Zenodo and update CITATION.cff first")
     facts = release / "facts"
     sources = {}
     for name in ALLOWED_TABLES:

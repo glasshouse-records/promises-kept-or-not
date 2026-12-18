@@ -227,3 +227,22 @@ def test_dataset_markup_cannot_close_its_own_script(tmp_path, monkeypatch):
     assert "<img src=x" not in html
     assert _jsonld(html)["description"].endswith("onerror=alert(1)>")
 
+
+
+def test_build_refuses_a_release_citation_cff_does_not_name(tmp_path, monkeypatch):
+    """Dry run 2026-12-18: building v2026-12-05 before its Zenodo record existed
+    produced a page saying 'Release v2026-12-05' that cited the 2026-11-30 DOI.
+    A dated release must match CITATION.cff's version, or nothing is built."""
+    rel = _release(tmp_path)
+    dated = rel.rename(tmp_path / "v2099-01-01")
+    out = tmp_path / "site"
+    with pytest.raises(explorer.ExplorerBuildError, match="CITATION.cff"):
+        explorer.build(dated, out)
+    assert not (out / "index.html").exists()
+
+
+def test_build_accepts_the_release_citation_cff_names(tmp_path, monkeypatch):
+    version = str(explorer._citation()["version"])
+    dated = _release(tmp_path).rename(tmp_path / f"v{version}")
+    explorer.build(dated, tmp_path / "site")
+    assert (tmp_path / "site" / "index.html").exists()
