@@ -6,6 +6,7 @@ its calls, so the test never touches the network or the real ledger.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -18,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 FAKE = """#!/bin/sh
 echo "$*" >> "$(dirname "$0")/../../calls.txt"
-case "$1" in doctor) echo "[ok ] fake";; esac
+case "$1" in doctor) echo "[ok ] fake"; [ -n "$FAKE_DOCTOR" ] && echo "$FAKE_DOCTOR";; esac
 exit 0
 """
 
@@ -35,9 +36,10 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _run(project: Path) -> subprocess.CompletedProcess:
+def _run(project: Path, doctor: str = "") -> subprocess.CompletedProcess:
+    env = {**os.environ, "FAKE_DOCTOR": doctor}
     return subprocess.run(["sh", str(project / "scripts" / "routine.sh")],
-                          capture_output=True, text=True, timeout=60)
+                          capture_output=True, text=True, timeout=60, env=env)
 
 
 def test_routine_runs_every_step_when_nothing_else_is_writing(project: Path) -> None:
@@ -45,6 +47,10 @@ def test_routine_runs_every_step_when_nothing_else_is_writing(project: Path) -> 
     assert out.returncode == 0, out.stdout + out.stderr
     calls = (project / "calls.txt").read_text()
     assert "ingest commitments" in calls and "doctor" in calls
+    # Every enforcement source with a working endpoint is refreshed (OFAC went
+    # 21 days stale, past the doctor's 14-day budget, before it was added).
+    for source in ("fed", "doj_fcpa", "ofac"):
+        assert f"ingest enforcement --source {source}" in calls
 
 
 def test_routine_refuses_to_run_beside_another_writing_job(project: Path) -> None:
@@ -66,3 +72,15 @@ def test_routine_refuses_to_run_beside_another_writing_job(project: Path) -> Non
     assert out.returncode == 3, out.stdout + out.stderr
     assert "skipped: another Glasshouse job was running" in out.stdout
     assert not (project / "calls.txt").exists(), "no step may run beside a writer"
+
+
+def test_a_stale_source_is_surfaced_but_documented_blocks_are_not(project: Path) -> None:
+    """OFAC sat 21 days past its 14-day budget unseen: the doctor said WRN and
+    the routine only surfaced ERR. Stale sources now reach the human."""
+    stale = "  [WRN] source:OFAC (SDN): last successful ingest 2026-11-27 (21d ago; budget 14d)"
+    out = _run(project, doctor=stale)
+    assert out.returncode == 1 and "source:OFAC" in out.stdout
+    known = ("  [WRN] blocked:World Bank (debarment): KNOWN BLOCKED\n"
+             "  [WRN] queue:review: 175 candidates pending human review")
+    out = _run(project, doctor=known)
+    assert out.returncode == 0, out.stdout
