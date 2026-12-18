@@ -1,6 +1,6 @@
 """Accuracy audit: sampler frame/determinism, independent XML matcher, exact bound."""
 
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from glasshouse import audit, ledger
@@ -100,6 +100,8 @@ def test_clopper_pearson_known_values():
     assert audit.clopper_pearson_upper(5, 5) == 1.0
 
 
+# No deadline: the exact binomial bound is slow on a busy machine (1.4 s seen 2026-12-18).
+@settings(deadline=None)
 @given(st.integers(0, 99), st.integers(100, 300))
 def test_bound_monotonic_in_errors_and_covers_rate(k, n):
     assert audit.clopper_pearson_upper(k, n) <= audit.clopper_pearson_upper(k + 1, n)

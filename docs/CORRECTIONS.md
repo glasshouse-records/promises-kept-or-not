@@ -30,7 +30,8 @@ share-weighted ones.
 
 **Fix.** `engine.position_from_shares` now treats a minority of exactly 5% as SPLIT,
 pinned by tests in `tests/test_engine_rates.py`. Release v2026-12-05 (built from
-commit 8c9340d) carries the corrected labels; published Zenodo files are not changed.
+commit 8c9340d; doi:10.5281/zenodo.25390585, published 2026-12-18) carries the corrected
+labels; published Zenodo files are not changed.
 
 ## 2026-11-30: voting-choice funds carried a single adviser key
 

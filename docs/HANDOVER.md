@@ -25,7 +25,9 @@ HTML N-PX by two agreeing parsers) and 23 further institutions, 48,230,383 vote 
 all, doi:10.5281/zenodo.24486060;
 version 2026-11-30, the frozen data (49,563,257 vote lines, 12,211,684 of them 2022-23 legacy
 lines; 64 institutions with votes, 61 with every kind of vote; 451 policy versions of 61
-institutions; 580,106 13-F holdings; 14,922 enforcement actions), doi:10.5281/zenodo.24702836) and the code at
+institutions; 580,106 13-F holdings; 14,922 enforcement actions), doi:10.5281/zenodo.24702836;
+version 2026-12-05 (published 2026-12-18), the same frozen votes with 21 SPLIT labels
+corrected and 453 policy versions, doi:10.5281/zenodo.25390585) and the code at
 https://github.com/glasshouse-records/promises-kept-or-not, both credited to
 "Glasshouse". Nothing else has been sent or shown to anyone; the drafts below
 are still private.
