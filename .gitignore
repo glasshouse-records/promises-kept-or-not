@@ -34,3 +34,4 @@ service-account*.json
 
 # mutation-testing runner venv (scripts/mutate.sh)
 .venv-mutate/
+.audit/
