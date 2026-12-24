@@ -10,6 +10,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import os
+import re
 import socket
 import time
 from pathlib import Path
@@ -24,6 +25,20 @@ logger = logging.getLogger(__name__)
 
 DATA_DIR = Path(os.environ.get("GLASSHOUSE_DATA_DIR", "data"))
 CACHE_DIR = DATA_DIR / "cache"
+
+class SourceError(ValueError):
+    """A source is not what it should be, said in our own words only: they may reach the doctor's
+    task list, which is given to an agent that can run commands."""
+
+
+def fault(exc: Exception) -> str:
+    """What went wrong, in our words. A server's own words stay out."""
+    if isinstance(exc, SourceError):
+        return str(exc)
+    said = re.match(r"(\d{3}) (?:Client|Server) Error", str(exc))
+    code = getattr(getattr(exc, "response", None), "status_code", None) or said and said[1]
+    return f"error {code} from the server" if code else type(exc).__name__
+
 
 _CONTACT = os.environ.get("GLASSHOUSE_CONTACT", "glasshouse-watchdog@example.org")
 USER_AGENT = f"Glasshouse/0.1 (public-interest research; {_CONTACT})"

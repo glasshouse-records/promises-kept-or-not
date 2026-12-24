@@ -11,8 +11,9 @@
 #                        and releases publish only their hashes.
 #   - the ledger's small tables: human review decisions and notes (findings,
 #     triage), capture records, curated entities. Dumped as SQL.
-#   - data/private/ and data/desk/: answers of firms, stories, signatures. They are not
-#     encrypted in the backup: keep the drive as safe as the computer.
+#   - data/private/, desk/, outbox/, newsroom/, audit/: answers of firms, stories, signatures,
+#     letters, judged samples. They are not encrypted in the backup: keep the drive as safe as
+#     the computer.
 # The big tables (votes, holdings, fund_series, filings, enforcement_actions)
 # are re-downloadable from public sources and are left out on purpose: they are
 # ~17 GB and a backup nobody can afford to copy is a backup that doesn't happen.
@@ -20,8 +21,9 @@
 # Read-only on the ledger. Everything is written under a .part name, checked, and only then
 # takes the place of an earlier backup of the same day: a failed run harms no good copy.
 set -euo pipefail
+umask 077
 
-DATA="${GLASSHOUSE_DATA:-$(cd "$(dirname "$0")/.." && pwd)/data}"
+DATA="${GLASSHOUSE_DATA_DIR:-$(cd "$(dirname "$0")/.." && pwd)/data}"
 DEST="${1:-}"
 [ $# -eq 0 ] || [ -n "$DEST" ] || { echo "FAIL: the destination is empty" >&2; exit 1; }
 DAY="$(date -u +%Y-%m-%d)"
@@ -53,15 +55,30 @@ while IFS='|' read -r sha f; do echo "$sha  commitments/${f#*commitments/}"; don
 (cd "$CHECK" && shasum -a 256 -c sums 2>/dev/null | grep -v ': OK$' > bad) || true
 rm -rf "$CHECK/commitments"
 
-# The answers of firms, and the stories with the owner's signatures: they exist only here.
+# Copy files to the other drive, whole or not at all.
+copy_off() {
+  [ -d "$DEST" ] || { echo "FAIL: $DEST is not a directory (drive not mounted?)" >&2; exit 1; }
+  D="$DEST/glasshouse-backup"; mkdir -p "$D"
+  for f in "$@"; do
+    n="$(basename "$f")"
+    if ! cp "$f" "$D/$n.part" || ! cmp -s "$f" "$D/$n.part"; then
+      rm -f "$D/$n.part"
+      echo "FAIL: copy at $D is not whole (drive full?); earlier backups there are untouched" >&2; exit 1
+    fi
+  done
+  for f in "$@"; do mv "$D/$(basename "$f").part" "$D/$(basename "$f")"; done
+}
+
+# The answers of firms, and the stories with the owner's signatures: they exist only here. A folder
+# may be a link to another disk: what is in it is saved, not the link.
 MINE="$OUT/private-and-stories-$DAY.tgz"; rm -f "$MINE.part"
-only=$(cd "$DATA" && for d in private desk; do [ ! -d "$d" ] || echo "$d"; done)
+only=$(cd "$DATA" && for d in private desk outbox newsroom audit; do [ ! -d "$d" ] || echo "$d"; done)
 # shellcheck disable=SC2086
 if [ -n "$only" ]; then
-  tar -czf "$MINE.part" -C "$DATA" $only
+  tar -chzf "$MINE.part" -C "$DATA" $only
   # shellcheck disable=SC2086
-  want=$(cd "$DATA" && find $only -type f | wc -l | tr -d ' ')
-  [ "$want" = "$(tar -tvzf "$MINE.part" | grep -c '^-' || true)" ] || { echo "FAIL: $MINE is not whole" >&2; exit 1; }
+  want=$(cd "$DATA" && find -L $only -type f | wc -l | tr -d ' ')
+  [ "$want" = "$(tar -tvzf "$MINE.part" | grep -c '^[-h]' || true)" ] || { echo "FAIL: $MINE is not whole" >&2; exit 1; }
 else MINE=""; fi
 
 # 2. Irreplaceable ledger tables, verified by restoring into a scratch db.
@@ -78,6 +95,8 @@ done
 
 if [ -s "$CHECK/bad" ]; then      # save what can be saved, but never as a good backup
   mv "$ARCH.part" "$OUT/INCOMPLETE-$(basename "$ARCH")"; mv "$DUMP.part" "$OUT/INCOMPLETE-$(basename "$DUMP")"
+  [ -z "$MINE" ] || mv "$MINE.part" "$MINE"       # these have nothing to do with the damage
+  [ -z "$MINE" ] || [ -z "$DEST" ] || copy_off "$MINE"
   echo "FAIL: damaged or missing policy file: $(head -3 "$CHECK/bad"). The rest was saved as $OUT/INCOMPLETE-*;" \
        "get the file back from an earlier backup" >&2
   exit 1
@@ -89,16 +108,7 @@ echo "ok: $got policy files, $(echo "$tables" | wc -w | tr -d ' ') tables -> $OU
 
 # 3. Off-machine copy, verified at the destination.
 if [ -n "$DEST" ]; then
-  [ -d "$DEST" ] || { echo "FAIL: $DEST is not a directory (drive not mounted?)" >&2; exit 1; }
-  D="$DEST/glasshouse-backup"; mkdir -p "$D"
-  for f in "$ARCH" "$DUMP" ${MINE:+"$MINE"} "$OUT/SHA256SUMS-$DAY"; do
-    n="$(basename "$f")"
-    if ! cp "$f" "$D/$n.part" || ! cmp -s "$f" "$D/$n.part"; then
-      rm -f "$D/$n.part"
-      echo "FAIL: copy at $D is not whole (drive full?); earlier backups there are untouched" >&2; exit 1
-    fi
-  done
-  for f in "$ARCH" "$DUMP" ${MINE:+"$MINE"} "$OUT/SHA256SUMS-$DAY"; do mv "$D/$(basename "$f").part" "$D/$(basename "$f")"; done
+  copy_off "$ARCH" "$DUMP" ${MINE:+"$MINE"} "$OUT/SHA256SUMS-$DAY"
   device() { df -P "$1" | awk 'NR==2{print $1}'; }
   whole() {      # the disk itself: another partition of it dies with it
     info="$(diskutil info "$1" 2>/dev/null || true)"

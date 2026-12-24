@@ -34,7 +34,7 @@ def _fixture(tmp_path):
 
 
 def _run(data, *args):
-    return subprocess.run(["bash", str(SCRIPT), *args], env={"GLASSHOUSE_DATA": str(data),
+    return subprocess.run(["bash", str(SCRIPT), *args], env={"GLASSHOUSE_DATA_DIR": str(data),
                           "PATH": "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"},
                           capture_output=True, text=True)
 

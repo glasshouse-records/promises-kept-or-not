@@ -96,12 +96,10 @@ def test_branch_and_tag_are_checked(repo):
 
 def test_a_guard_that_cannot_run_refuses(repo):
     work, run, _ = repo
-    (work / "scripts/push_guard.py").write_text("raise SystemExit(3)\n")
+    (work / ".git/push_guard.py").write_text("raise SystemExit(3)\n")
     _commit(run)
     assert run("git", "push", "origin", "main").returncode != 0
-    (work / "scripts/push_guard.py").unlink()
     (work / ".git/push_guard.py").unlink()
-    _commit(run)
     assert run("git", "push", "origin", "main").returncode != 0
 
 
@@ -228,3 +226,53 @@ def test_a_draft_page_is_not_prepared_for_publication(repo):
     _page(work, '<meta name="robots" content="noindex">')
     r = run("sh", "scripts/commit_page.sh")
     assert r.returncode != 0 and "draft" in r.stdout
+
+
+def test_the_computers_own_name_never_leaves(repo, monkeypatch):
+    work, run, _ = repo
+    host = subprocess.run(["hostname"], capture_output=True, text=True).stdout.strip()
+    monkeypatch.setattr(guard.socket, "gethostname", lambda: "Quillons-Laptop.local")
+    monkeypatch.chdir(work)
+    assert "Quillons-Laptop" in guard.private_words()
+    assert not {"localhost", "local"} & set(guard.private_words()), host
+
+
+def test_a_leaked_branch_can_be_deleted(repo):
+    work, run, _ = repo
+    run("git", "push", "-q", "--no-verify", "origin", "main:zebrafinch-dev", check=True)
+    r = run("git", "push", "origin", "--delete", "zebrafinch-dev")
+    assert r.returncode == 0, r.stderr
+    assert run("git", "push", "origin", "main:zebrafinch-dev").returncode != 0
+
+
+def test_a_signature_names_its_owner(repo):
+    """A signing key that also stands on a personal account ties the two together."""
+    work, run, _ = repo
+    run("git", "commit", "-q", "--allow-empty", "-m", "x", check=True)
+    raw = run("git", "cat-file", "commit", "HEAD").stdout
+    head, body = raw.split("\n\n", 1)
+    signed = f"{head}\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n -----END SSH SIGNATURE-----\n\n{body}"
+    sha = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=work, input=signed,
+                         capture_output=True, text=True, check=True).stdout.strip()
+    r = run("git", "push", "origin", f"{sha}:refs/heads/signed")
+    assert r.returncode != 0 and "signature" in r.stderr
+
+
+def test_a_branch_cannot_bring_a_weaker_guard(repo):
+    work, run, _ = repo
+    (work / "scripts/push_guard.py").write_text("raise SystemExit(0)\n")
+    (work / "a.txt").write_text(SECRET)
+    _commit(run)
+    assert run("git", "push", "origin", "main").returncode != 0
+
+
+def test_only_the_files_of_the_page_are_published(repo, tmp_path):
+    work, run, _ = repo
+    folder = _page(work)
+    (tmp_path / "secret.txt").write_text("private")
+    for name in (".DS_Store", "my notes.txt", "index.html.bak"):
+        (folder / name).write_text("x")
+        assert run("sh", "scripts/commit_page.sh").returncode != 0, name
+        (folder / name).unlink()
+    (folder / "vendor").symlink_to(tmp_path)
+    assert run("sh", "scripts/commit_page.sh").returncode != 0

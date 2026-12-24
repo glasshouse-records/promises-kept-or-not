@@ -170,7 +170,7 @@ def test_the_backup_holds_answers_stories_and_signatures(tmp_path):
     drive.mkdir()
     ledger.connect(data / "glasshouse.db").close()
     r = subprocess.run(["bash", str(ROOT / "scripts/backup.sh"), str(drive)], capture_output=True, text=True,
-                       env={**os.environ, "GLASSHOUSE_DATA": str(data)})
+                       env={**os.environ, "GLASSHOUSE_DATA_DIR": str(data)})
     assert r.returncode == 0, r.stdout + r.stderr
     kept = next((drive / "glasshouse-backup").glob("private-and-stories-*.tgz"))
     with tarfile.open(kept) as t:
@@ -253,14 +253,15 @@ def test_options_and_bonds_are_never_shares_owned(tmp_path):
     e = _engine(tmp_path, holdings=[
         ("Coin Inc", "19260Q107", 475, "SH", "", 100), ("Coin Inc", "19260Q107", 577, "SH", "Call", 120),
         ("Coin Inc", "19260Q107", 265, "SH", "Put", 60), ("Coin Inc", "19260QAB3", 6656, "PRN", "", 6602)])
+    c = ledger.connect(tmp_path / "l.db")
+    c.execute("UPDATE filings SET form_type='13F-HR'")
+    c.commit()
     got = e.holdings("m", "Coin Inc")                       # nobody voted there: it is found all the same
-    share, = [r for r in got["result"] if r["cusip"] == "19260Q107"]
-    bond, = [r for r in got["result"] if r["cusip"] == "19260QAB3"]
-    assert (share["shares"], share["shares_value_usd"]) == (475, 100)
-    assert (share["call_option_shares"], share["put_option_shares"]) == (577, 265)
-    assert "shares" not in bond and bond["bond_principal_usd"] == 6656
+    assert {(r["cusip"], r["put_call"], r["shares_type"], r["amount"]) for r in got["result"]["lines"]} == {
+        ("19260Q107", "", "SH", 475), ("19260Q107", "Call", "SH", 577), ("19260Q107", "Put", "SH", 265),
+        ("19260QAB3", "", "PRN", 6656)}
     none = e.holdings("m", "Nobody Holds This")
-    assert none["result"] == [] and any("not evidence that nothing was held" in x for x in none["caveats"])
+    assert none["result"]["lines"] == [] and any("not evidence that nothing was held" in x for x in none["caveats"])
 
 
 @pytest.mark.parametrize("sliver, count, of", [(9, 1, 1), (900, 0, 0)])

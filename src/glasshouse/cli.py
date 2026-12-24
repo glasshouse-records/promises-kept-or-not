@@ -34,6 +34,7 @@ def cmd_init_db(_args) -> int:
 
 
 def cmd_ingest_enforcement(args) -> int:
+    from . import http
     from .ingest import epa_echo, fed
     conn = _conn()
     sources = {"fed": fed, "epa_echo": epa_echo}
@@ -44,7 +45,7 @@ def cmd_ingest_enforcement(args) -> int:
             n = ledger.replace_enforcement_list(conn, sources[name].AGENCY, actions)
         except Exception as e:
             conn.rollback()
-            ledger.record_ingest_run(conn, name, 0, 0, error=f"{type(e).__name__}: {e}")
+            ledger.record_ingest_run(conn, name, 0, 0, error=http.fault(e))
             raise
         ledger.record_ingest_run(conn, name, len(actions), n)
         print(f"  {name:<12} fetched {len(actions):>6}, inserted {n:>6} new")

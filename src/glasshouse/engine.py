@@ -997,8 +997,6 @@ def _position(g: dict) -> str:
     return position_from_shares(g["for"], g["against"], g["abstain"])
 
 
-_PUT_CALL = "UPPER(TRIM(IFNULL(h.put_call, '')))"
-_UNITS = "UPPER(TRIM(IFNULL(h.shares_type, '')))"
 
 
 def _against_management(g: dict) -> str:
@@ -1955,8 +1953,9 @@ class Engine:
                      "Rates on fewer than ~20 proposals are anecdote, not pattern.",
                      "Year-to-year change can reflect which proposals were filed, not a "
                      "change of stance. Use peers() to compare on identical proposals."]
-                    + ["`against_management` counts only ballots where the filing says whether the vote "
-                       "went with or against management (`of`); the others are in `not_stated_or_mixed`."]
+                    + ["`against_management` counts ballots voted FOR or AGAINST where the filing says whether that "
+                       "went with or against management (`of`; the other such ballots: `not_stated_or_mixed`). "
+                       "Split and abstaining ballots are in neither number."]
                     + left_out)
 
     def _left_out(self, include_rollback=False, **where) -> tuple[dict, list[str]]:
@@ -1990,23 +1989,22 @@ class Engine:
         prefer = {k: len(v) for k, v in ents.items()}
         ballots = collapse_ballots(raw, prefer)
         find = ballot_linker(ballots)
-        by_ballot, undecided = defaultdict(dict), defaultdict(lambda: defaultdict(int))
-        mixed = defaultdict(lambda: defaultdict(int))
+        sides: dict = defaultdict(lambda: defaultdict(set))
         for b in ballots:
-            r = b["row"]
-            key = find(r["ballot_key"])
-            if by_ballot[key].get(r["ent"], b["position"]) != b["position"] and b["position"] in (
-                    "FOR", "AGAINST"):          # one item, worded twice, voted both ways
-                del by_ballot[key][r["ent"]]
-                mixed[key][r["ent"]] += 1
-            elif b["position"] in ("FOR", "AGAINST") and not mixed[key][r["ent"]]:
-                by_ballot[key][r["ent"]] = b["position"]
-            elif b["position"] == "MIXED":
-                mixed[key][r["ent"]] += 1
-            else:
-                undecided[key][r["ent"]] += 1
-        shared = {k: v for k, v in by_ballot.items()       # firms, not their advisers and groups
-                  if len({e.split("/")[0] for e in v}) >= min_managers}
+            sides[find(b["row"]["ballot_key"])][b["row"]["ent"]].add(b["position"])
+        by_ballot, undecided, mixed = defaultdict(dict), defaultdict(set), defaultdict(set)
+        for key, voted in sides.items():
+            for ent, seen in voted.items():         # one item may be worded twice: one position, or none
+                seen = seen - {"NONE"} or seen
+                if len(seen) == 1 and seen <= {"FOR", "AGAINST"}:
+                    by_ballot[key][ent], = seen
+                elif seen & {"FOR", "AGAINST", "MIXED"}:
+                    mixed[key].add(ent)
+                else:
+                    undecided[key].add(ent)
+        # firms, not their advisers, groups or buckets of funds with an unknown adviser
+        shared = {k: v for k, v in by_ballot.items()
+                  if len({e.split("/")[0] for e in v if e.partition("/")[2] not in CATCH_ALL}) >= min_managers}
         same = defaultdict(lambda: {"rates": [], "managers": set()})
         out = defaultdict(lambda: {"shared_proposals": 0, "for": 0, "with_majority": 0,
                                    "alone_against": 0, "alone_for": 0,
@@ -2030,10 +2028,10 @@ class Engine:
                     same[iid]["rates"].append(statistics.fmean(
                         statistics.fmean(v) for v in others.values()))
                     same[iid]["managers"] |= set(others)
-            for iid, n in undecided.get(key, {}).items():
-                out[iid]["split_or_unvoted_not_counted"] += n
-            for iid, n in mixed.get(key, {}).items():
-                out[iid]["mixed_not_counted"] += n
+            for iid in undecided.get(key, ()):
+                out[iid]["split_or_unvoted_not_counted"] += 1
+            for iid in mixed.get(key, ()):
+                out[iid]["mixed_not_counted"] += 1
         for iid, o in out.items():
             rates = same[iid]["rates"]
             # the only comparison over identical proposals: how the others voted on exactly
@@ -2054,8 +2052,7 @@ class Engine:
                      "managers": table, "peer_median": peer_median,
                      **_collapse_note(len(raw), ballots)},
                     [*_ENTITY_NOTE, SHARE_CLASS_CAVEAT, *self._basis("proposals", "p", join, w, p),
-                     *self._left_out(theme=theme, query=query, year=year, since=since, until=until,
-                                     institution=institution, adviser=adviser)[1],
+                     *self._left_out(theme=theme, query=query, year=year, since=since, until=until)[1],
                      "`peer_median.rule` states which rows enter the peer median; cite "
                      "`peer_median.rate`, never a median computed by hand from `managers`.",
                      "Proposals are matched across managers by company, meeting date and "
@@ -2848,6 +2845,8 @@ class Engine:
                     {"institution": self._inst(institution), "theme": theme,
                      "entities": dict(sorted(ents.items()))},
                     [*self._notes(institution),
+                     *self._left_out(institution=institution, theme=theme, since=since, until=until,
+                                     adviser=adviser)[1],
                      "`n_ballots` counts ballots where >= 2 fund series cast a FOR or AGAINST "
                      "vote; `n_split` those where one side voted FOR and another AGAINST. "
                      "Counts exclude legacy rows; `with_legacy_*` include them.",
@@ -2991,8 +2990,8 @@ class Engine:
                      "share counts were filed); SPLIT when the minority side carries 5% or "
                      "more; `other` when it abstained or filed neither (withhold counts as "
                      "AGAINST).",
-                     "Only items tagged with a theme are counted, roll-back proposals "
-                     "excluded; an item tagged with two themes counts in both rows, so do "
+                     "Only items tagged with a theme are counted. Proposals asking to roll the theme back, and "
+                     "those whose direction is unclear, are left out: say so beside a rate; an item tagged with two themes counts in both rows, so do "
                      "not add themes up. An item filed under two proposal ids counts once "
                      "(`collapsed_duplicates`).",
                      SHARE_CLASS_CAVEAT + " Here the position of a class is the series' own.",
@@ -3061,33 +3060,30 @@ class Engine:
                     self._matched("proposals", "p", join, w, p))
 
     def holdings(self, institution: str, company: str) -> dict:
-        """A manager's reported position in a company, by filing. Shares owned, shares under
-        call and put options, and bonds stand apart: a put gains when the price falls."""
+        """The lines about a company in the 13-F reports on file, as they were filed. It does not say
+        what the whole firm holds, and adds nothing up: options, bonds and shares are lines of their own."""
         iid = self._inst(institution)
+        base = ("FROM holdings h JOIN filings f ON f.accession = h.accession "
+                "WHERE f.institution_id = ? AND f.form_type LIKE '13F%'")
         held = [(r[0] or "", _issuer_code(r[1]), r[2]) for r in self.ledger.execute(
-            "SELECT h.issuer_name, h.cusip, COUNT(*) FROM filings f JOIN holdings h ON h.accession = f.accession "
-            "WHERE f.institution_id = ? GROUP BY 1, 2", (iid,))]
+            f"SELECT h.issuer_name, h.cusip, COUNT(*) {base} GROUP BY 1, 2", (iid,))]
         sql, args = self._company_sql("h", company, held)
-        kinds = {"shares": "{pc} = '' AND {t} <> 'PRN'", "call_option": "{pc} = 'CALL'",
-                 "put_option": "{pc} = 'PUT'", "bond": "{pc} = '' AND {t} = 'PRN'"}
-        cols = ", ".join(
-            f"SUM(CASE WHEN {when.format(pc=_PUT_CALL, t=_UNITS)} THEN h.{col} END) AS {name}"
-            for kind, when in kinds.items() for col, name in (
-                ("shares", {"shares": "shares", "bond": "bond_principal_usd"}.get(kind, kind + "_shares")),
-                ("value_usd", f"{kind}_value_usd")))
-        rows = [{k: v for k, v in dict(r).items() if v is not None} for r in self.ledger.execute(
-            f"""SELECT h.issuer_name, h.cusip, {cols},
-                      f.accession, f.period_of_report, f.source_url
-               FROM holdings h JOIN filings f ON f.accession = h.accession
-               WHERE f.institution_id=? AND {sql}
-               GROUP BY f.accession, h.cusip ORDER BY f.period_of_report DESC LIMIT 20""",
-            (iid, *args))]
-        return _env("holdings", {"institution": iid, "company": company}, rows,
-                    ["As reported in 13-F or N-PORT filings. An index fund holds a stock because the "
-                     "index does; a holding alone says nothing about the manager's view.",
-                     "`shares` are shares owned. Options (`call_option_*`, `put_option_*`: the shares they "
-                     "refer to and those shares' value) and bonds are separate: never add them up. "
-                     "A put gains when the price falls.",
+        rows = [dict(r) for r in self.ledger.execute(
+            f"""SELECT f.form_type, f.cik AS filer_cik, f.period_of_report, h.issuer_name, h.cusip, h.title_class,
+                       h.put_call, h.shares_type, SUM(h.shares) AS amount, SUM(h.value_usd) AS value_usd,
+                       f.accession, f.source_url
+                {base} AND {sql} GROUP BY f.accession, h.cusip, h.title_class, h.put_call, h.shares_type
+                ORDER BY h.cusip = ? DESC, f.period_of_report DESC, value_usd DESC""",
+            (iid, *args, company.strip().upper()))]
+        return _env("holdings", {"institution": iid, "company": company},
+                    {"matching": len(rows), "lines": rows[:50]},
+                    ["A 13-F is the report of one legal filer (`filer_cik`). A firm may file several and the record "
+                     "may hold only a small one, so never write that the firm holds, bought or sold an amount.",
+                     "`amount` is what `title_class`, `shares_type` and `put_call` say it is: shares, the shares an "
+                     "option refers to, or the face value of a note (PRN; some filers write SH for notes too). "
+                     "Never add lines up. A put gains when the price falls.",
+                     "An index fund holds a stock because the index does; a holding alone says nothing about the "
+                     "manager's view.",
                      *([] if rows else ["Nothing found. The record holds few filings, mostly one quarter "
                                         "(see coverage()), so this is not evidence that nothing was held."])])
 

@@ -6,10 +6,10 @@
 
 Git calls it before every push. It asks the server what it already has and looks through everything
 else: file contents (binary files too, and what is inside .gz, .zip and Office files; not inside
-pictures and PDFs), file names, commit messages, authors, tags and branch names. It searches for this computer's login and full name, the names and addresses in
+pictures and PDFs), file names, commit messages, authors, tags and branch names. It searches for this computer's login, full name and own name, the names and addresses in
 Git's settings for this user, and every line of the private list <git folder>/private-words. A
 full name does not cover the surname alone: add it there, like an old user name. Commits and tags
-must carry the time zone +0000. If anything goes wrong while checking, the push is refused.
+must carry the time zone +0000 and no signature: a signing key names its owner. If anything goes wrong while checking, the push is refused.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import io
 import os
 import pwd
 import re
+import socket
 import subprocess
 import sys
 import unicodedata
@@ -44,7 +45,8 @@ def git_dir() -> Path:
 
 def private_words() -> list[str]:
     """Never printed: a refusal names the place, not the word."""
-    words = {getpass.getuser(), pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0]}
+    words = {getpass.getuser(), pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0],
+             socket.gethostname().split(".")[0]}
     for key in ("user.name", "user.email"):
         for where in (["--global", "--includes"], []):
             got = subprocess.run(["git", "config", *where, "--get-all", key], capture_output=True, text=True)
@@ -52,7 +54,7 @@ def private_words() -> list[str]:
     extra = git_dir() / "private-words"
     if extra.is_file():
         words |= set(extra.read_text().splitlines())
-    public = {"glasshouse", "records@glasshouse.invalid", "root", "runner"}
+    public = {"glasshouse", "records@glasshouse.invalid", "root", "runner", "localhost"}
     return sorted(w.strip() for w in words
                   if len(w.strip()) >= 3 and w.strip().lower() not in public)
 
@@ -136,8 +138,8 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
     def private(text: bytes) -> bool:
         return bool(rx.search(text) or short and b"\0" not in text and short.search(text))
     tips = [sha for _, sha in refs if sha != ZERO]
-    out += [f"branch or tag name {i + 1}" for i, (name, _) in enumerate(refs)
-            if private(name.encode())]
+    out += [f"branch or tag name {i + 1}" for i, (name, sha) in enumerate(refs)
+            if sha != ZERO and private(name.encode())]          # a leaked branch can be deleted
     if not tips:
         return out
     known = ["--not", *had] if (had := on_server(remote)) else []
@@ -162,6 +164,9 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
             zones = re.findall(rb"^(?:author|committer|tagger) .* ([+-]\d{4})$", head, re.M)
             if set(zones) - {b"+0000"}:
                 out.append(f"{where} carries a local time zone")
+            by_github = re.search(rb"^committer GitHub <noreply@github\.com> ", head, re.M)
+            if (re.search(rb"^gpgsig", head, re.M) or re.search(rb"^-----BEGIN \w+ SIGNATURE", body, re.M)) and not by_github:
+                out.append(f"{where} carries a signature, which names its key")
     return out
 
 
@@ -171,19 +176,20 @@ def install() -> None:
     if home not in hook.parents:
         raise SystemExit("NOT installed: Git's setting core.hooksPath makes this clone ignore its own hooks. "
                          "Remove it with: git config --unset core.hooksPath (or --global --unset)")
-    # The branch that is checked out may not hold this file (gh-pages does not): then the copy counts.
+    # Only this copy counts: a branch without the file, or with an older one, changes nothing.
+    # After a change here: install again (`glasshouse doctor` reminds you).
     copy = home / "push_guard.py"
     copy.write_text(Path(__file__).read_text())
     text = ('#!/bin/sh\n# Glasshouse push guard. No guard, no push.\n'
-            'guard="$(git rev-parse --show-toplevel)/scripts/push_guard.py"\n'
-            '[ -f "$guard" ] || guard="$(git rev-parse --path-format=absolute --git-common-dir)/push_guard.py"\n'
-            'exec python3 "$guard" hook "$2"\n')
+            'exec python3 "$(git rev-parse --path-format=absolute --git-common-dir)/push_guard.py" hook "$2"\n')
     if hook.is_file() and hook.read_text() != text and "Glasshouse push guard" not in hook.read_text():
         hook.replace(hook.with_name("pre-push.old"))
     hook.parent.mkdir(exist_ok=True)
     hook.write_text(text)
     hook.chmod(0o755)
-    print(f"installed. {len(private_words())} private words known on this computer")
+    print(f"installed. {len(private_words())} private words known on this computer. A full name does not cover "
+          f"the surname alone: write it, and any old user name, into {home / 'private-words'}, one per line "
+          "(3 letters or more)")
 
 
 def main(argv: list[str]) -> int:

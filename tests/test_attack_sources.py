@@ -326,7 +326,7 @@ def _data(tmp_path):
 
 def _backup(data, *args, path=""):
     return subprocess.run(["bash", str(SCRIPT), *map(str, args)], capture_output=True, text=True,
-                          env={"GLASSHOUSE_DATA": str(data), "PATH": path + "/usr/bin:/bin:/usr/sbin"})
+                          env={"GLASSHOUSE_DATA_DIR": str(data), "PATH": path + "/usr/bin:/bin:/usr/sbin"})
 
 
 def test_a_damaged_file_fails_the_backup_and_the_good_backup_of_the_day_survives(tmp_path):
@@ -460,7 +460,7 @@ def test_real_names_from_the_list_are_kept(monkeypatch, name):
 @pytest.mark.parametrize("action, says", [
     ("Cease and Desist Order against Peter Quarzmann", "Cease and Desist Order."),
     ("Civil Money Penalty (Peter (Pete) Quarzmann)", "Civil Money Penalty."),
-    ("Prohibition from Banking (Peter Quarzmann", "Prohibition."),
+    ("Written Agreement (Peter Quarzmann", "Written Agreement."),
     ("Peter Quarzmann", "Enforcement action."),
     ("Civil Money Penalty,  $54.75 million", "Civil Money Penalty, $54.75 million."),
     ("Amendment to 4/13/2011 Order to Cease and Desist", "Amendment to 4/13/2011 Order to Cease and Desist."),

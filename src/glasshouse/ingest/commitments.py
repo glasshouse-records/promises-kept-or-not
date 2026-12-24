@@ -110,7 +110,8 @@ def breaks_off(content: bytes, content_type: str = "", url: str = "",
     """Why this download is not whole ('' = nothing says so). All 82 web pages in the
     archive end with their closing tag."""
     if content_is_pdf(content, content_type, url):
-        return (f"truncated PDF ({len(content)} bytes, declared {declared_length})"
+        said = (declared_length or "").strip()        # a server can write anything there
+        return (f"truncated PDF ({len(content)} bytes, declared {said if said.isdecimal() else 'nothing usable'})"
                 if pdf_looks_truncated(content, declared_length) else "")
     if b"<html" in content[:4000].lower() and b"</html" not in content.lower():
         return f"the page breaks off after {len(content)} bytes"
@@ -377,9 +378,11 @@ def hold_back(institution_id: str, doc_label: str, content: bytes, content_type:
     return dest
 
 
-def held_back(institution_id: str, doc_label: str) -> list[Path]:
+def held_back(institution_id: str, doc_label: str, broken: bool = False) -> list[Path]:
     """Pages that wait for a person's decision, oldest first."""
-    return sorted((COMMITMENTS_DIR / "held-back").glob(f"{institution_id}__{doc_label}__*__*.*"))
+    folder = COMMITMENTS_DIR / "held-back" / ("broken" if broken else "")
+    return sorted(p for p in folder.glob(f"{institution_id}__{doc_label}__*__*.*")
+                  if p.name.rsplit("__", 2)[0] == f"{institution_id}__{doc_label}")
 
 
 def _accepted(doc: dict, sha12: str) -> bool:
@@ -387,25 +390,39 @@ def _accepted(doc: dict, sha12: str) -> bool:
     return any(str(a).startswith(sha12) for a in doc.get("accepted_captures") or [])
 
 
+# The day a version was demonstrably public, as YYYYMMDD.
+_DAY_SQL = ("COALESCE(NULLIF(substr(wayback_timestamp,1,8),''), "
+            "NULLIF(replace(public_by,'-',''),''), replace(substr(retrieval_date,1,10),'-',''))")
+
+
 def record_accepted(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
     """Store the held-back pages a person has accepted, under the day they were seen: between that
-    day and the acceptance the older text must not pass for the policy in force."""
-    n = 0
-    for path in held_back(inst_id, doc["label"]):
+    day and the acceptance the older text must not pass for the policy in force, unless the address
+    showed the older text again meanwhile: then that came back into force on that day."""
+    n, label = 0, doc["label"]
+    for path in sorted([*held_back(inst_id, label), *held_back(inst_id, label, broken=True)],
+                       key=lambda p: p.name):
         _, _, day, tail = path.name.rsplit("__", 3)
         if not _accepted(doc, tail.split(".")[0]):
             continue
         ctype = {".pdf": "application/pdf", ".html": "text/html", ".txt": "text/plain"}.get(path.suffix, "")
-        n += record_snapshot(conn, inst_id, doc["label"], doc["url"], path.read_bytes(), ctype, retrieval_date=day)
-        (path.parent / "accepted").mkdir(exist_ok=True)
-        path.replace(path.parent / "accepted" / path.name)
+        around = (inst_id, label, day.replace("-", ""))
+        older = conn.execute(f"SELECT url, content_path, content_type FROM commitments WHERE institution_id=? AND "
+                             f"doc_label=? AND superseded=0 AND {_DAY_SQL} <= ? ORDER BY {_DAY_SQL} DESC, id DESC "
+                             "LIMIT 1", around).fetchone()
+        n += record_snapshot(conn, inst_id, label, doc["url"], path.read_bytes(), ctype, retrieval_date=day)
+        back = conn.execute("SELECT MIN(substr(attempted_at, 1, 10)) FROM capture_attempts WHERE institution_id=? AND "
+                            "doc_label=? AND outcome='unchanged' AND substr(attempted_at, 1, 10) > ?",
+                            (inst_id, label, day)).fetchone()[0]
+        newer = conn.execute(f"SELECT MIN({_DAY_SQL}) FROM commitments WHERE institution_id=? AND doc_label=? AND "
+                             f"superseded=0 AND {_DAY_SQL} > ?", around).fetchone()[0]
+        if back and older and Path(older[1]).is_file() and (not newer or back.replace("-", "") < newer):
+            record_snapshot(conn, inst_id, label, older[0], Path(older[1]).read_bytes(), older[2], retrieval_date=back)
+        done = COMMITMENTS_DIR / "held-back" / "accepted"
+        done.mkdir(exist_ok=True)
+        path.replace(done / path.name)
         logger.info("%s/%s: the page of %s was accepted and is on file", inst_id, doc["label"], day)
     return n
-
-
-# The day a version was demonstrably public, as YYYYMMDD.
-_DAY_SQL = ("COALESCE(NULLIF(substr(wayback_timestamp,1,8),''), "
-            "NULLIF(replace(public_by,'-',''),''), replace(substr(retrieval_date,1,10),'-',''))")
 
 
 def same_as_neighbour(conn: sqlite3.Connection, institution_id: str, doc_label: str,
@@ -696,19 +713,11 @@ def fetch_live(conn: sqlite3.Connection, institutions: dict[str, dict]) -> dict[
             except Exception as exc:      # one document must not cost the others their day
                 conn.rollback()
                 failed += _failed(conn, doc, inst_id, doc["label"], doc["url"],
-                                  f"could not be read or stored: {exc}", f"{key}: {exc}")
+                                  f"could not be read or stored: {http.fault(exc)}", f"{key}: {http.fault(exc)}")
     if failed:
         logger.warning("%d tracked policy page(s) were NOT captured today; an uncaptured "
                        "day cannot be back-filled — run `glasshouse doctor`", failed)
     return new_versions
-
-
-def _fault(exc: Exception) -> str:
-    """What went wrong, in our words. A server's own words stay out: the doctor's task list is
-    given to an agent that can run commands."""
-    said = re.match(r"(\d{3}) (?:Client|Server) Error", str(exc))
-    code = getattr(getattr(exc, "response", None), "status_code", None) or said and said[1]
-    return f"error {code} from the server" if code else type(exc).__name__
 
 
 class _NotCaptured(Exception):
@@ -724,7 +733,7 @@ def _capture(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
         try:
             resp = http.get(url, timeout=60)
         except Exception as exc:
-            raise _NotCaptured(f"fetch failed: {_fault(exc)}") from exc
+            raise _NotCaptured(f"fetch failed: {http.fault(exc)}") from exc
         ctype = resp.headers.get("Content-Type", "")
         short = breaks_off(resp.content, ctype, url, resp.headers.get("Content-Length"))
         if not short:                 # else one honest retry: usually it is transient

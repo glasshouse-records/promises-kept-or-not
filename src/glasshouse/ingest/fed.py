@@ -29,35 +29,40 @@ PUBLIC_URL = "https://www.federalreserve.gov/supervisionreg/enforcementactions.h
 
 COLUMNS = {"Effective Date", "Termination Date", "Individual", "Banking Organization", "Action",
            "URL"}
-# An organisation says what it is, in whole words ("First Bank of X", "Higher One, Incorporated").
-# A name that does not, or that carries a personal title or office, could be a person's in the
-# wrong column: it is left out.
+# An organisation says what it is, in whole words, in its own name: the text before the first comma
+# and a legal form right after it ("Higher One, Incorporated"). A place or an employer that follows
+# says nothing about the name. What does not say so could be a person in the wrong column (Burbank,
+# Banks, Branch and Co are surnames too): it is left out.
 _ORGANISATION = re.compile(
-    r"\b(?:\w*bank|banka|banking center|bankcentre|bank(?:ers|shares|corp|group)\w*|\w*banc|banc[ao]|banque"
-    r"|\w*bancorp\w*|\w*banc(?:shares?|group)|\w+corp|corp(?:oration)?|incorporated|inc|company|companies"
-    r"|trust|holdings|group|financial|limited|co|capital|credit|investments?|branch|s\.?p\.?a|l\.?p"
-    r"|l\.?l\.?c|plc|ltd|association|s\.?a|a\.?g|n\.?[av]|bcci)\b|^morgan stanley\b", re.IGNORECASE)
-_BANK_NAME = re.compile(r"Bank[A-Z]|BANK[A-Z]+,|\bBanks(?: of |, [^,]+, [A-Z])")
+    r"\b(?:bank|banka|banking|bank(?:ers|shares|corp|group)|banc|banc[ao]|banque|\w*banco?rp\w*|\w*banc(?:shares?|group)"
+    r"|corp|corporation|incorporated|inc|company|companies|holdings?|group|financial|limited|capital|credit"
+    r"|investments?|plc|ltd|association|savings|trust (?:company|co)|bcci|l\.?l\.?c)\b|& co\b"
+    r"|\b(?:n\.a|s\.a|l\.p|a\.g|s\.p\.a)\.?$", re.IGNORECASE)
+_LEGAL_FORM = re.compile(r"\s*(?:inc|incorporated|n\.?a|l\.?l\.?c|l\.?p|ltd|limited|s\.?a|p\.?l\.?c|corp|corporation"
+                         r"|national association|co)\b", re.IGNORECASE)
+_BANK_NAME = re.compile(r"[A-Za-z]Bank\b|\bBank[A-Z]|\bAG\b")        # EagleBank, BankFirst, Commerzbank AG
+# Names on the real list (read December 2026) that do not say what they are.
+_KNOWN = re.compile(
+    r"^(?:Morgan Stanley|UBS|UniCredit|Allied Irish Banks|BankFirst|Combanc|Community Banks of|Countricorp"
+    r"|Cooperatieve Centrale|Florida First City Banks|Lake Shore MHC|Mashreqbank PSC|Midwest Bankcentre"
+    r"|Skandinaviska Enskilda|Soci\u00e9t\u00e9 G\u00e9n\u00e9rale|The NorCrown Trust|TransPecos Banks|Turkiye Cumhuriyeti)\b",
+    re.IGNORECASE)
 _PERSON = re.compile(r"\b(?:Jr|Sr|Mr|Mrs|Ms|Dr)\b\.?|,\s*(?:an? )?(?i:former|employee of|officer|director"
                      r"|president|chairman|chief)\b")
 # The list's own action words. Anything else in that column can be a person's name.
 _ACTION = re.compile(
     r"(?:Amendment (?:to|of) [\w/ ,]*?\d{4} (?:Office of Thrift Supervision )?)?"
     r"(?:Order to Cease and Desist|Order to Terminate Activities|Cease and Desist(?: Order)?|Consent Order"
-    r"|Written Agreement|Prompt Corrective Action|Prohibition|Order)"
+    r"|Written Agreement|Prompt Corrective Action|Order)"
     r"|Civil Money Penalty(?:,? *\$?[\d.,]*\d(?: million)?(?: & \$[\d,]*\d)*)?", re.IGNORECASE)
 
 
-# "First Last, City, ST": CO and NV are states there, not "Company" and "N.V.".
-_PLACE = re.compile(r",([^,]+),\s*(?:[A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)?)\.?$")
-_SURNAME = re.compile(r"[A-Z][a-z]+(?: [A-Z]\.?)? [A-Z][a-z]+bank")      # John Eubank, Mary Q. Fairbank
-
-
 def may_be_a_person(name: str) -> bool:
-    place = _PLACE.search(name)          # "Jane Doe, Denver, CO", not "Higher One, Incorporated, New Haven"
-    who = name[:place.start()] if place and not _ORGANISATION.search(place[1]) else name
-    return bool(_PERSON.search(name) or _SURNAME.fullmatch(who)) or not (
-        _ORGANISATION.search(who) or _BANK_NAME.search(name))
+    own, _, rest = name.partition(",")
+    form = _LEGAL_FORM.match(rest)
+    own = own.split("(")[0].strip()
+    return bool(_PERSON.search(name)) or not (
+        form or _ORGANISATION.search(own) or _BANK_NAME.search(own) or _KNOWN.search(name))
 
 
 def _action(text: str) -> str:
@@ -77,20 +82,21 @@ def fetch() -> list[EnforcementAction]:
     missing = COLUMNS - {(f or "").strip() for f in reader.fieldnames or []}
     if missing:
         # Without them people, ended orders and links could no longer be told apart.
-        raise ValueError(f"the Federal Reserve list changed its columns: {sorted(missing)} missing")
+        raise http.SourceError(f"the Federal Reserve list changed its columns: {sorted(missing)} missing")
     actions: dict[tuple, EnforcementAction] = {}
     for n, raw in enumerate(reader, 1):
         if None in raw.values():
-            raise ValueError(f"Federal Reserve list is cut off in row {n}")
+            raise http.SourceError(f"Federal Reserve list is cut off in row {n}")
         row = {(k or "").strip(): (v or "").strip() for k, v in raw.items() if k}
         name, day = row["Banking Organization"], _iso(row["Effective Date"])
         if (row["Individual"] or may_be_a_person(name) or not "" < day <= today or not row["Action"]
-                or row["Action"].lower().startswith("notice")):       # a notice is an accusation
+                or re.match(r"notice|prohibition", row["Action"], re.IGNORECASE)):
+            # a notice is an accusation, a prohibition an order against a person
             continue
         action = _action(row["Action"])
         ended = _iso(row["Termination Date"])
         if row["Termination Date"] and not ended:
-            raise ValueError(f"Federal Reserve list: unreadable termination date in row {n}")
+            raise http.SourceError(f"Federal Reserve list: unreadable termination date in row {n}")
         link, ref = _link(row["URL"]), f"FRB {action} {day}"
         if (name, day, ref) in actions and actions[(name, day, ref)].source_url != link:
             ref += f" {link.rsplit('/', 1)[-1]}"           # two orders of one day

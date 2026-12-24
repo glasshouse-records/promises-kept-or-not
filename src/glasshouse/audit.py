@@ -31,7 +31,7 @@ import re
 import sqlite3
 import sys
 import xml.etree.ElementTree as ET
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
@@ -374,7 +374,14 @@ def cmd_check(a) -> None:
         w = csv.DictWriter(fh, ["vote_id", "stratum", "status", "fields", "url", "strength"])
         w.writeheader()
         w.writerows(results)
-    print(f"checked {len(results)} lines")
+    count = Counter(r["status"] for r in results)
+    print(f"checked {len(results)} lines: {dict(count)}")
+    # The yearly run stops here, before a release is built from lines that contradict their filing.
+    if count["MISMATCH"] or count["NOT_FOUND"]:
+        raise SystemExit(f"{count['MISMATCH'] + count['NOT_FOUND']} sampled lines do not match their filing: read "
+                         f"{d / 'results.csv'} and find the rule that is wrong")
+    if count["UNCHECKED"] > 0.05 * len(results):
+        raise SystemExit(f"{count['UNCHECKED']} of {len(results)} filings could not be read: run the check again")
 
 
 # ── exact interval + summary ─────────────────────────────────────────────────
@@ -469,9 +476,11 @@ def render_accuracy(s: dict, dir_name: str) -> str:
         else f"| {k} | n/a | {v['checked']} | {v['errors']} | {_pct(v['error_rate'])} | "
              f"{_pct(v['upper_95'])} |" for k, v in s["strata"].items())
     sz = s.get("sizes", {})
+    judged = s["strata"].get("attribution", {}).get("checked", 0)
     labels_sentence = (
-        f"Separately, {sz['labels']} adviser attributions (\"this line belongs to adviser group X\") "
-        "were sampled and a reviewer judged the evidence the registry cites for each."
+        f"Separately, {sz['labels']} adviser attributions (\"this line belongs to adviser group X\") were sampled; "
+        + (f"for {judged} of the {sz['labels']} a reviewer judged the evidence the registry cites." if judged else
+           "nobody has judged them, so nothing is claimed about their accuracy.")
         if sz.get("labels") else
         "Adviser attributions (which voting adviser a line belongs to) were not sampled in this run.")
     return f"""# Measured accuracy of the published votes

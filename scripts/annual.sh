@@ -90,18 +90,21 @@ release() {
 checklist() {
   cat <<TXT
 OWNER'S CHECKLIST (nothing below runs by itself)
- 1. Zenodo: open the existing record, choose "New version" (same concept DOI).
- 2. Make the upload folder (as for 2026-11-29): in data/releases,
+ 1. Work through QA_BEFORE_RELEASE.md. Publish nothing before it is done.
+ 2. Copy data/audit/$DATE/ACCURACY.md to docs/ACCURACY.md after reading it.
+ 3. Update "version" in .zenodo.json to $VERSION.
+ 4. Zenodo: open the existing record, choose "New version" (same concept DOI). Take the description
+    from .zenodo.json and remove the previous version's files from the draft.
+ 5. Make the upload folder: in data/releases,
       mkdir upload-$VERSION && TZ=UTC zip -qrX upload-$VERSION/glasshouse-v$VERSION.zip v$VERSION -x '*.DS_Store'
     (TZ=UTC and -X keep this computer's time zone and user number out of the file)
       cp v$VERSION/{MANIFEST.sha256,README.md,DATASHEET.md,COVERAGE.json} upload-$VERSION/
       (cd upload-$VERSION && shasum -a 256 glasshouse-v$VERSION.zip > glasshouse-v$VERSION.zip.sha256)
-    Upload those 6 files; remove the previous version's imported files from the draft.
- 3. Update "version" in .zenodo.json to $VERSION and take the description from there.
- 4. After the new DOI exists, update DOI references in: README.md, .zenodo.json,
-    CITATION.cff, docs/CORRECTIONS.md (grep -rn 'zenodo' README.md docs .zenodo.json).
- 5. Copy data/audit/$DATE/ACCURACY.md to docs/ACCURACY.md if the audit is good.
- 6. Work through QA_BEFORE_RELEASE.md before you publish anything.
+    Upload those 6 files and publish.
+ 6. With the new DOI: README.md, CITATION.cff, docs/CORRECTIONS.md, .zenodo.json
+    (grep -rn 'zenodo' README.md docs .zenodo.json), and the hash of the published MANIFEST.sha256 in
+    config/published_releases.yaml.
+ 7. The search page: docs/PUBLISHING.md, "Each time you publish a new version", step 5.
 TXT
 }
 

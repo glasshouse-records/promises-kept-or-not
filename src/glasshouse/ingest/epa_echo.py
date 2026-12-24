@@ -32,7 +32,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from .. import fossil
+from .. import fossil, http
 from ..entities import normalize_name
 from ..http import DATA_DIR, download
 from ..ledger import EnforcementAction
@@ -135,7 +135,7 @@ def fetch() -> list[EnforcementAction]:
     new.unlink(missing_ok=True)
     download(ECHO_ZIP_URL, new)
     if not zipfile.is_zipfile(new):
-        raise ValueError("EPA's file is not a complete zip")
+        raise http.SourceError("EPA's file is not a complete zip")
     actions = parse(new)
     new.replace(CACHE)
     return actions

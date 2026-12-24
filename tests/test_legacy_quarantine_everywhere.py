@@ -73,6 +73,8 @@ ALLOW = [
     ("ledger.py", "isin FROM votes WHERE accession = ?"),     # dedupe: every row of a filing
     ("ledger.py", "SELECT v.id, v.accession FROM votes v"),   # integrity / dedupe
     ("ledger.py", "EXISTS (SELECT 1 FROM votes v WHERE v.accession = f.accession)"),  # integrity: any row
+    ("ledger.py", "SELECT MIN(id), MAX(id) FROM votes WHERE accession = ?"),   # which ids a re-read gives out anew
+    ("ledger.py", "SELECT MAX(id) FROM votes"),
     ("engine.py", "SELECT MAX(id) FROM votes"),               # index watermark vs ledger growth
     ("release.py", "SELECT MAX(id) FROM votes"),              # release watermark
     ("release.py", "FROM votes v LEFT JOIN filings f"),       # {where} = PUBLIC_TABLES (has predicate)

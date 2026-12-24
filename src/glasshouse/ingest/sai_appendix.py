@@ -317,7 +317,7 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                         raw = body.decode("utf-8", "replace")
                         # "Request Rate Threshold Exceeded" also answers 200 OK
                         if cm.looks_like_error_page(body, "text/html") or cm.breaks_off(body):
-                            raise ValueError("the answer is an error page or breaks off")
+                            raise http.SourceError("the answer is an error page or breaks off")
                     except Exception as exc:
                         logger.warning("%s/%s: fetch failed %s: %s", inst_id, label, url, exc)
                         unread += 1
@@ -339,7 +339,7 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                         "AND via=? AND superseded=0", (inst_id, label, VIA))]
                     n_new = sum(b["section"] is not None for b in batch)
                     if old and (unread or n_new < len(old)):
-                        raise RuntimeError(
+                        raise http.SourceError(
                             f"the settings changed, but only {n_new} of at least {len(old)} "
                             f"editions could be read with them ({unread} download(s) failed); "
                             "the history on file is kept")
@@ -357,7 +357,7 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                                        accepted_outliers=[a for a in cfg.get("accepted_outliers") or []
                                                           if isinstance(a, dict)])
                     if old and flagged:
-                        raise RuntimeError(f"with the new settings {len(flagged)} edition(s) look like "
+                        raise http.SourceError(f"with the new settings {len(flagged)} edition(s) look like "
                                            "another document; the history on file is kept")
                 except Exception:
                     if old:                       # back to the history as it was
@@ -376,8 +376,8 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                                    "sai-read:" + sig + (" no policy section found between the "
                                                         "configured markers" if url in missing else ""))
             except Exception as exc:
-                logger.warning("%s/%s: SAI listing failed: %s", inst_id, label, exc)
-                cm.log_attempt(conn, inst_id, label, listing, "failed", f"sai listing failed: {exc}")
+                logger.warning("%s/%s: SAI listing failed: %s", inst_id, label, http.fault(exc))
+                cm.log_attempt(conn, inst_id, label, listing, "failed", f"sai listing failed: {http.fault(exc)}")
                 continue
             cm.log_attempt(conn, inst_id, label, listing,
                            "failed" if unread else "new_version" if n else "unchanged",

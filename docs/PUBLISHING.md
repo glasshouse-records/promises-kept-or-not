@@ -71,7 +71,7 @@ up to 50 GB per record. This is the canonical path for a citable dataset.
 ## 2. The code repository
 
 It is public at github.com/glasshouse-records/promises-kept-or-not. Before any push, once per
-clone: `python3 scripts/push_guard.py install`. It refuses a push that would reveal who runs this.
+clone, and again after every change of it: `python3 scripts/push_guard.py install`. It refuses a push that would reveal who runs this.
 
 If you want each tagged release archived to Zenodo automatically:
 
@@ -112,7 +112,7 @@ checklist.
    https://glasshouse-records.github.io/promises-kept-or-not/) once
    `CITATION.cff` carries the new DOI and version (the page reads them from there; the
    build refuses a dated release that `CITATION.cff` does not name):
-   `python -m glasshouse.explorer --release data/releases/v<DATE> --out data/_site/explore`
+   `PYTHONPATH=src .venv/bin/python -m glasshouse.explorer --release data/releases/v<DATE> --out data/_site/explore`
    (`--draft` to look at a version before it is published; the page then says so),
    check it in a browser, then run `sh scripts/commit_page.sh`. It makes the single commit of the
    local branch `gh-pages`, without your name or time zone, and prints the push command for you.

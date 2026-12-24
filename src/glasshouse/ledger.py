@@ -600,6 +600,16 @@ def correct_13f_units(conn: sqlite3.Connection) -> list[str]:
     return done
 
 
+def forget_filing(conn: sqlite3.Connection, accession: str) -> None:
+    """Remove a filing so that it can be read again; the caller commits. When it holds the newest votes
+    their ids are given out anew, so the last dedupe run no longer vouches for them."""
+    first, last = conn.execute("SELECT MIN(id), MAX(id) FROM votes WHERE accession = ?", (accession,)).fetchone()
+    if last and last == conn.execute("SELECT MAX(id) FROM votes").fetchone()[0]:
+        conn.execute("UPDATE dedupe_runs SET max_vote_id = ? WHERE max_vote_id >= ?", (first - 1, first))
+    for table in ("votes", "fund_series", "filings"):
+        conn.execute(f"DELETE FROM {table} WHERE accession = ?", (accession,))
+
+
 def duplicate_flags_stale(conn: sqlite3.Connection) -> str:
     """Empty string when every vote is covered by a dedupe run; otherwise the
     reason the is_duplicate flags may be stale (votes ingested since the last

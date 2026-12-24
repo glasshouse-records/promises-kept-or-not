@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import subprocess
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -199,6 +200,25 @@ def backup_health(today: date, data: Path = DATA_DIR) -> list[tuple[str, bool, s
                  "scripts/backup.sh /Volumes/<your drive>"))]
 
 
+def push_guard_health(clone: Path = Path(".")) -> tuple[bool, str]:
+    """Is the guard that keeps the owner's name out of pushes installed, current and not switched off?"""
+    script, fix = clone / "scripts/push_guard.py", "The owner runs `python3 scripts/push_guard.py install`"
+
+    def where(*what: str) -> Path | None:
+        got = subprocess.run(["git", "-C", str(clone), "rev-parse", "--path-format=absolute", *what],
+                             capture_output=True, text=True)
+        return Path(got.stdout.strip()) if got.returncode == 0 else None
+    hook, shared = where("--git-path", "hooks/pre-push"), where("--git-common-dir")
+    copy = shared and shared / "push_guard.py"
+    if not hook or not copy or not script.is_file():
+        return True, "not a clone with a push guard"
+    if not hook.is_file() or "Glasshouse push guard" not in hook.read_text(errors="replace"):
+        return False, f"pushes are not checked for the owner's name. {fix}"
+    if not copy.is_file() or copy.read_bytes() != script.read_bytes():
+        return False, f"the installed push guard is not the one of this version. {fix}"
+    return True, "installed"
+
+
 def diagnose(conn: sqlite3.Connection) -> dict:
     checks: list[dict] = []
 
@@ -313,6 +333,7 @@ def diagnose(conn: sqlite3.Connection) -> dict:
             conn.execute("SELECT 1 FROM commitments WHERE superseded=0 LIMIT 1").fetchone():
         for name, ok, detail in backup_health(today):
             check(name, ok, detail, "error")
+        check("push-guard", *push_guard_health())
 
     for inst_id, label, detail in sai_needs_review(conn):
         check(f"needs-review:{inst_id}/{label}", False,

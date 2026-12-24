@@ -461,12 +461,7 @@ def ingest_npx(conn: sqlite3.Connection, cik: str, *,
 
         try:
             if replace:
-                conn.execute("DELETE FROM votes WHERE accession = ?",
-                             (filing.accession_number,))
-                conn.execute("DELETE FROM fund_series WHERE accession = ?",
-                             (filing.accession_number,))
-                conn.execute("DELETE FROM filings WHERE accession = ?",
-                             (filing.accession_number,))
+                ledger.forget_filing(conn, filing.accession_number)
             conn.execute(
                 """INSERT INTO filings (accession, cik, institution_id, form_type,
                                         filing_date, period_of_report, report_type,

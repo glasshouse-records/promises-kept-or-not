@@ -1385,12 +1385,13 @@ def test_peers_peer_median_is_citable_and_follows_the_s3_definition(eng, monkeyp
     monkeypatch.setattr(screens, "MIN_OVERLAP", 1)
     r = eng.peers(query="climate transition", min_managers=2)["result"]
     pm = r["peer_median"]
-    assert pm["rate"] == 1.0 and pm["n_peers"] == 3 and "catch-all" in pm["rule"]
+    # beta voted SPLIT and FOR on the same item in two wordings: mixed, so no peer here
+    assert pm["rate"] == 0.5 and pm["n_peers"] == 2 and "catch-all" in pm["rule"]
     # the target's own rows are left out of its peer median
     own = eng.peers(query="climate transition", min_managers=2, institution="alpha")
-    assert own["result"]["peer_median"]["peers"] == ["beta", "gamma"]
+    assert own["result"]["peer_median"]["peers"] == ["gamma"]
     assert own["result"]["peer_median"]["rate"] == 1.0
-    assert own["result"]["peer_median"]["n_peers"] == 2
+    assert own["result"]["peer_median"]["n_peers"] == 1
     # thin rows are excluded by the S3 threshold
     monkeypatch.setattr(screens, "MIN_OVERLAP", 2)
     assert eng.peers(query="climate transition",
