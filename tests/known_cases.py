@@ -132,7 +132,8 @@ def build(folder: Path) -> tuple[Path, Path]:
     for n in range(2):
         vote("N-tiny", n, "AGAINST")
     vote("N-badname", 0, "AGAINST", name=BAD_NAME)
-    vote("N-target", 0, "AGAINST", desc=PLANTED)
+    vote("N-target", 60, "AGAINST", desc=PLANTED)
+    vote("N-other0", 60, "FOR")
     filing("corrected", str(100 + managers.index("corrected")), "N-corrected-A", "N-PX/A",
            "2024-09-20")
     for n in range(24):

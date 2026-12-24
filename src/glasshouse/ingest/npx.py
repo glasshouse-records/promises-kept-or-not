@@ -16,6 +16,7 @@ live EDGAR on 2026-06-10 (see METHODOLOGY.md):
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -126,7 +127,7 @@ def _text_of(parent: etree._Element, localname: str) -> str:
 def _float_of(parent: etree._Element, localname: str) -> float:
     t = _text_of(parent, localname)
     try:
-        return float(t.replace(",", "")) if t else 0.0
+        return float(re.sub(r"[,\s]", "", t)) if t else 0.0
     except ValueError:
         return 0.0
 
@@ -499,6 +500,10 @@ def ingest_npx(conn: sqlite3.Connection, cik: str, *,
                 if rows:
                     conn.executemany(_VOTE_INSERT, rows)
                     n_votes += len(rows)
+            if not n_votes and not cover.is_notice_only:
+                # Every full report on file holds votes: none means that the listing or an
+                # exhibit was not what EDGAR normally serves. Keep what we had, try again.
+                raise ValueError("a full report without a single vote")
             if trunc.get("truncated"):
                 conn.execute("UPDATE filings SET partial = 1 WHERE accession = ?",
                              (filing.accession_number,))

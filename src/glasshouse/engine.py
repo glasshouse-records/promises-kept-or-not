@@ -37,6 +37,7 @@ import re
 import sqlite3
 import statistics
 import time
+import unicodedata
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -74,7 +75,7 @@ CREATE TABLE proposals (
     position       TEXT NOT NULL,   -- FOR | AGAINST | ABSTAIN | SPLIT | NONE
     n_lines        INTEGER, n_for INTEGER, n_against INTEGER, n_other INTEGER,
     themes         TEXT NOT NULL DEFAULT '',   -- ',climate,nature,' form
-    oppositional   INTEGER NOT NULL DEFAULT 0, -- asks to ROLL BACK the theme
+    oppositional   INTEGER NOT NULL DEFAULT 0, -- asks to ROLL BACK the theme, or its direction is unclear
     ballot_key     TEXT,            -- same proposal across managers
     accession      TEXT, source_url TEXT, vote_id INTEGER,
     adviser        TEXT,            -- voting adviser key; NULL unless the institution has
@@ -365,6 +366,7 @@ _ROLLBACK_DEI = re.compile(
 _ROLLBACK_OTHER = re.compile(
     r"\bcorporate\s+equality\s+index\b"          # every such proposal asks to leave it
     r"|\bhumanitarian\s+risks?\s+due\s+to\s+climate"
+    r"|\b(?:ghg|emissions?)\s+reduction\s+policies\s+and\s+their\s+impact\s+on\s+revenue"
     r"|\breturn\s+on\s+investment\s+of\s+(?:[\w'’]+\s+){0,3}?emissions?"
     r"|\bcongruen\w+\s+of\s+security\b[^.]{0,40}\bclimate"
     r"|\bimpact\s+of\s+climate\s+commitments?\b", re.IGNORECASE)
@@ -383,6 +385,60 @@ def is_rollback(description: str) -> bool:
                 or _ROLLBACK_COST.search(description or "")
                 or _ROLLBACK_DEI.search(description or "")
                 or _ROLLBACK_OTHER.search(description or ""))
+
+
+USUAL_SUPPORT = 0.6       # a "usual supporter" votes for at least this share of a theme's proposals
+USUAL_MIN = 20            # ... of at least so many (50 when all themes are taken together)
+UNCLEAR_BELOW = 0.2       # an item that fewer of them back than this is not counted as support
+# Titles both sides have used for opposite requests: they count only if most usual supporters agreed.
+_TWO_SIDED = re.compile(r"^(?!.*racial\s+equity).*\bcivil\s+rights\s+audit"
+                        r"|\bfinancial\s+statement\s+assumptions?\b"
+                        r"|\bcongruen\w+\b.*\bhuman\s+rights\b", re.IGNORECASE | re.DOTALL)
+
+
+def unclear_directions(ballots: list[dict]) -> set:
+    """Ids of ballots whose title names a theme although the item did not ask for more of it.
+
+    A title can hide the direction: "Civil Rights Audit" (UPS, 2023) and "Audit of Climate
+    Transition Policies" (Wells Fargo, 2024) came from opponents of those causes. Read by
+    title alone, 518 votes against such items counted as votes against the cause. So the
+    title is checked against the managers that usually support the theme (or all themes):
+    where at least three of them voted and fewer than one in five was for, the direction is
+    unclear. Another wording at the same meeting on the same theme that too few of them
+    voted on is unclear too. The manager whose record is asked for gets the benefit: leaving
+    out a real request never counts against it.
+
+    `ballots`: {id, voter, position, themes, rollback, two_sided, company, date, key}."""
+    tally: dict[tuple, list[int]] = defaultdict(lambda: [0, 0])
+    for b in ballots:
+        if not b["rollback"] and b["position"] in ("FOR", "AGAINST"):
+            for t in b["themes"]:
+                for scope in (t, "*"):
+                    tally[(scope, b["voter"])][b["position"] == "FOR"] += 1
+    usual = {k for k, (no, yes) in tally.items()
+             if no + yes >= (50 if k[0] == "*" else USUAL_MIN)
+             and yes / (no + yes) >= USUAL_SUPPORT}
+    items: dict[tuple, list[dict]] = defaultdict(list)
+    for b in ballots:
+        for t in b["themes"]:
+            items[(b["company"], b["date"], t, b["key"])].append(b)
+    doubtful, unjudged = set(), []
+    out = set()
+    for (company, day, t, _), group in items.items():
+        votes = [b["position"] == "FOR" for b in group if b["position"] in ("FOR", "AGAINST")
+                 and ((t, b["voter"]) in usual or ("*", b["voter"]) in usual)]
+        two_sided = any(b["two_sided"] for b in group)
+        if group[0]["rollback"]:
+            doubtful.add((company, day, t))
+        elif len(votes) < 3 and not two_sided:
+            unjudged.append(((company, day, t), group))
+        elif len(votes) < 3 or sum(votes) / len(votes) < (0.5 if two_sided else UNCLEAR_BELOW):
+            doubtful.add((company, day, t))
+            out |= {b["id"] for b in group}
+    for meeting, group in unjudged:
+        if meeting in doubtful:
+            out |= {b["id"] for b in group}
+    return out
 
 
 def _iso(value, name: str) -> str | None:
@@ -942,7 +998,11 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         line_rows += [(pid, *ln) for ln in g["lines"]]
         g["lines"] = []
     canon = _merge_ballot_keys(bk_items)
-    rows = [(*r[:16], canon[r[16]], *r[17:]) for r in rows]
+    unclear = unclear_directions([
+        {"id": r[0], "voter": (r[1], r[20]), "position": r[9], "themes": r[14].strip(",").split(","),
+         "rollback": r[15], "two_sided": bool(_TWO_SIDED.search(r[6])), "company": _issuer_code(r[3]) or r[2], "date": r[4], "key": canon[r[16]]}
+        for r in rows if r[14]])
+    rows = [(*r[:15], int(r[15] or r[0] in unclear), canon[r[16]], *r[17:]) for r in rows]
     eng.executemany("INSERT INTO proposals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
     eng.executemany("INSERT INTO proposal_lines VALUES (?,?,?,?)", line_rows)
     del line_rows
@@ -1078,8 +1138,7 @@ class Engine:
                 f"{engine_path} not built — run `glasshouse engine build` first")
         self.db = _ro(Path(engine_path))
         self.ledger = _ro(Path(ledger_path))
-        for conn in (self.db, self.ledger):
-            conn.create_function("names_company", 2, _names_company, deterministic=True)
+        self._companies: list[tuple[str, str]] = []
         self._names = {r["id"]: r["display_name"] for r in
                        self.ledger.execute("SELECT id, display_name FROM institutions")}
 
@@ -1095,6 +1154,19 @@ class Engine:
             raise ValueError(f"institution {q!r} matches {hits or 'nothing'}; "
                              f"known ids: {', '.join(sorted(self._names))}")
         return hits[0]
+
+    def _company_sql(self, alias: str, wanted: str) -> tuple[str, list]:
+        """The rows of the one company `wanted` names; ValueError when it fits several."""
+        if not self._companies:
+            self._companies = [
+                (r[0] or "", _issuer_code(r[1])) for t in
+                ("proposals", "director_votes", "pay_votes") if self._has(t) for r in
+                self.db.execute(f"SELECT DISTINCT issuer_name, cusip FROM {t}")]
+        names, codes = _find_company(wanted, self._companies)
+        marks = ",".join("?" * len(codes))
+        return (f"({alias}.issuer_name IN ({','.join('?' * len(names))}) OR {alias}.cusip IN "
+                f"({marks}) OR (LENGTH({alias}.cusip) = 9 AND substr({alias}.cusip, 1, 6) IN "
+                f"({marks})))", [*sorted(names), *sorted(codes), *sorted(codes)])
 
     def _has(self, table: str) -> bool:
         return bool(self.db.execute("SELECT 1 FROM sqlite_master WHERE name=?",
@@ -1245,8 +1317,9 @@ class Engine:
             w.append("proposal_fts MATCH ?")
             p.append(query)
         if company:
-            w.append("(names_company(p.issuer_name, ?) OR p.cusip = ?)")
-            p += [company, company.upper()]
+            sql, args = self._company_sql("p", company)
+            w.append(sql)
+            p += args
         if year:
             w.append("p.year = ?")
             p.append(int(year))
@@ -1320,7 +1393,7 @@ class Engine:
 
     def _matched(self, table: str, alias: str, join: str, w: str, p: list) -> list[str]:
         """Which issuers a `company` filter matched: a name can fit several companies."""
-        if "names_company(" not in w:
+        if ".issuer_name IN (" not in w:
             return []
         names = [r[0] for r in self.db.execute(
             f"SELECT DISTINCT UPPER({alias}.issuer_name) FROM {table} {alias} {join} "
@@ -1947,7 +2020,8 @@ class Engine:
         ballots = collapse_ballots(rows)
         n_rows = len(rows)
         rows = [{**dict(b["row"]), "position": b["position"]} for b in ballots
-                if b["position"] in ("FOR", "AGAINST")]
+                if b["position"] in ("FOR", "AGAINST")
+                and not _ELECTION.search(b["row"]["description"] or "")]
         # Titles drift a little year to year ("Report on Political Spending" /
         # "Political Contributions Disclosure"), so within one company a later
         # proposal is paired with its closest earlier one by shared title words.
@@ -1966,6 +2040,8 @@ class Engine:
                     j = len(ta & tb) / len(ta | tb)
                     if a["oppositional"] != b["oppositional"] or not _same_subject(a, b):
                         continue        # "adopt" one year, "rescind" the next: opposite asks
+                    if any(ch.isdigit() for t in ta ^ tb for ch in t):
+                        continue        # "at 15 directors", "at 19": another question
                     if j > score or (j == score and best is not None
                                      and a["meeting_date"] > best["meeting_date"]):
                         best, score = a, j
@@ -1999,8 +2075,9 @@ class Engine:
             w.append("d.adviser = ?")
             p.append(sc)
         if company:
-            w.append("(names_company(d.issuer_name, ?) OR d.cusip = ?)")
-            p += [company, company.upper()]
+            sql, args = self._company_sql("d", company)
+            w.append(sql)
+            p += args
         if year:
             w.append("d.year = ?")
             p.append(int(year))
@@ -2776,20 +2853,23 @@ class Engine:
             f"SELECT p.* FROM proposals p WHERE {w} "
             "ORDER BY p.meeting_date DESC, p.ballot_key, p.institution_id LIMIT ?",
             p + [limit]).fetchall()
+        total = self.db.execute(f"SELECT COUNT(*) FROM proposals p WHERE {w}", p).fetchone()[0]
         return _env("company", {"name": name, "year": year},
-                    {"proposals": [self._prop(r) for r in rows]},
+                    {"matching": total, "shown": len(rows), "truncated": total > len(rows),
+                     "proposals": [self._prop(r) for r in rows]},
                     self._matched("proposals", "p", join, w, p))
 
     def holdings(self, institution: str, company: str) -> dict:
         """A manager's reported 13-F position in a company, by filing."""
         iid = self._inst(institution)
+        sql, args = self._company_sql("h", company)
         rows = [dict(r) for r in self.ledger.execute(
-            """SELECT h.issuer_name, h.cusip, SUM(h.value_usd) value_usd, SUM(h.shares) shares,
+            f"""SELECT h.issuer_name, h.cusip, SUM(h.value_usd) value_usd, SUM(h.shares) shares,
                       f.accession, f.period_of_report, f.source_url
                FROM holdings h JOIN filings f ON f.accession = h.accession
-               WHERE f.institution_id=? AND (names_company(h.issuer_name, ?) OR h.cusip=?)
+               WHERE f.institution_id=? AND {sql}
                GROUP BY f.accession, h.cusip ORDER BY f.period_of_report DESC LIMIT 20""",
-            (iid, company, company.upper()))]
+            (iid, *args))]
         return _env("holdings", {"institution": iid, "company": company}, rows,
                     ["13-F positions. An index fund holds a stock because the index does; "
                      "a holding alone says nothing about the manager's view."])
@@ -3004,18 +3084,66 @@ def _series_position(lines) -> str:
     return pos if pos in ("FOR", "AGAINST", "SPLIT") else "OTHER"
 
 
+# Who sits on the board is a new question every year, even under the same words.
+_ELECTION = re.compile(r"\b(?:re-?)?(?:elect|appoint|recall|dismiss|discharge)(?:s|ed|ing|ion)?\b"
+                       r"|\bremov\w+\b.{0,30}\bdirectors?\b|\bslate\b|\bnominees?\b"
+                       r"|\bnumber\s+of\s+(?:directors|board|supervis)", re.IGNORECASE)
+
+
 def _same_subject(a, b) -> bool:
     """Do two proposals share a theme (or does neither have one)?"""
     ta, tb = ({t for t in r["themes"].split(",") if t} for r in (a, b))
     return bool(ta & tb) or not (ta or tb)
 
 
-def _names_company(issuer: str | None, wanted: str) -> bool:
-    """Are the words of `wanted` in the issuer's name, in order and whole? "FORD" is
-    Ford Motor, not Hartford or Ashford."""
-    def words(t):
-        return " " + " ".join(re.findall(r"[^\W_]+", (t or "").casefold())) + " "
-    return words(wanted).strip() != "" and words(wanted) in words(issuer)
+_LEGAL = {"the", "inc", "incorporated", "corp", "corporation", "co", "company", "companies", "plc",
+          "ltd", "limited", "sa", "ag", "nv", "se", "ab", "asa", "spa", "llc", "lp"}
+
+
+def _company_words(name: str | None) -> list[str]:
+    """A company's name without apostrophes, punctuation and legal form: McDonald's
+    Corporation -> mcdonalds."""
+    t = unicodedata.normalize("NFKD", (name or "").casefold())       # Nestl\u00e9 = Nestle
+    t = "".join(c for c in t if not unicodedata.combining(c) and c not in "'\u2019`")
+    words = re.findall(r"[^\W_]+", t)
+    return [w for w in words if w not in _LEGAL] or words
+
+
+def _issuer_code(cusip: str | None) -> str:
+    """The issuer part of a CUSIP (first six of nine): the same for all its share classes."""
+    c = (cusip or "").strip().upper()
+    return "" if not set(c) - set("0 -") else c[:6] if len(c) == 9 else c
+
+
+def _find_company(wanted: str, known: list[tuple[str, str]]) -> tuple[set[str], set[str]]:
+    """({names as filed}, {first six CUSIP characters}) of the ONE company `wanted` names.
+    `known`: (name, cusip6) pairs. A name that fits several companies is refused: "Toyota"
+    is a car maker and a loom maker, and their votes must not be added up."""
+    want = "".join(_company_words(wanted))
+    if not want:
+        raise ValueError("company is empty")
+    code = wanted.strip().upper() if re.search(r"\d", wanted) else ""
+    exact, within = [], []
+    for name, c6 in known:
+        ws = _company_words(name)
+        if "".join(ws) == want or c6 and c6 in (code, code[:6]):
+            exact.append((name, c6))
+        elif any("".join(ws[i:j]) == want for i in range(len(ws)) for j in range(i + 1, len(ws) + 1)):
+            within.append((name, c6))
+    found = exact or within
+    firms: list[tuple[set, set]] = []              # (keys, cusips), joined where they overlap
+    for name, c6 in found:
+        keys, codes = {"".join(_company_words(name))}, {c6} - {""}
+        for other in [f for f in firms if f[0] & keys or f[1] & codes]:
+            firms.remove(other)
+            keys, codes = keys | other[0], codes | other[1]
+        firms.append((keys, codes))
+    if len(firms) > 1:
+        names = sorted({n for n, _ in found})
+        raise ValueError(f"{wanted!r} fits {len(firms)} companies: {'; '.join(names[:15])}"
+                         f"{' ...' if len(names) > 15 else ''}. Give the full name or the CUSIP")
+    codes = firms[0][1] if firms else set()
+    return {n for n, _ in found}, codes
 
 
 def _clean(**kw) -> dict:

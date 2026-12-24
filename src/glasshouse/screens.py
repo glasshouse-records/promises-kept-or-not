@@ -1513,9 +1513,15 @@ SCREENS = {"S3": s3_peer_outliers, "S5": s5_esg_funds, "S2": s2_say_vs_do,
            "S1": s1_walk_back, "S4": s4_unexplained_shift, "S6": s6_internal_split}
 
 
+SERIES = 3
+
+
 def chance(c: dict, n_tested: int) -> float | None:
-    """Expected number of candidates this strong if nobody differed from their peers."""
+    """Expected number of candidates this strong if nobody differed from their peers. Rough,
+    and on the careful side: proposals come in series (one request sent to many companies is
+    one decision, not twenty), so SERIES ballots count as one independent decision."""
     def var(rate: float, n: int) -> float:
+        n = max(n / SERIES, 1)
         p = (rate * n + 1) / (n + 2)               # never 0: two extreme rates can be luck too
         return p * (1 - p) / n
     if c["screen"] == "S6":
@@ -1525,7 +1531,8 @@ def chance(c: dict, n_tested: int) -> float | None:
         v = var(c[f"rate_{a}"], c[f"n_{a}"]) + var(c[f"rate_{b}"], c[f"n_{b}"])
     else:
         n = c.get("n_shared", c["n_ballots"])
-        v = max(var(c["peer_median"], n), var(c.get("entity_rate_shared", c["entity_rate"]), n))
+        # the peers' median varies too
+        v = var(c["peer_median"], n) + var(c.get("entity_rate_shared", c["entity_rate"]), n)
     tail = math.erfc(abs(c["gap_pp"]) / 100 / math.sqrt(2 * v))
     return min(1.0, tail * max(n_tested, 1))
 

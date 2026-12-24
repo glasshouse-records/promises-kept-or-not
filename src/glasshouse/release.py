@@ -322,7 +322,7 @@ NEW_TABLES: dict[str, dict] = {
         "n_lines": "ballot lines folded into the decision", "n_for": "lines FOR",
         "n_against": "lines AGAINST or WITHHOLD", "n_other": "lines ABSTAIN or with another code",
         "themes": "lexical theme tags ',climate,' — a lead, not a classification",
-        "oppositional": "1 if the proposal asks to roll back the theme",
+        "oppositional": "1 if the proposal asks to roll back the theme, or if its direction is unclear (the title does not say, or fewer than one in five of the managers that usually support the theme voted for it): never count it as support for the theme",
         "ballot_key": "same proposal across managers (strict match)",
         "adviser_key": "voting adviser group. NULL = institution has fewer than two known "
                        "advisers; 'unlabelled' = no adviser on record; UNRESOLVED / EXTERNAL / "

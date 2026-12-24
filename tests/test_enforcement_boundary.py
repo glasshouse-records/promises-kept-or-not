@@ -75,7 +75,7 @@ def test_the_engine_never_joins_penalties_to_a_company_by_name(conn, tmp_path):
     engine.build(tmp_path / "work.db", tmp_path / "e.db", {})
     e = engine.Engine(tmp_path / "e.db", tmp_path / "work.db")
     assert "enforcement" not in engine.TOOLS and not hasattr(e, "enforcement")
-    assert set(e.company("example")["result"]) == {"proposals"}
+    assert set(e.company("example")["result"]) == {"proposals", "matching", "shown", "truncated"}
 
 
 def test_a_live_row_is_never_hidden_by_a_hand_typed_one(conn):

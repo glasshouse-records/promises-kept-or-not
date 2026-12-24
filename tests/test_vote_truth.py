@@ -151,6 +151,7 @@ def test_a_filing_in_thousands_is_noticed_corrected_once_and_noted(tmp_path):
     c = _ledger(tmp_path)
     _holdings(c, "GOOD1", "1", 1)
     _holdings(c, "GOOD2", "2", 1.02)
+    _holdings(c, "GOOD3", "4", 0.99)
     _holdings(c, "SMALL", "3", 0.001)
     assert any("SMALL" in b for b in ledger.promotion_blockers(c))
     assert ledger.correct_13f_units(c) == ["SMALL"]

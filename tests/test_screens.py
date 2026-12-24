@@ -29,7 +29,7 @@ def _ledger(tmp_path, name):
                   " shares_voted, vote_series, legacy_format, category_type, is_duplicate,"
                   " proposal_number)"
                   " VALUES (?,?,?,?,?,'SECURITY HOLDER',?,'AGAINST',?,?,?,?,0,?)",
-                  (f"ACC-{cik}", f"ISSUER {i}", cusip or f"CUSIP{i:04d}", date,
+                  (f"ACC-{cik}", f"ISSUER {i}", cusip or f"{i:06d}CUS", date,
                    desc or f"Report on Climate Transition Plan {i}", how, shares, series, fmt,
                    "" if fmt else "SHAREHOLDER PROPOSAL", pnum))
 
@@ -1524,6 +1524,23 @@ def test_s5_mixed_is_named_for_what_it_counts(tmp_path):
     assert "MIXED series-ballots" in text
 
 
+def test_votes_that_come_in_series_do_not_look_like_many_decisions():
+    """Ten firms with the same habits, each casting every decision on three ballots in a row:
+    a nominal 1 in 40 must not be more than that (it was 18 in 100)."""
+    import random
+    import statistics
+    rng, hits = random.Random(1), 0
+
+    def rate():
+        return sum(3 * (rng.random() < .5) for _ in range(10)) / 30
+    for _ in range(2000):
+        mine, peers = rate(), statistics.median(rate() for _ in range(10))
+        c = {"screen": "S3", "peer_median": peers, "entity_rate": mine, "n_ballots": 30,
+             "gap_pp": (mine - peers) * 100}
+        hits += abs(c["gap_pp"]) >= 15 and screens.chance(c, 1) <= 1 / 40
+    assert hits / 2000 <= 1 / 40
+
+
 def test_luck_is_named_as_luck():
     """Among 300 firms that all vote by the same coin, screens must not present a discovery;
     a firm that really differs must still stand out."""
@@ -1543,6 +1560,6 @@ def test_luck_is_named_as_luck():
     assert flagged > 1000                                        # luck alone fills the list
     assert false_finds <= 10                                     # and is told apart
     assert screens.chance({"screen": "S3", "n_ballots": 60, "entity_rate": 0.05,
-                           "peer_median": 0.6, "gap_pp": -55.0}, 300) < 0.001
+                           "peer_median": 0.6, "gap_pp": -55.0}, 300) < screens.CHANCE_LIMIT
     small = {"screen": "S4", "n_a": 30, "n_b": 30, "rate_a": 0.6, "rate_b": 0.33, "gap_pp": -27.0}
     assert screens.chance(small, 200) > screens.CHANCE_LIMIT

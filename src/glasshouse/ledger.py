@@ -430,7 +430,9 @@ def dedupe_votes(conn: sqlite3.Connection, ciks: list[str] | None = None) -> int
     which filing was read first. Lines are flagged, never deleted.
 
     Known limit: two ballot items with the same printed text and the same shares cannot be
-    told from a repeat, so they count once. The manager's direction is not affected.
+    told from a repeat, so they count once. This matters where a filer prints every nominee
+    as "Election of Directors": such a slate counts as few lines, and a slate voted partly
+    against is SPLIT, never a count of the nominees opposed.
 
     `ciks` scopes the run to those filers; exact, because no comparison spans two filers. A
     scoped run advances the coverage watermark only when every vote newer than the previous
@@ -445,16 +447,16 @@ def dedupe_votes(conn: sqlite3.Connection, ciks: list[str] | None = None) -> int
     conn.execute("CREATE TEMP TABLE IF NOT EXISTS repeated (id INTEGER PRIMARY KEY)")
     conn.execute("DELETE FROM repeated")
     for cik, period in conn.execute(
-            f"SELECT DISTINCT cik, period_of_report FROM filings {scope}", args).fetchall():
+            f"SELECT DISTINCT cik, {_PERIOD_ISO} FROM filings {scope}", args).fetchall():
         conn.executemany("INSERT INTO repeated VALUES (?)", _superseded_ids(conn, cik, period))
         conn.execute(
-            """INSERT INTO repeated SELECT id FROM (
+            f"""INSERT INTO repeated SELECT id FROM (
                  SELECT v.id, ROW_NUMBER() OVER (
                    PARTITION BY v.issuer_name, v.cusip, v.meeting_date, v.vote_description,
                                 v.vote_series, v.how_voted, v.shares_voted,
                                 COALESCE(v.proposal_number, '') ORDER BY v.id) AS nth
                  FROM votes v JOIN filings f ON f.accession = v.accession
-                 WHERE f.cik = ? AND f.period_of_report IS ?
+                 WHERE f.cik = ? AND {_PERIOD_ISO.replace('period_of_report', 'f.period_of_report')} IS ?
                    AND v.id NOT IN (SELECT id FROM repeated)) WHERE nth > 1""", (cik, period))
     marked = conn.execute("SELECT COUNT(*) FROM repeated").fetchone()[0]
     conn.execute("UPDATE votes SET is_duplicate = 1 WHERE is_duplicate = 0 "
@@ -474,6 +476,8 @@ def dedupe_votes(conn: sqlite3.Connection, ciks: list[str] | None = None) -> int
     return marked
 
 
+# Filers and EDGAR headers write one period as 06/30/2026 and as 2026-06-30.
+_PERIOD_ISO = iso_meeting_date("period_of_report")
 RESTATED_SHARE = 0.5    # an N-PX/A repeating more than this share of a filing's items restates it
 
 
@@ -481,15 +485,16 @@ def _superseded_ids(conn: sqlite3.Connection, cik: str, period: str | None) -> l
     """Lines of one filer and period that a later N-PX/A replaces.
 
     An amendment always replaces the same ballot item (issuer, cusip, meeting, proposal,
-    series). If it repeats more than RESTATED_SHARE of an earlier filing's items it restates
-    that filing, and then replaces every fund meeting it gives at least as many lines for,
+    series). If it repeats more than RESTATED_SHARE of one fund's items of an earlier filing it
+    restates that fund, and then replaces each of its meetings it gives at least as many lines for,
     even where it corrected the CUSIP, the company name or the wording (Invesco 2024: one
     Exxon vote shipped under two CUSIPs). An amendment that only adds items leaves the others alone, and a line of a
     meeting the restatement does not contain stays. Two original N-PX of one period never
     replace each other."""
     filings = conn.execute(
-        "SELECT accession, form_type FROM filings WHERE cik = ? AND period_of_report IS ? "
-        "AND form_type IN ('N-PX', 'N-PX/A') ORDER BY filing_date, accession",
+        f"SELECT accession, form_type FROM filings WHERE cik = ? AND {_PERIOD_ISO} IS ? "
+        "AND form_type IN ('N-PX', 'N-PX/A') "
+        "ORDER BY filing_date, form_type, accession",      # same day: the original comes first
         (cik, period)).fetchall()
     if not any(f[1] == "N-PX/A" for f in filings):
         return []
@@ -497,44 +502,55 @@ def _superseded_ids(conn: sqlite3.Connection, cik: str, period: str | None) -> l
         "SELECT id, issuer_name, cusip, meeting_date, vote_description, vote_series, "
         "COALESCE(proposal_number, ''), isin FROM votes WHERE accession = ?",
         (acc,)).fetchall() for acc, _form in filings}
+    # 000000000 and the like name no security
+    lines = {acc: [(*r[:2], "" if not set(r[2] or "") - set("0 -") else r[2], *r[3:]) for r in rows]
+             for acc, rows in lines.items()}
 
     def meetings(r) -> list[tuple]:
         names = (r[2], r[7], re.sub(r"[^a-z0-9]", "", (r[1] or "").lower()))
         return [(r[5], r[3], kind, n) for kind, n in enumerate(names) if n]
+
+    def by_name(r) -> tuple:
+        return (re.sub(r"[^a-z0-9]", "", (r[1] or "").lower()), *r[3:7])
 
     out: set[int] = set()
     for later, (acc, form) in enumerate(filings):
         if form != "N-PX/A":
             continue
         items = {tuple(r[1:7]) for r in lines[acc]}
+        named = {by_name(r) for r in lines[acc]}
         meets = Counter(m for r in lines[acc] for m in meetings(r))
         for earlier, _form in filings[:later]:
-            old = {tuple(r[1:7]) for r in lines[earlier]}
-            restates = len(old & items) > RESTATED_SHARE * len(old)
+            total, same = Counter(), Counter()              # per fund: an amendment may
+            for r in {tuple(r[1:7]): r for r in lines[earlier]}.values():     # restate one of many
+                total[r[5]] += 1
+                same[r[5]] += tuple(r[1:7]) in items or by_name(r) in named
+            restates = {fund for fund, n in total.items() if same[fund] > RESTATED_SHARE * n}
             had = Counter(m for r in lines[earlier] for m in meetings(r))
             out |= {r[0] for r in lines[earlier] if tuple(r[1:7]) in items
-                    or (restates and any(meets[m] >= had[m] for m in meetings(r)))}
+                    or (r[5] in restates and any(meets[m] >= had[m] for m in meetings(r)))}
     return [(i,) for i in sorted(out)]
 
 
 def _thousands_filings(conn: sqlite3.Connection) -> dict[str, tuple[float, int]]:
     """13-F filings whose values are in thousands, not dollars: {accession: (ratio, n)}.
     The implied price (value / shares) of n >= 20 securities is compared with the median of
-    the other filers of the same quarter; an error of units shows as a ratio of 1/1000."""
+    at least three other filers of the same quarter that agree with each other; an error of
+    units shows as a ratio of 1/1000. With fewer witnesses nobody can say who is wrong."""
     from collections import defaultdict
     from statistics import median
     prices: dict = defaultdict(dict)
-    for acc, period, cusip, value, shares in conn.execute(
-            "SELECT h.accession, f.period_of_report, h.cusip, SUM(h.value_usd), SUM(h.shares) "
+    for cik, acc, period, cusip, value, shares in conn.execute(
+            "SELECT f.cik, h.accession, f.period_of_report, h.cusip, SUM(h.value_usd), SUM(h.shares) "
             "FROM holdings h JOIN filings f ON f.accession = h.accession "
             "WHERE f.form_type LIKE '13F%' AND h.shares_type = 'SH' AND IFNULL(h.put_call,'') = '' "
             "AND h.shares > 0 AND h.value_usd > 0 GROUP BY h.accession, h.cusip"):
-        prices[(period, cusip)][acc] = value / shares
+        prices[(period, cusip)][(cik, acc)] = value / shares
     ratios: dict = defaultdict(list)
     for by_filer in prices.values():
-        for acc, price in by_filer.items():
-            others = [p for a, p in by_filer.items() if a != acc]
-            if others:
+        for (cik, acc), price in by_filer.items():
+            others = {c: p for (c, _a), p in by_filer.items() if c != cik}.values()
+            if len(others) >= 3 and max(others) < 1.5 * min(others):
                 ratios[acc].append(price / median(others))
     return {a: (median(r), len(r)) for a, r in ratios.items()
             if len(r) >= 20 and 0.0005 < median(r) < 0.002}
@@ -716,7 +732,26 @@ def promotion_blockers(conn: sqlite3.Connection) -> list[str]:
     if thousands:
         out.append(f"13-F filing(s) {', '.join(sorted(thousands))} state values in thousands: "
                    "run `glasshouse dedupe`, which corrects and notes them")
+    cheap = _penny_priced_filings(conn)
+    if cheap:
+        out.append(f"13-F filing(s) {', '.join(cheap)} imply a median share price below $1: they "
+                   "probably state thousands, and too few other filers show who is right. Compare "
+                   "the filing's own total with its text before anything is published")
     return out
+
+
+def _penny_priced_filings(conn: sqlite3.Connection) -> list[str]:
+    """13-F filings of 5 or more securities where the median implied price is under a dollar.
+    Finds an error of units where no other filer can show it: a sole filer, or all wrong."""
+    from collections import defaultdict
+    from statistics import median
+    prices = defaultdict(list)
+    for acc, price in conn.execute(
+            "SELECT h.accession, h.value_usd / h.shares FROM holdings h JOIN filings f "
+            "ON f.accession = h.accession WHERE f.form_type LIKE '13F%' AND h.shares_type = 'SH' "
+            "AND IFNULL(h.put_call,'') = '' AND h.shares > 0 AND h.value_usd > 0"):
+        prices[acc].append(price)
+    return sorted(a for a, p in prices.items() if len(p) >= 5 and median(p) < 1)
 
 
 def integrity_check(conn: sqlite3.Connection) -> dict[str, list]:
