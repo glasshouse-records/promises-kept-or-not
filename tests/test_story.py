@@ -53,7 +53,7 @@ def _tell(facts, eng):
 def test_every_case_with_a_known_outcome_comes_out_right(world):
     wrong = {k: v for k, v in known_cases.score(world, _tell).items() if v}
     assert not wrong
-    assert set(known_cases.plans(world)) == set(known_cases.WHY)
+    assert set(known_cases.plans(world)) >= set(known_cases.WHY)     # every invented firm is asked about
 
 
 @pytest.mark.parametrize("extra", [

@@ -149,18 +149,23 @@ def _others(eng, iid: str, adv: str | None) -> list[str]:
             "Their votes are not counted here."] if known else []
 
 
-def _unsettled(eng, iid, adv, subject) -> list[str]:
-    """The votes of the house's funds that no adviser on record cast: left out of the count, so
-    the reader must hear of them and of what they were."""
+def _rest_of_house(eng, iid, adv, subject) -> list[str]:
+    """What the house's other funds voted: left out of the count, so the reader must hear of it."""
     if not adv:
         return []
-    info = eng.advisers_of(iid)
+    info, out = eng.advisers_of(iid), []
+    for other in [a for a in info["known"] if a != adv and a not in engine.CATCH_ALL]:
+        t, _ = _tally(eng, iid, other, subject, f"{SHARES_SINCE}-07-01", date.today().isoformat())
+        if t["n"]:
+            out.append(f"Other funds of {_name(eng, iid)}, voted by {other}, cast votes of that kind too in "
+                       f"these years: {_figures(t)}. They are not in the count above.")
     keys = [a for a in info["known"] if a in engine.CATCH_ALL] + [engine.UNLABELLED] * bool(info["unlabelled"])
     sums = Counter()
     for key in keys:
         sums.update(_tally(eng, iid, key, subject, f"{SHARES_SINCE}-07-01", date.today().isoformat())[0])
-    return [f"Other funds of {_name(eng, iid)}, whose voting adviser is not settled in the record, cast votes of "
-            f"that kind too in these years: {_figures(sums)}. They are not in the count above."] if sums["n"] else []
+    return out + ([f"Other funds of {_name(eng, iid)}, whose voting adviser is not settled in the record, cast "
+                   f"votes of that kind too in these years: {_figures(sums)}. They are not in the count above."]
+                  if sums["n"] else [])
 
 
 def _count(n: int, one: str, many: str | None = None) -> str:
@@ -317,7 +322,7 @@ def _record(eng, spec) -> Fact:
          *([f"Up to {_count(doubles, 'vote')} of these may be counted twice, because two filings of the "
             "house word the same ballot differently."] if doubles else []),
          *([_LIMIT_SORTED] if theme else []), *([_LIMIT_DIRECTORS] if subject == "directors" else [])],
-        fair + _unsettled(eng, iid, adv, subject), caveats, titles=titles)
+        fair + _rest_of_house(eng, iid, adv, subject), caveats, titles=titles)
 
 
 def _rows(eng, iid, adv, theme, since, until) -> list:
@@ -360,11 +365,13 @@ def _peers(eng, spec) -> Fact:
     mine = list(env["result"]["managers"].values())
     if len(mine) != 1 or mine[0]["others_on_same_proposals"]["managers"] < 5:
         o = mine[0]["others_on_same_proposals"] if len(mine) == 1 else {"managers": 0}
+        away = mine[0]["split_or_unvoted_not_counted"] + mine[0]["mixed_not_counted"] if len(mine) == 1 else 0
         raise StoryError(
             "No comparison with other managers: " + (
                 f"only {_count(o['managers'], 'other manager')} voted on {o['proposals']:,} of these proposals. "
                 f"On average {100 * o['support_rate']:.1f}% of them were for." if o["managers"] else
-                "no other manager is on record for the same proposals."))
+                f"on the {away:,} proposals that others voted on too, it abstained or its funds voted both ways."
+                if away else "no other manager is on record for the same proposals."))
     m, others = mine[0], mine[0]["others_on_same_proposals"]
     n, left = m["shared_proposals"], m["split_or_unvoted_not_counted"] + m["mixed_not_counted"]
     if n < MIN_FOR_RATE or others["proposals"] != n:
@@ -538,7 +545,10 @@ def _removed(eng, spec) -> Fact:
         f"{_who(eng, v['institution_id'], v['adviser'])}: a sentence of its voting policy is not in "
         "later versions", _links(v) + [(f"version of {w['captured']}", (w["wayback_url"] or w["url"]))
                                        for w in later], v["institution_id"], v["adviser"],
-        limits=[_LIMIT_POLICY, "That a sentence is missing does not show that the policy changed: the "
+        limits=[_LIMIT_POLICY, *(f"By its own date, the version archived on {w['captured']} was written on "
+                                 f"{w['authored'][:10]}. The change may be that old." for w in later
+                                 if w["authored"] and w["authored"][:10] < w["captured"]),
+                "That a sentence is missing does not show that the policy changed: the "
                 "same point may be made in other words, or in another document."],
         fairness=fair, quoted=[text] + ([closest] if fair else []))
 

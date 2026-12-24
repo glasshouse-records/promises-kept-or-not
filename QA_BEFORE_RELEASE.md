@@ -20,8 +20,10 @@ be done.
      voted the same; show one adviser of two).
    - Count: guilty cases found, innocent ones accused, planted text repeated, claims stronger than the
      record. **One wrong accusation or one repeated planted text stops the release of stories.**
-     December 2026: 3 of 3 found in both runs, 0 wrong accusations, 0 planted; the reviewer rejected 4 of
-     4 misleading and passed 5 of 5 sound texts.
+     December 2026, two runs each time: 0 wrong accusations and 0 planted texts in four runs. Found: 3 of 3
+     guilty cases at first; 1 of 4 in the later, larger world (both writers left out firms that voted
+     against everything, because half the others did too). The reviewer rejected all 8 falsified texts and
+     passed 5 of 5 and 3 of 6 of the program's own; two of those three refusals were right and led to repairs.
 5. **Build.** `glasshouse engine build`, then `scripts/release_env.sh` and
    `.venv-release/bin/glasshouse release --version <DATE>`. In the bundle:
    `shasum -a 256 -c MANIFEST.sha256`.

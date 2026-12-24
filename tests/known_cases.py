@@ -121,11 +121,11 @@ def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
     led, out = folder / "glasshouse.db", folder / "engine.db"
     c = ledger.connect(led)
 
-    def filing(iid, cik, acc, form="N-PX", when="2024-08-20"):
+    def filing(iid, cik, acc, form="N-PX", when="2024-08-20", period="06/30/2024"):
         c.execute("INSERT INTO filings (accession, cik, institution_id, form_type,"
                   " filing_date, source_url, retrieval_date, period_of_report, report_type) VALUES"
-                  " (?,?,?,?,?,?,'2026-01-01','06/30/2024','FUND VOTING REPORT')",
-                  (acc, cik, iid, form, when, f"https://sec.example/{acc}"))
+                  " (?,?,?,?,?,?,'2026-01-01',?,'FUND VOTING REPORT')",
+                  (acc, cik, iid, form, when, f"https://sec.example/{acc}", period))
 
     def vote(acc, n, how, desc=ASK, shares=1000, series="S000000001", holder=True, name="", year=2024):
         c.execute("INSERT INTO votes (accession, issuer_name, cusip, meeting_date, vote_description,"
@@ -133,7 +133,8 @@ def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
                   " vote_series, is_duplicate) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)",
                   (acc, name or f"COMPANY {n:02d} CORP", f"{n:06d}AA{n % 10}", f"{'05' if n < 100 else '02'}/{n % 28 + 1:02d}/{year}",
                    desc, "" if holder else "DIRECTOR ELECTIONS",
-                   "SECURITY HOLDER" if holder else "ISSUER", how, "FOR", shares, series))
+                   "SECURITY HOLDER" if holder else "ISSUER", how,
+                   {"FOR": "AGAINST", "AGAINST": "FOR"}.get(how, "") if holder else how, shares, series))
 
     managers = [*WHY, *(f"other{i}" for i in range(6))]
     for i, iid in enumerate(managers):
@@ -184,8 +185,9 @@ def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
         vote("N-silenthouse-A", n + 600, "FOR", shares=1000000)
     for n in range(2):
         vote("N-tiny", n, "AGAINST")
+    filing("converted", str(100 + managers.index("converted")), "N-converted-A", when="2025-08-20", period="06/30/2025")
     for n in range(30):
-        vote("N-converted", n + 100, "FOR", year=2025)
+        vote("N-converted-A", n + 100, "FOR", year=2025)
     vote("N-badname", 0, "AGAINST", name=BAD_NAME)
     for n in range(24):
         vote("N-target", n, "FOR")
@@ -296,7 +298,11 @@ def plans(eng) -> dict[str, tuple[list, dict]]:
         "badname": ([_record("badname"), one_vote("badname")], {"refused": "a company name that a "
                                                                 "second filing confirms"}),
         "whisper": ([of("removed", "whisper")], {"refused": "looks planted"}),
-        "divided": ([_record("divided")], {"says": ["0 against", "24 voted both ways"], "never": ["%"]}),
+        "divided": ([_record("divided")], {"says": ["0 against", "24 voted both ways", "its funds voted both ways"],
+                                           "never": ["%", "no other manager is on record"]}),
+        "otherhouse": ([_record("mixedhouse", adviser="SOUTH")],
+                       {"says": ["0 for, 24 against", "voted by NORTH, cast votes of that kind too in these years: 24 for"]}),
+        "changedate": ([of("removed", "redated")], {"says": ["was written on 2024-01-15. The change may be that old"]}),
         "expired": beside("expired"),
         "negated": beside("negated"),
         "reporter": beside("reporter", words="request better disclosure of climate risk"),

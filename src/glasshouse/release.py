@@ -765,10 +765,23 @@ def unknown_code() -> list[str]:
 
 # Nothing in the small tables is written by hand for the public, so none of this belongs there.
 _PRIVATE = re.compile(r"/Users/|/Volumes/|/private/|/var/folders/|/home/\w|~/\w|[A-Z]:\\+Users|file://"
-                      r"|\b[\w.+-]+@[\w-]+\.[a-z]{2,}\b|\b[\w-]+\.local\b|\blocalhost\b"
+                      r"|(?<=[\w.+-])@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b|(?<=[\w-])\.local\b|\blocalhost\b"
                       r"|\b(?:127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3})\b"
                       r"|(?:\+[1-9]\d|\b00[1-9]\d[ ()./-])(?:[ ()./-]?\d){8,}(?!\d)|\(\d{3}\) ?\d{3}-\d{4}\b"
                       r"|\btel\.? ?:? ?\+?\d[\d /-]{7,}|\b0\d{2} \d{3} \d{2} \d{2}\b", re.IGNORECASE)
+
+
+# What companies print in their own ballot items: the mailbox of an office, not of a person.
+_OFFICE = re.compile(r"(?:^|[._-])(?:secretary|secretarial|corporate|investors?|compliance)(?=[._@-])", re.IGNORECASE)
+_AS_FILED = ("votes.", "proposal_decisions.", "director_decisions.", "pay_decisions.")
+
+
+def _private_in(line: str, as_filed: bool) -> str:
+    for m in _PRIVATE.finditer(line):
+        before = re.search(r"[\w.+-]*$", line[max(0, m.start() - 80):m.start()])[0] if m[0][0] in "@." else ""
+        if not (as_filed and m[0][0] == "@" and _OFFICE.search(before + "@")):
+            return before + m[0]
+    return ""
 
 
 def private_text(d: Path) -> list[str]:
@@ -780,8 +793,8 @@ def private_text(d: Path) -> list[str]:
         opened = gzip.open if f.suffix == ".gz" else open
         with opened(f, "rt", encoding="utf-8") as fh:
             for n, line in enumerate(fh, 1):
-                if m := _PRIVATE.search(line):
-                    out.append(f"{f.relative_to(d)}:{n} {m[0]!r}")
+                if found := _private_in(line, f.name.startswith(_AS_FILED)):
+                    out.append(f"{f.relative_to(d)}:{n} {found!r}")
                     break
     return out
 

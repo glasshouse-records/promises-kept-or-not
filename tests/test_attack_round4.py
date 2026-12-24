@@ -330,3 +330,17 @@ def test_a_page_documented_as_gone_stays_excused_in_the_doctor(conn, monkeypatch
     cm.fetch_live(conn, docs)
     c, = [c for c in doctor.diagnose(conn)["checks"] if c["name"] == "commitment-live:m/p"]
     assert c["ok"], c["detail"]
+
+
+@pytest.mark.parametrize("file, text, found", [
+    ("votes.csv", "Shareholders may write to COMPANY.SECRETARY@SHOPS.COM", ""),        # as filed, an office
+    ("votes.csv", "see LOCAL_CORPORATE_ACTIONS_ITALY@BANK.COM", ""),
+    ("votes.csv", "see LOCAL_CORPORATE_ACTIONS_ITALY@BANK.COM or jane.doe@example.org", "jane.doe@example.org"),
+    ("votes.csv", "Elect Jane Doe jane.doe@mail.example.co.uk", "jane.doe@mail.example.co.uk"),
+    ("filings.csv", "note by company.secretary@example.org", "company.secretary@example.org"),   # written here
+    ("votes.csv", "built on janes-laptop.local", "janes-laptop.local"),
+    ("votes.csv", "Approve allotment @ 5.5 per cent. to local residents", "")])
+def test_an_office_in_a_filing_is_no_private_address(tmp_path, file, text, found):
+    from glasshouse.release import private_text
+    (tmp_path / file).write_text(f"id,text\n1,{text}\n")
+    assert private_text(tmp_path) == ([f"{file}:2 {found!r}"] if found else [])
