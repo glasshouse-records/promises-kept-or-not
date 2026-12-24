@@ -76,8 +76,9 @@ def spellings(word: str) -> set[bytes]:
     return {w for w in out if len(w) >= 3}
 
 
-# Between a first and a last name: spaces, signs, tags, &nbsp;, an initial.
-_BETWEEN = (rb"(?:&[a-z]{2,6};|&#x?[0-9a-f]{2,5};|<[^<>]{1,60}>|%[0-9a-f]{2}|[^a-z0-9<&%])"
+# Between a first and a last name: spaces, signs, tags, &nbsp;, the label of the next field, an initial.
+_BETWEEN = (rb"(?:&[a-z]{2,6};|&#x?[0-9a-f]{2,5};|<[^<>]{1,60}>|%[0-9a-f]{2}|(?:family|given|first|last)[-_ ]?names?"
+            rb"|[^a-z0-9&%])"
             rb"{0,12}(?:(?<=[^a-z0-9])[a-z](?:\.\s?|\s))?")
 
 
@@ -149,6 +150,8 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
     def tree_names(body: bytes) -> bytes:
         return re.sub(rb"\0.{20}", b"\n", body, flags=re.DOTALL)
     tips = [sha for _, sha in refs if sha != ZERO]
+    out += [f"a file path in {t[:10]}" for t in tips            # also of a file that only moved
+            if any(private(x) for x in git("ls-tree", "-r", "-z", "--name-only", t).split(b"\0"))]
     out += [f"branch or tag name {i + 1}" for i, (name, sha) in enumerate(refs)
             if sha != ZERO and private(name.encode())]          # a leaked branch can be deleted
     if not tips:

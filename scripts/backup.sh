@@ -4,6 +4,7 @@
 #
 #   scripts/backup.sh                 # make + verify backups in data/backups/
 #   scripts/backup.sh /Volumes/USB    # ...and copy them to another drive
+#   scripts/backup.sh --files-removed [/Volumes/USB]   # you removed answers or stories on purpose
 #
 # What counts as irreplaceable:
 #   - data/commitments/  the captured policy documents. A policy page that has
@@ -19,11 +20,13 @@
 # ~17 GB and a backup nobody can afford to copy is a backup that doesn't happen.
 #
 # Read-only on the ledger. Everything is written under a .part name, checked, and only then
-# takes the place of an earlier backup of the same day: a failed run harms no good copy.
+# takes the place of an earlier backup of the same day: a failed run harms no good copy. The
+# archives of answers and stories carry the time of day and are never replaced at all.
 set -euo pipefail
 umask 077
 
 DATA="${GLASSHOUSE_DATA_DIR:-$(cd "$(dirname "$0")/.." && pwd)/data}"
+removed=""; if [ "${1:-}" = "--files-removed" ]; then removed=yes; shift; fi
 DEST="${1:-}"
 [ $# -eq 0 ] || [ -n "$DEST" ] || { echo "FAIL: the destination is empty" >&2; exit 1; }
 DAY="$(date -u +%Y-%m-%d)"
@@ -41,50 +44,64 @@ BIG="'votes','holdings','fund_series','filings','enforcement_actions','dedupe_ru
 
 CHECK="$(mktemp -d)"; trap 'rm -rf "$CHECK" "$ARCH.part" "$DUMP.part" "${MINE:-none}.part"' EXIT
 
-# Copy files to the other drive, whole or not at all.
+# Copy files to the other drive, whole or not at all. Says why it could not.
 copy_off() {
-  [ -d "$DEST" ] || { echo "FAIL: $DEST is not a directory (drive not mounted?)" >&2; exit 1; }
-  D="$DEST/glasshouse-backup"; mkdir -p "$D"
+  [ -d "$DEST" ] || { echo "FAIL: $DEST is not a directory (drive not mounted?)" >&2; return 1; }
+  D="$DEST/glasshouse-backup"; mkdir -p "$D" 2>/dev/null || true
   for f in "$@"; do
     n="$(basename "$f")"
-    if ! cp "$f" "$D/$n.part" || ! cmp -s "$f" "$D/$n.part"; then
+    if ! cp "$f" "$D/$n.part" 2>/dev/null || ! cmp -s "$f" "$D/$n.part"; then
       rm -f "$D/$n.part"
-      echo "FAIL: copy at $D is not whole (drive full?); earlier backups there are untouched" >&2; exit 1
+      echo "FAIL: copy at $D is not whole (drive full or read-only?); earlier backups there are untouched" >&2; return 1
     fi
   done
-  for f in "$@"; do mv "$D/$(basename "$f").part" "$D/$(basename "$f")"; done
+  for f in "$@"; do mv "$D/$(basename "$f").part" "$D/$(basename "$f")" || return 1; done
 }
 
 # 1. The answers of firms, and the stories with the owner's signatures: they exist only here. First of
 # all, and on their own, so that no fault elsewhere costs them their backup. A folder may be a link to
-# another disk: what is in it is saved. If that disk is missing, the last good archive stays.
-MINE="$OUT/private-and-stories-$DAY.tgz"; rm -f "$MINE.part"; only=""; lost=""
-# shellcheck disable=SC2012
-last=$(ls -t "$OUT"/private-and-stories-*.tgz 2>/dev/null | head -1 || true)
-[ -z "$last" ] || tar -tzf "$last" > "$CHECK/had"
-for d in private desk outbox newsroom audit; do
-  if [ -d "$DATA/$d" ] && [ -n "$(find -L "$DATA/$d" -type f | head -1)" ]; then only="$only $d"
-  elif [ -L "$DATA/$d" ] || { [ -n "$last" ] && grep -q "^$d/.*[^/]$" "$CHECK/had"; }; then lost="$lost $d"; fi
-done
-if [ -n "$lost" ]; then
-  echo "FAIL:$lost: empty or not to be reached, but it held files before. Is its disk connected? The earlier" \
-       "archive stays; if you emptied it yourself, put a small text file into it" >&2
-  MINE="$OUT/INCOMPLETE-private-and-stories-$DAY.tgz"
-fi
+# another disk: what is in it is saved. Whatever is missing or unreadable is named, compared with the
+# newest whole archive here or on the drive, on every run until it is back or said to be removed.
+files() { tar -tzf "$1" | grep -v '/$' | LC_ALL=C sort; }
+wrong=""; drive=ok; MINE="$OUT/private-and-stories-$DAY-$(date -u +%H%M%S).tgz"
+while [ -e "$MINE" ]; do sleep 1; MINE="$OUT/private-and-stories-$DAY-$(date -u +%H%M%S).tgz"; done
+only=$(cd "$DATA" && for d in private desk outbox newsroom audit; do
+  if [ -e "$d" ] || [ -L "$d" ]; then echo "$d"; fi; done)
+: > "$CHECK/now"; : > "$CHECK/before"
 if [ -n "$only" ]; then
   # shellcheck disable=SC2086
-  tar -chzf "$MINE.part" -C "$DATA" $only
+  COPYFILE_DISABLE=1 tar -chzf "$MINE.part" --exclude .DS_Store --exclude .localized --exclude '._*' \
+    -C "$DATA" $only 2> "$CHECK/tar" || wrong=" not everything could be read: $(head -1 "$CHECK/tar");"
   # shellcheck disable=SC2086
-  want=$(cd "$DATA" && find -L $only -type f | wc -l | tr -d ' ')
-  [ "$want" = "$(tar -tvzf "$MINE.part" | grep -c '^[-h]' || true)" ] || { echo "FAIL: $MINE is not whole" >&2; exit 1; }
+  want=$(cd "$DATA" && find -L $only -type f ! -name .DS_Store ! -name .localized ! -name '._*' -print0 2>/dev/null |
+         tr -cd '\0' | wc -c | tr -d ' ') || true
+  files "$MINE.part" > "$CHECK/now" || true
+  [ "$want" = "$(wc -l < "$CHECK/now" | tr -d ' ')" ] || wrong="$wrong the archive does not hold all files;"
+  # shellcheck disable=SC2086
+  gone=$(cd "$DATA" && find -L $only -type l 2>/dev/null | head -3 | tr '\n' ' ') || true
+  [ -z "$gone" ] || wrong="$wrong these links lead nowhere: $gone;"
+fi
+for old in $(for f in "$OUT"/private-and-stories-*.tgz "${DEST:-$OUT}"/glasshouse-backup/private-and-stories-*.tgz; do
+               [ ! -f "$f" ] || basename "$f"; done | sort -ru); do
+  for f in "$OUT/$old" "${DEST:-$OUT}/glasshouse-backup/$old"; do
+    [ -f "$f" ] || continue
+    if files "$f" > "$CHECK/before" 2>/dev/null; then break 2; fi       # a damaged one: the next older
+    : > "$CHECK/before"
+  done
+done
+LC_ALL=C comm -13 "$CHECK/now" "$CHECK/before" > "$CHECK/lost"
+if [ -s "$CHECK/lost" ] && [ -z "$removed" ]; then
+  wrong="$wrong $(wc -l < "$CHECK/lost" | tr -d ' ') file(s) of the last backup are gone: $(head -3 "$CHECK/lost" | tr '\n' ' ');"
+fi
+if [ -n "$wrong" ]; then
+  echo "FAIL: answers and stories:$wrong Is a disk not connected? Earlier archives stay as they are. If you" \
+       "removed the files yourself, run this again with --files-removed" >&2
+  whole="$MINE"; MINE="$OUT/INCOMPLETE-$(basename "$MINE")"; [ ! -e "$whole.part" ] || mv "$whole.part" "$MINE.part"
+fi
+if [ -s "$CHECK/now" ]; then
   mv "$MINE.part" "$MINE"
-  if [ -n "$DEST" ] && [ -d "$DEST" ] && [ -z "$lost" ]; then copy_off "$MINE"; fi
-  # the list of an earlier run today names the archive just replaced
-  if [ -z "$lost" ] && [ -f "$OUT/SHA256SUMS-$DAY" ]; then
-    (cd "$OUT" && { grep -v " $(basename "$MINE")$" "SHA256SUMS-$DAY" || true; shasum -a 256 "$(basename "$MINE")"; } > sums.part &&
-     mv sums.part "SHA256SUMS-$DAY")
-  fi
-else MINE=""; fi
+  [ -z "$DEST" ] || copy_off "$MINE" || drive=bad
+else rm -f "$MINE.part"; MINE=""; fi
 
 # 2. Policy archive.
 tar -chzf "$ARCH.part" -C "$DATA" commitments
@@ -112,20 +129,21 @@ for t in $tables; do
   [ "$a" = "$b" ] || { echo "FAIL: $t restored $b rows, ledger has $a" >&2; exit 1; }
 done
 
-if [ -s "$CHECK/bad" ]; then      # save what can be saved, but never as a good backup
+if [ -s "$CHECK/bad" ] || [ -n "$wrong" ]; then      # save what can be saved, but never as a good backup
   mv "$ARCH.part" "$OUT/INCOMPLETE-$(basename "$ARCH")"; mv "$DUMP.part" "$OUT/INCOMPLETE-$(basename "$DUMP")"
-  echo "FAIL: damaged or missing policy file: $(head -3 "$CHECK/bad"). The rest was saved as $OUT/INCOMPLETE-*;" \
-       "get the file back from an earlier backup" >&2
+  [ ! -s "$CHECK/bad" ] || echo "FAIL: damaged or missing policy file: $(head -3 "$CHECK/bad"). Get the file back from" \
+       "an earlier backup" >&2
+  echo "What there is was saved as $OUT/INCOMPLETE-*; this does not count as a backup" >&2
   exit 1
 fi
 mv "$ARCH.part" "$ARCH"; mv "$DUMP.part" "$DUMP"
-[ -z "$lost" ] || exit 1              # said above; this day does not count as backed up
 (cd "$OUT" && shasum -a 256 "$(basename "$ARCH")" "$(basename "$DUMP")" ${MINE:+"$(basename "$MINE")"} > "SHA256SUMS-$DAY")
 echo "ok: $got policy files, $(echo "$tables" | wc -w | tr -d ' ') tables -> $OUT (SHA256SUMS-$DAY)"
 
 # 4. Off-machine copy, verified at the destination.
 if [ -n "$DEST" ]; then
-  copy_off "$ARCH" "$DUMP" ${MINE:+"$MINE"} "$OUT/SHA256SUMS-$DAY"
+  [ "$drive" = ok ] || exit 1         # said above
+  copy_off "$ARCH" "$DUMP" "$OUT/SHA256SUMS-$DAY" || exit 1
   device() { df -P "$1" | awk 'NR==2{print $1}'; }
   whole() {      # the disk itself: another partition of it dies with it
     info="$(diskutil info "$1" 2>/dev/null || true)"

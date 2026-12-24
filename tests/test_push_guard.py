@@ -282,7 +282,8 @@ def test_only_the_files_of_the_page_are_published(repo, tmp_path):
 
 @pytest.mark.parametrize("text", ["Quillon\u00a0Zebrafinch", "Quillon&nbsp;Zebrafinch", "Quillon B. Zebrafinch",
     "Quillon\n        Zebrafinch", '"Quillon","Zebrafinch"', "Quillon / Zebrafinch", "Quillon \u2013 Zebrafinch",
-    "<b>Quillon</b> <i>Zebrafinch</i>", "Zebrafinch, Quillon"])
+    "<b>Quillon</b> <i>Zebrafinch</i>", "Zebrafinch, Quillon", "author Quillon <zebrafinch@mail.example>",
+    "  - family-names: Zebrafinch\n    given-names: Quillon", '{"firstName": "Quillon", "lastName": "Zebrafinch"}'])
 def test_a_name_in_two_parts_is_found(text):
     assert guard.pattern([SECRET])[0].search(text.encode())
 
@@ -298,5 +299,17 @@ def test_a_renamed_file_with_a_short_word_stays(repo):
     _commit(run)
     assert run("git", "push", "origin", "main").returncode == 0
     run("git", "mv", "a.txt", "Liu.txt", check=True)
+    _commit(run)
+    assert run("git", "push", "origin", "main").returncode != 0
+
+
+def test_a_name_made_of_folder_and_file_stays(repo):
+    work, run, _ = repo
+    (work / "a.txt").write_text("innocent")
+    _commit(run)
+    assert run("git", "push", "origin", "main").returncode == 0
+    first, last = SECRET.lower().split()
+    (work / first).mkdir()
+    run("git", "mv", "a.txt", f"{first}/{last}.txt", check=True)
     _commit(run)
     assert run("git", "push", "origin", "main").returncode != 0

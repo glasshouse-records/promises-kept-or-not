@@ -50,7 +50,7 @@ _KNOWN = re.compile(
     re.IGNORECASE)
 _PERSON = re.compile(r"\b(?:Jr|Sr|Mr|Mrs|Ms|Dr)\b\.?|\b(?i:former|employees?(?! stock)|officers?|directors?|president|chairman"
                      r"|chief|manager|partner|affiliated part(?:y|ies))\b")
-_TWO_WORDS = re.compile(r"(?!The )[A-Z][a-z]+(?: [A-Z]\.?)? [A-Z][a-z]+")
+_TWO_WORDS = re.compile(r"(?!The )[A-Z][A-Za-z.]*(?: [A-Z]\.?)? [A-Z][A-Za-z]+")
 # The list's own action words. Anything else in that column can be a person's name.
 _ACTION = re.compile(
     r"(?:Amendment (?:to|of) [\w/ ,]*?\d{4} (?:Office of Thrift Supervision )?)?"
@@ -63,7 +63,7 @@ def may_be_a_person(name: str) -> bool:
     own, _, rest = name.partition(",")
     form = _LEGAL_FORM.match(rest)
     own = re.split(r"\(| [-\u2013\u2014] ", own)[0].strip()
-    first = own.split(" and ")[0]                # "Jane Doe and Example Bank", not "Wayne Bank and Trust"
+    first = re.split(r" (?i:and) ", own)[0]                # "Jane Doe and Example Bank", not "Wayne Bank and Trust"
     if first != own and _TWO_WORDS.fullmatch(first) and not _ORGANISATION.search(first):
         return True
     return bool(_PERSON.search(name)) or not (

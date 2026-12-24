@@ -396,40 +396,46 @@ _DAY_SQL = ("COALESCE(NULLIF(substr(wayback_timestamp,1,8),''), "
 
 
 def record_accepted(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
-    """Store the held-back pages a person has accepted, under the day they were seen: between that
-    day and the acceptance the older text must not pass for the policy in force, unless the address
-    showed the older text again meanwhile: then that came back into force on that day."""
-    n, label = 0, doc["label"]
-    for path in sorted([*held_back(inst_id, label), *held_back(inst_id, label, broken=True)],
-                       key=lambda p: p.name):
-        _, _, day, tail = path.name.rsplit("__", 3)
-        if not _accepted(doc, tail.split(".")[0]):
-            continue
-        ctype = {".pdf": "application/pdf", ".html": "text/html", ".txt": "text/plain"}.get(path.suffix, "")
-        around = (inst_id, label, day.replace("-", ""))
-        older = conn.execute(f"SELECT url, content_path, content_type FROM commitments WHERE institution_id=? AND "
-                             f"doc_label=? AND superseded=0 AND {_DAY_SQL} <= ? ORDER BY {_DAY_SQL} DESC, id DESC "
-                             "LIMIT 1", around).fetchone()
-        n += record_snapshot(conn, inst_id, label, doc["url"], path.read_bytes(), ctype, retrieval_date=day)
-        newer = conn.execute(f"SELECT MIN({_DAY_SQL}) FROM commitments WHERE institution_id=? AND doc_label=? AND "
-                             f"superseded=0 AND {_DAY_SQL} > ?", around).fetchone()[0]
-        now_shown = "accepted"                       # then the two texts as the address showed them in turn
-        for seen, outcome, detail in conn.execute(
-                "SELECT substr(attempted_at, 1, 10), outcome, detail FROM capture_attempts WHERE institution_id=? AND "
-                "doc_label=? AND substr(attempted_at, 1, 10) > ? ORDER BY id", (inst_id, label, day)).fetchall():
-            shown = ("older" if outcome == "unchanged" else
-                     "accepted" if tail.split(".")[0] in (detail or "") else now_shown)
-            if newer and seen.replace("-", "") >= newer or not older or not Path(older[1]).is_file():
-                break
-            if shown != now_shown:
-                now_shown = shown
-                url, body, kind = ((older[0], Path(older[1]).read_bytes(), older[2]) if shown == "older"
-                                   else (doc["url"], path.read_bytes(), ctype))
-                record_snapshot(conn, inst_id, label, url, body, kind, retrieval_date=seen)
-        done = COMMITMENTS_DIR / "held-back" / "accepted"
-        done.mkdir(exist_ok=True)
+    """Store the held-back pages a person has accepted, under the days they were seen: from the first
+    of them on, every sighting is gone through again in turn, and each change of wording, also back to
+    an earlier one, counts from its day. Otherwise a wrong text passes for the policy in force."""
+    label, done = doc["label"], COMMITMENTS_DIR / "held-back" / "accepted"
+    waiting = [p for p in [*held_back(inst_id, label), *held_back(inst_id, label, broken=True)]
+               if _accepted(doc, p.stem.rsplit("__", 1)[1])]
+    if not waiting:
+        return 0
+    done.mkdir(exist_ok=True)
+    for path in waiting:
         path.replace(done / path.name)
-        logger.info("%s/%s: the page of %s was accepted and is on file", inst_id, doc["label"], day)
+        logger.info("%s/%s: the page of %s was accepted", inst_id, label, path.name.rsplit("__", 3)[2])
+    pages = {p.stem.rsplit("__", 1)[1]: p for p in done.glob(f"{inst_id}__{label}__*__*.*")
+             if p.name.rsplit("__", 2)[0] == f"{inst_id}__{label}"}
+    first = min(p.name.rsplit("__", 3)[2] for p in waiting)
+    seen = []
+    for day, outcome, detail in conn.execute(
+            "SELECT substr(attempted_at, 1, 10), outcome, detail FROM capture_attempts WHERE institution_id=? AND "
+            "doc_label=? ORDER BY id", (inst_id, label)):
+        sha = "" if outcome == "unchanged" else next((s for s in pages if s in (detail or "")), None)
+        if sha is not None:
+            seen.append((day, sha))
+    logged = set(seen)                           # a page can be older than the log of sightings
+    seen = [f for sha, p in pages.items() if (f := (p.name.rsplit("__", 3)[2], sha)) not in logged] + seen
+    # "unchanged" = the wording that was on file on that day, before anything was accepted now
+    on_file = conn.execute(f"SELECT {_DAY_SQL}, url, content_path, content_type FROM commitments WHERE institution_id=? "
+                           f"AND doc_label=? AND superseded=0 AND wayback_timestamp='' ORDER BY 1 DESC, id DESC",
+                           (inst_id, label)).fetchall()
+    n, last = 0, None
+    for day, sha in sorted((s for s in seen if s[0] >= first), key=lambda s: s[0]):
+        if sha:
+            url, path = doc["url"], pages[sha]
+            kind = {".pdf": "application/pdf", ".html": "text/html", ".txt": "text/plain"}.get(path.suffix, "")
+        else:
+            row = next((r for r in on_file if r[0] <= day.replace("-", "")), None)
+            if row is None or not Path(row[2]).is_file():
+                continue
+            url, path, kind = row[1], Path(row[2]), row[3]
+        if path != last:
+            n, last = n + record_snapshot(conn, inst_id, label, url, path.read_bytes(), kind, retrieval_date=day), path
     return n
 
 
