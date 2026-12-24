@@ -6,9 +6,11 @@
 Copies the small release parquet files into ``--out`` and writes one
 ``index.html`` that queries them in the browser with DuckDB-WASM. No server
 code: any static host works. The page runs only code served beside it: the
-DuckDB module is a committed bundle (scripts/vendor_duckdb.sh) and its worker
-and .wasm files come from the npm tarball, verified against a pinned sha512 —
-nothing is loaded from a CDN, and a Content-Security-Policy enforces that. Every
+DuckDB module is a committed bundle (scripts/vendor_duckdb.sh), its worker and
+.wasm files come from the npm tarball, and the reader for parquet files, which
+DuckDB would otherwise fetch from its makers' server while the visitor waits, is
+served beside them; all are pinned by checksum. A Content-Security-Policy, which
+the worker inherits because it is started from a blob, enforces that. Every
 number on the page comes from a query over the shipped files; nothing is
 hard-coded. The big files (votes, director_decisions) are never shipped.
 """
@@ -27,7 +29,7 @@ import urllib.request
 from html import escape as html_escape
 from pathlib import Path
 
-from .http import DATA_DIR
+from .http import DATA_DIR, write_whole
 
 DUCKDB_WASM_VERSION = "1.29.0"
 # npm's published integrity for @duckdb/duckdb-wasm@1.29.0 (registry dist.integrity).
@@ -40,6 +42,12 @@ VENDOR_FILES = ("duckdb-mvp.wasm", "duckdb-eh.wasm",
                 "duckdb-browser-mvp.worker.js", "duckdb-browser-eh.worker.js")
 VENDORED_BUNDLE = Path(__file__).resolve().parent / "vendor" / "duckdb-browser.mjs"
 VENDORED_BUNDLE_SHA256 = "5dc806421608c47afd397fbab8f23af1b2c97f462ecdc6804d787ea64850b687"
+# DuckDB loads its parquet reader at run time from <repository>/<version>/<platform>/.
+EXTENSION = "parquet.duckdb_extension.wasm"
+EXTENSION_VERSION = "v1.1.1"
+EXTENSION_SHA256 = {
+    "wasm_eh": "e24fb2953c6a80e32d17fa3921f90f1f05ccbfa40f382e77702c1e6af9b79479",
+    "wasm_mvp": "e73e280539207f51ca56f3d302ca6051182ef6213999fae9f809bfe2113b9311"}
 LICENCES = Path(__file__).resolve().parent / "vendor" / "LICENCES.txt"
 VENDOR_CACHE = DATA_DIR / "cache" / "vendor"
 
@@ -89,9 +97,9 @@ def build(release: Path, out: Path) -> list[Path]:
     # would print one release beside another release's DOI. Update CITATION.cff
     # after the Zenodo record exists, then build.
     name = release.resolve().name
-    if re.fullmatch(r"v\d{4}-\d{2}-\d{2}", name):
+    if re.match(r"v?\d{4}-", name):
         cited = str(_citation()["version"])
-        if name[1:] != cited:
+        if name != f"v{cited}":
             raise ExplorerBuildError(
                 f"release {name} is not the version CITATION.cff names ({cited}); "
                 "publish it on Zenodo and update CITATION.cff first")
@@ -109,6 +117,7 @@ def build(release: Path, out: Path) -> list[Path]:
                 raise ExplorerBuildError(f"{src.name} is not the file the release published "
                                          "(see its MANIFEST.sha256)")
         sources[name] = src
+    _check_directions(sources["proposal_decisions"])
     out.mkdir(parents=True, exist_ok=True)
     # Remove stale parquet files from earlier builds so nothing unlisted ships.
     for old in out.glob("*.parquet"):
@@ -128,6 +137,24 @@ def build(release: Path, out: Path) -> list[Path]:
     page.write_text(render_index(version), encoding="utf-8")
     written.append(page)
     return written
+
+
+def _check_directions(proposals: Path) -> None:
+    """Refuse a release whose own marking misses proposals that today's rule recognises as
+    asking to undo their theme: a vote against them would read as opposition to the theme."""
+    import pyarrow.parquet as pq
+
+    from .engine import is_rollback
+    have = set(pq.read_schema(proposals).names)
+    if not {"description", "themes", "oppositional"} <= have:
+        raise ExplorerBuildError(f"{proposals.name} does not say what each proposal asks for")
+    wrong = [d for d, t, o in zip(*pq.read_table(
+        proposals, columns=["description", "themes", "oppositional"]).to_pydict().values(), strict=True)
+        if (t or "").strip(",") and o != 1 and is_rollback(d)]
+    if wrong:
+        raise ExplorerBuildError(
+            f"{len(wrong)} rows count a proposal as asking for its theme although it asks to undo "
+            f"it, e.g. {wrong[0]!r}. Build a new release first")
 
 
 def _fetch_tarball(url: str) -> bytes:
@@ -155,6 +182,18 @@ def _duckdb_tarball() -> bytes:
     return data
 
 
+def _extension(platform: str) -> bytes:
+    """DuckDB's parquet reader for the browser, verified like the tarball."""
+    cached = VENDOR_CACHE / EXTENSION_VERSION / platform / EXTENSION
+    if cached.is_file() and hashlib.sha256(cached.read_bytes()).hexdigest() == EXTENSION_SHA256[platform]:
+        return cached.read_bytes()
+    data = _fetch_tarball(f"https://extensions.duckdb.org/{EXTENSION_VERSION}/{platform}/{EXTENSION}")
+    if hashlib.sha256(data).hexdigest() != EXTENSION_SHA256[platform]:
+        raise ExplorerBuildError(f"{platform}/{EXTENSION} does not match its pinned sha256")
+    write_whole(cached, data)
+    return data
+
+
 def _write_vendor(dest: Path) -> list[Path]:
     """Self-host DuckDB-WASM: the committed bundle plus worker/.wasm files
     extracted from the verified tarball. Verification happens before anything
@@ -162,7 +201,7 @@ def _write_vendor(dest: Path) -> list[Path]:
     bundle = VENDORED_BUNDLE.read_bytes()
     if hashlib.sha256(bundle).hexdigest() != VENDORED_BUNDLE_SHA256:
         raise ExplorerBuildError(f"{VENDORED_BUNDLE.name} does not match its pinned sha256")
-    files = {}
+    files = {f"{EXTENSION_VERSION}/{p}/{EXTENSION}": _extension(p) for p in EXTENSION_SHA256}
     with tarfile.open(fileobj=io.BytesIO(_duckdb_tarball()), mode="r:gz") as tf:
         for name in VENDOR_FILES:
             member = tf.extractfile(f"package/dist/{name}")
@@ -176,7 +215,7 @@ def _write_vendor(dest: Path) -> list[Path]:
     dest.mkdir(parents=True)
     written = []
     for name, data in {**files, "duckdb-browser.mjs": bundle}.items():
-        (dest / name).write_bytes(data)
+        write_whole(dest / name, data)
         written.append(dest / name)
     return written
 
@@ -190,7 +229,7 @@ def _csp(html: str) -> str:
     return "; ".join((
         "default-src 'self'",
         f"script-src 'self' 'sha256-{digest}' 'wasm-unsafe-eval'",
-        "worker-src 'self'",
+        "worker-src blob:",
         "connect-src 'self'",
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data:",
@@ -379,7 +418,7 @@ footer{margin:3rem 0 2rem;color:var(--muted);font:400 .8rem var(--mono)}
 <main class="wrap">
 <div class="kicker">Release @@RELEASE@@ &middot; DOI @@DOI@@</div>
 <h1>What they voted, what they said</h1>
-<p class="lede">Pick a financial institution and the proxy adviser that votes for its funds. See the
+<p class="lede">Pick a financial institution and the adviser that votes for its funds. See the
 archived voting policies, how its funds voted on shareholder proposals, and every ballot with a link to
 the SEC filing it came from. It runs entirely in your browser on the published dataset files.</p>
 
@@ -421,7 +460,7 @@ items are counted beside the rate, never inside it. The count behind every rate 
 into the document by the manager's own software; <b>captured</b> is when it was archived. Authored is
 the stronger evidence of when the policy existed.</p>
 <div class="card"><ol class="tl" id="timeline"></ol></div></div>
-<p class="card" id="paynote" hidden><span class="ribbon ok">Only say-on-pay votes on file</span> This institution has no shareholder-proposal decisions in the release: only say-on-pay votes on file.</p>
+<p class="card" id="novotes" hidden></p>
 <div id="propsec">
 
 <h2>Shareholder proposals by season</h2>
@@ -436,17 +475,18 @@ FOR / (FOR + AGAINST); n is that denominator. Below 20 votes no rate is shown.</
 Read &ldquo;The proposal&rdquo; before the rate: voting for a proposal that asks to undo a goal is not
 support for that goal.</p>
 <div class="card tablewrap"><table id="themes"></table></div>
+</div>
 
-<h2>Say-on-pay (management proposals)</h2>
+<div id="paysec"><h2>Say-on-pay (management proposals)</h2>
 <p class="secnote">Approval items only; frequency votes are excluded. Same rate definition.</p>
-<div class="card tablewrap"><table id="pay"></table></div>
+<div class="card tablewrap"><table id="pay"></table></div></div>
 
 <div id="ballotsec"><h2>Individual ballots</h2>
 <p class="secnote">One row per decision on a shareholder proposal. The filing link goes to the SEC
 N-PX filing the vote came from. Newest first, filtered by the theme above.</p>
 <div class="card tablewrap"><table id="ballots"></table>
 <p><button id="more" hidden>Show more</button> <span class="sub" id="ballotcount"></span></p></div></div>
-</div></div>
+</div>
 
 <section class="card" id="about"><h2>About this page</h2>
 <p><b>Something wrong here?</b> <a href="@@REPO@@/issues">Report it in the project's public list</a>.
@@ -581,9 +621,14 @@ async function init() {
     mvp: { mainModule: v + "duckdb-mvp.wasm", mainWorker: v + "duckdb-browser-mvp.worker.js" },
     eh: { mainModule: v + "duckdb-eh.wasm", mainWorker: v + "duckdb-browser-eh.worker.js" },
   });
-  db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), new Worker(bundle.mainWorker));
+  // Started from a blob, the worker inherits this page's Content-Security-Policy; started from
+  // its address it would have none and could load code from anywhere.
+  const code = await (await fetch(bundle.mainWorker)).blob();
+  const worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+  db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), worker);
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
   conn = await db.connect();
+  await conn.query("SET custom_extension_repository = " + q(v.replace(/\/$/, "")));
   for (const n of ["institutions", "voting_advisers", "policy_versions", "commitments", "filings", "fund_series"])
     await fetchFile(n, n);
   await loadBig();
@@ -627,7 +672,7 @@ async function loadBig() {
   bigLoaded = true;
 }
 
-let inst = "", adv = null;
+let inst = "", adv = null, whole = false;      // whole: no vote of the institution names an adviser
 async function onInstitution() {
   inst = $("inst").value;
   $("results").hidden = true; $("scope").replaceChildren();
@@ -636,16 +681,21 @@ async function onInstitution() {
   try {
     await loadBig();
     status("");
-    const keys = await rows(`SELECT k, sum(n) AS n FROM (
+    // Where no vote carries an adviser key, the policies' keys are no separate choice.
+    const keys = await rows(`WITH votekeys AS (
+        SELECT DISTINCT adviser_key AS k FROM pd WHERE institution_id = ${q(inst)}
+        UNION SELECT DISTINCT adviser_key FROM pay WHERE institution_id = ${q(inst)})
+      SELECT k, sum(n) AS n FROM (
         SELECT adviser_key AS k, count(*) AS n FROM pd WHERE institution_id = ${q(inst)} GROUP BY 1
         UNION ALL SELECT adviser_key, 0 FROM pay WHERE institution_id = ${q(inst)} GROUP BY 1
-        UNION ALL SELECT adviser_key, 0 FROM policy_versions WHERE institution = ${q(inst)} AND adviser_key IS NOT NULL
+        UNION ALL SELECT adviser_key, 0 FROM policy_versions WHERE institution = ${q(inst)}
+          AND NOT (SELECT bool_and(k IS NULL) FROM votekeys)
       ) GROUP BY k ORDER BY n DESC, k`);
     const real = [], catchall = [];
     for (const r of keys) (r.k != null && CATCH_ALL.includes(r.k) ? catchall : real).push(r);
     a.append(el("option", { value: "", text: "Choose an adviser key" }));
     for (const r of real) {
-      const label = r.k == null ? "(no adviser label: one known adviser)" : r.k;
+      const label = r.k == null ? "(votes not split by adviser)" : r.k;
       a.append(el("option", { value: r.k == null ? NULLKEY : r.k, text: label + "  -  " + fmt(r.n) + " proposal decisions" }));
     }
     if (catchall.length) {
@@ -655,6 +705,7 @@ async function onInstitution() {
           ", not comparable with any policy  -  " + fmt(r.n) + " proposal decisions" }));
     }
     a.disabled = false;
+    whole = keys.length === 1 && keys[0].k == null;
     if (keys.length === 1) { a.selectedIndex = 1; onAdviser(); }
   } catch (e) { status("Error: " + e.message, true); console.error(e); }
 }
@@ -670,17 +721,24 @@ async function onAdviser() {
     const [s] = await rows(`SELECT
       (SELECT count(DISTINCT fs.series_id) FROM fund_series fs JOIN filings f ON f.accession = fs.accession
         WHERE f.institution_id = ${q(inst)}) AS funds,
-      (SELECT count(*) FROM filings WHERE institution_id = ${q(inst)} AND form_type = 'N-PX') AS npx,
+      (SELECT count(DISTINCT accession) FROM (SELECT accession FROM pd WHERE ${base()}
+        UNION ALL SELECT accession FROM pay WHERE ${base()})) AS npx,
+      (SELECT count(*) FROM pay WHERE ${base()}) AS pay,
+      (SELECT count(*) FROM pd WHERE institution_id = ${q(inst)}) AS elsewhere,
       (SELECT count(*) FROM pd WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")}) AS decisions,
-      (SELECT min(meeting_date) FROM pd WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND d IS NOT NULL) AS first,
-      (SELECT max(meeting_date) FROM pd WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND d IS NOT NULL) AS last`);
+      (SELECT min(meeting_date) FROM (SELECT meeting_date FROM pd WHERE ${base()} UNION ALL
+        SELECT meeting_date FROM pay WHERE ${base()}) WHERE try_cast(meeting_date AS DATE) IS NOT NULL) AS first,
+      (SELECT max(meeting_date) FROM (SELECT meeting_date FROM pd WHERE ${base()} UNION ALL
+        SELECT meeting_date FROM pay WHERE ${base()}) WHERE try_cast(meeting_date AS DATE) IS NOT NULL) AS last`);
     const sc = $("scope"); sc.replaceChildren();
-    for (const [k, val] of [["fund series on file (all advisers)", s.funds], ["N-PX filings on file", s.npx],
-      ["proposal decisions for this adviser", s.decisions], ["first meeting", s.first || "n/a"], ["last meeting", s.last || "n/a"]])
+    for (const [k, val] of [["fund series on file (all advisers)", s.funds], ["SEC filings with these votes", s.npx],
+      ["shareholder-proposal decisions", s.decisions], ["say-on-pay votes", s.pay], ["first meeting", s.first || "n/a"], ["last meeting", s.last || "n/a"]])
       sc.append(el("span", {}, el("b", { text: typeof val === "number" ? fmt(val) : val }), " " + k));
     const catchKey = adv !== null && CATCH_ALL.includes(adv);
-    const payOnly = s.decisions === 0;
-    $("paynote").hidden = !payOnly; $("propsec").hidden = payOnly;
+    $("propsec").hidden = $("ballotsec").hidden = !s.decisions;
+    $("paysec").hidden = !s.pay;
+    $("novotes").hidden = !!s.decisions;
+    $("novotes").textContent = noVotes(s);
     if (catchKey) {
       $("timeline").replaceChildren(el("li", { text: "For this key no policy applies: " + adv + " is a catch-all bucket (" +
         (CATCH_LABEL[adv] || "not a manager") + "), so no archived policy can be compared with these votes." }));
@@ -699,26 +757,44 @@ async function onAdviser() {
   } catch (e) { status("Error: " + e.message, true); console.error(e); }
 }
 
+// A filing at the SEC never changes; the manager's own page can, so it is no proof of this version.
+function policyLinks(x) {
+  const url = x.orig || x.source_url;
+  if (/^https:\/\/www\.sec\.gov\/Archives\//.test(url)) return [[url, "SEC filing it is printed in"]];
+  const now = [url, "the manager's page today (may differ)"];
+  return x.wayback_timestamp ? [["https://web.archive.org/web/" + x.wayback_timestamp + "/" + url,
+    "archived copy, " + x.captured], now] : [now];
+}
+
+// Says exactly what is missing, and for whom: this key, or the whole institution.
+function noVotes(s) {
+  if (s.decisions) return "";
+  if (s.elsewhere) return "No shareholder-proposal decision is on file under this adviser key" +
+    (s.pay ? ", only say-on-pay votes" : "") + ". Other keys of this institution have " + fmt(s.elsewhere) + ".";
+  return "No shareholder-proposal decision of this institution is in the release" +
+    (s.pay ? ", only say-on-pay votes" : "") + ". That says what we hold, not how it voted.";
+}
+
 async function renderTimeline() {
-  const r = await rows(`SELECT p.doc_label, p.authored, p.captured, p.wayback_timestamp, p.source_url,
+  const r = await rows(`SELECT p.doc_label, p.adviser_key AS k, p.authored, p.captured, p.wayback_timestamp, p.source_url,
       p.readable, c.url AS orig
     FROM policy_versions p LEFT JOIN commitments c ON c.id = p.commitment_id
-    WHERE p.institution = ${q(inst)} AND ${advSql("p.adviser_key")}
+    WHERE p.institution = ${q(inst)} AND ${whole ? "true" : advSql("p.adviser_key")}
     ORDER BY coalesce(nullif(p.authored, ''), p.captured), p.commitment_id`);
   const ol = $("timeline"); ol.replaceChildren();
-  if (!r.length) ol.append(el("li", { text: "No archived policy versions for this adviser key in the release." }));
+  if (!r.length) {
+    const o = await rows(`SELECT DISTINCT adviser_key AS k FROM policy_versions WHERE institution = ${q(inst)} ORDER BY 1`);
+    ol.append(el("li", { text: o.length ? "No archived policy version under this adviser key. The release has some under: " +
+      o.map((x) => x.k == null ? "(no key)" : x.k).join(", ") + "." : "No archived policy version of this institution is in the release." }));
+  } else if (whole) ol.append(el("li", { text: "The release does not say which adviser cast these votes. " +
+    "Where several advise the funds, a policy below need not govern every vote." }));
   for (const x of r) {
     const links = el("div", { class: "m" });
-    links.append(link(x.source_url, "archived copy"));
-    if (x.orig && x.orig !== x.source_url) { links.append(" · "); links.append(link(x.orig, "original URL")); }
-    if (x.orig && x.wayback_timestamp) {
-      links.append(" · ");
-      links.append(link("https://web.archive.org/web/" + x.wayback_timestamp + "/" + x.orig, "Wayback " + x.wayback_timestamp));
-    }
+    for (const [url, text] of policyLinks(x)) { if (links.childNodes.length) links.append(" · "); links.append(link(url, text)); }
     ol.append(el("li", {},
       el("div", { class: "d", text: (x.authored ? "authored " + x.authored : "authored: not in file") +
         "  |  captured " + (x.captured || "unknown") }),
-      el("div", { text: x.doc_label }), links,
+      el("div", { text: x.doc_label + (whole && x.k ? "  (policy of " + x.k + ")" : "") }), links,
       x.readable ? null : el("div", { class: "m", text: "text could not be read from this file" })));
   }
   ol.prepend(el("li", {}, el("div", { class: "m", text: fmt(r.length) + " version(s)" })));

@@ -1117,6 +1117,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         "policy_versions": n_versions,
         "policy_sentences": sid,
         "ledger_max_vote_id": led.execute("SELECT MAX(id) FROM votes").fetchone()[0],
+        "source_state": source_state(led),
         **({"restored_from": restored["source"][len("restore:"):]} if restored else {}),
     }
     eng.executemany("INSERT INTO meta VALUES (?,?)", [(k, str(v)) for k, v in stats.items()])
@@ -1125,6 +1126,26 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     led.close()
     tmp.replace(engine_path)
     return stats
+
+
+def source_state(led: sqlite3.Connection) -> str:
+    """Fingerprint of everything the index is made of: the votes, filings and policy versions
+    of the ledger, the register of managers and this code. An edit in place (a corrected
+    unit, a new duplicate flag, a better rule) leaves the highest vote id as it was, so the
+    id alone calls an outdated index current."""
+    from .registry import CONFIG_PATH
+    h = hashlib.sha256()
+    for sql in (
+            "SELECT how_voted, is_duplicate, legacy_format, COUNT(*), SUM(id), "
+            "SUM(CAST(COALESCE(shares_voted, 0) AS INTEGER)) FROM votes GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
+            "SELECT accession, institution_id, period_of_report, report_type FROM filings ORDER BY 1",
+            "SELECT id, institution_id, doc_label, text_sha256 FROM commitments WHERE superseded = 0 ORDER BY 1"):
+        for row in led.execute(sql):
+            h.update(repr(tuple(row)).encode())
+    here = Path(__file__).parent
+    for f in (CONFIG_PATH, here / "engine.py", here / "contradictions.py"):
+        h.update(Path(f).read_bytes())
+    return h.hexdigest()
 
 
 # --------------------------------------------------------------------- tools

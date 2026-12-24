@@ -497,8 +497,9 @@ def _engine_ro(engine_path: Path) -> sqlite3.Connection:
 
 
 def check_engine_current(conn: sqlite3.Connection, eng: sqlite3.Connection) -> int:
-    """The engine's ledger_max_vote_id, refusing (StaleEngineError) if it is not the
-    ledger's current max vote id."""
+    """The engine's ledger_max_vote_id, refusing (StaleEngineError) if the index was not built
+    from exactly this ledger, register and code."""
+    from .engine import source_state
     row = eng.execute("SELECT value FROM meta WHERE key='ledger_max_vote_id'").fetchone()
     cur = conn.execute("SELECT MAX(id) FROM votes").fetchone()[0]
     if row is None or str(row[0]) != str(cur):
@@ -506,6 +507,11 @@ def check_engine_current(conn: sqlite3.Connection, eng: sqlite3.Connection) -> i
             f"engine index is stale: it covers votes up to id {row[0] if row else None}, the "
             f"ledger's max vote id is {cur}. Run `glasshouse engine build`, or pass "
             "--no-derived to ship without the derived tables.")
+    built_from = eng.execute("SELECT value FROM meta WHERE key='source_state'").fetchone()
+    if built_from is None or built_from[0] != source_state(conn):
+        raise StaleEngineError("engine index is stale: votes, filings, policies, the register of "
+                               "managers or the rules changed since it was built. Run `glasshouse "
+                               "engine build`")
     return int(cur) if cur is not None else 0
 
 
@@ -712,6 +718,59 @@ def unlocked_packages(lock: Path = LOCK) -> list[str]:
     return out
 
 
+class UnfitDataError(StaleEngineError):
+    """The data itself must not be published as it is."""
+
+
+def unfit(conn: sqlite3.Connection) -> list[str]:
+    """What speaks against publishing this ledger at all."""
+    have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if missing := {*publish.PUBLIC_TABLES} - have:
+        return [f"tables are missing: {', '.join(sorted(missing))}"]
+    out = [f"{len(rows)} rows fail the check {name}, e.g. {rows[0]}"
+           for name, rows in ledger.integrity_check(conn).items() if rows and name != "quarantined"]
+    for table in ("institutions", "filings", "votes", "commitments"):
+        if not conn.execute(f"SELECT 1 FROM {table} {publish.PUBLIC_TABLES[table]} LIMIT 1").fetchone():
+            out.append(f"{table} is empty")
+    for table, col in (("filings", "source_url"), ("commitments", "url"), ("enforcement_actions", "source_url")):
+        where = publish.PUBLIC_TABLES[table] or "WHERE 1"
+        bad = conn.execute(f"SELECT {col} FROM {table} {where} AND ({col} IS NULL OR ({col} NOT LIKE "
+                           f"'https://_%._%' AND {col} NOT LIKE 'http://_%._%')) LIMIT 1").fetchone()
+        if bad:
+            out.append(f"a row of {table} has no usable web address as its source: {bad[0]!r}")
+    from .ingest.fed import may_be_a_person
+    out += [f"{name!r} in the penalty list could be a person" for (name,) in conn.execute(
+        f"SELECT company_name FROM enforcement_actions {publish.PUBLIC_TABLES['enforcement_actions']} "
+        "AND agency = 'Federal Reserve'") if may_be_a_person(name)][:3]
+    return out + unknown_code()
+
+
+def unknown_code() -> list[str]:
+    """A release names the commit that made it; with unsaved changes that would not be true."""
+    git = dataset._PINNED_GIT or dataset.git_state()
+    if not re.fullmatch(r"[0-9a-f]{40}", git["commit"] or ""):
+        return ["the commit that builds it is unknown"]
+    return ["the program has changes that are not committed"] if git["dirty"] else []
+
+
+# Nothing in the small tables is written by hand for the public, so none of this belongs there.
+_PRIVATE = re.compile(r"/Users/|/home/\w|[A-Z]:\\Users|file://|\b[\w.+-]+@[\w-]+\.[a-z]{2,}\b"
+                      r"|\+\d{2}[ \d]{9,}|\blocalhost\b|\b127\.0\.0\.1\b")
+_SCANNED_BELOW = 50_000_000
+
+
+def private_text(d: Path) -> list[str]:
+    """Local paths, mail addresses or phone numbers in the files about to be published."""
+    out = []
+    for f in sorted(d.rglob("*")):
+        if f.suffix in (".csv", ".md", ".json") and f.stat().st_size < _SCANNED_BELOW:
+            for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                if m := _PRIVATE.search(line):
+                    out.append(f"{f.relative_to(d)}:{n} {m[0]!r}")
+                    break
+    return out
+
+
 def build_release(*args, **kwargs) -> dict:
     """`_build_release` with the git state read once, when the build starts (a commit
     made during a long build must not be stamped on it)."""
@@ -746,6 +805,8 @@ def _build_release(conn: sqlite3.Connection, root: Path | str | None = None,
             f"{'; '.join(wrong[:3])}. Build the release in its own environment: python3.12 -m venv "
             ".venv-release && .venv-release/bin/pip install --require-hashes -r "
             "requirements/ci.txt && .venv-release/bin/pip install --no-deps --no-build-isolation -e .")
+    if bad := unfit(conn):
+        raise UnfitDataError("the data is not fit to publish: " + "; ".join(bad))
     blockers = ledger.promotion_blockers(conn)
     if blockers:
         raise PromotionBlockedError("legacy promotion refused: " + "; ".join(blockers))
@@ -771,9 +832,10 @@ def _build_release(conn: sqlite3.Connection, root: Path | str | None = None,
 
 def _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived, max_vote_id,
            eng_meta, pv_rows, va_rows, omitted, sn_rows, adv_ctx) -> dict:
-    d = root / f"v{version}"
-    if d.exists():            # reproducible: the dir reflects exactly this build
-        shutil.rmtree(d)
+    # Built beside an earlier bundle and put in its place only when complete and checked.
+    final = root / f"v{version}"
+    d = root / f".building-v{version}"
+    shutil.rmtree(d, ignore_errors=True)
     facts = d / "facts"
     facts.mkdir(parents=True, exist_ok=True)
 
@@ -875,14 +937,21 @@ def _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived, max_
 
     (d / "README.md").write_text(_readme(pkg, tables, version, with_sqlite))
 
+    if found := private_text(d):
+        shutil.rmtree(d)
+        raise UnfitDataError("private text in the files: " + "; ".join(found[:5]))
+
     # Manifest LAST, over everything else — checksums make the bundle verifiable
     # without trusting us (`sha256sum -c MANIFEST.sha256`).
     files = sorted(p for p in d.rglob("*") if p.is_file() and p.name != "MANIFEST.sha256")
     lines = [f"{_sha256(p)}  {p.relative_to(d)}" for p in files]
     (d / "MANIFEST.sha256").write_text("\n".join(lines) + "\n")
 
-    total = sum(p.stat().st_size for p in d.rglob("*") if p.is_file())
-    return {"version": version, "dir": str(d), "tables": tables,
+    if final.exists():
+        shutil.rmtree(final)
+    d.replace(final)
+    total = sum(p.stat().st_size for p in final.rglob("*") if p.is_file())
+    return {"version": version, "dir": str(final), "tables": tables,
             "formats": sorted(formats), "file_count": len(files) + 1,
             "bytes": total, "with_sqlite": with_sqlite}
 

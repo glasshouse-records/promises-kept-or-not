@@ -24,3 +24,4 @@ def _no_internet(monkeypatch):
     monkeypatch.setattr(sec_series, "fetch", lambda *a, **k: [])     # the SEC's series files
     from glasshouse import release
     monkeypatch.setattr(release, "unlocked_packages", lambda *a: [])   # tested in test_release_lock
+    monkeypatch.setattr(release, "unfit", lambda conn: [])             # tested in test_attack_release

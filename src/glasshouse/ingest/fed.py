@@ -36,6 +36,10 @@ _ORGANISATION = re.compile(r"banc|bank|corp|incorporated|inc\b|company|companies
                            r"|\bn\.?[av]\.?\b|^BCCI$|^morgan stanley,", re.IGNORECASE)
 
 
+def may_be_a_person(name: str) -> bool:
+    return not _ORGANISATION.search(name)
+
+
 def fetch() -> list[EnforcementAction]:
     """The Federal Reserve's whole list of today. Raises when it cannot be read whole."""
     text = http.get(CSV_URL, timeout=60).text
@@ -52,7 +56,7 @@ def fetch() -> list[EnforcementAction]:
         name, day = row["Banking Organization"], _iso(row["Effective Date"])
         # The action in the list's words, without the asides that name people.
         action = " ".join(re.sub(r"\([^)]*\)", " ", row["Action"]).split()).rstrip(".")
-        if (row["Individual"] or not _ORGANISATION.search(name) or not day or not action
+        if (row["Individual"] or may_be_a_person(name) or not day or not action
                 or action.lower().startswith("notice")):       # a notice is an accusation
             continue
         ended = _iso(row["Termination Date"])

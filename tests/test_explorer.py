@@ -36,7 +36,10 @@ def offline_vendor(monkeypatch, tmp_path):
     pinned to its own hash."""
     tgz = _fake_tarball()
     monkeypatch.setattr(explorer, "VENDOR_CACHE", tmp_path / "vendor-cache")
-    monkeypatch.setattr(explorer, "_fetch_tarball", lambda url: tgz)
+    monkeypatch.setattr(explorer, "_fetch_tarball",
+                        lambda url: b"parquet reader" if url.endswith(explorer.EXTENSION) else tgz)
+    monkeypatch.setattr(explorer, "EXTENSION_SHA256", dict.fromkeys(
+        explorer.EXTENSION_SHA256, hashlib.sha256(b"parquet reader").hexdigest()))
     monkeypatch.setattr(explorer, "DUCKDB_WASM_SHA512", _sri(tgz))
     return tgz
 
@@ -46,8 +49,14 @@ def _release(tmp_path, extra=("votes", "director_decisions", "holdings")):
     facts.mkdir(parents=True)
     for name in (*explorer.ALLOWED_TABLES, *extra):
         pq.write_table(pa.table({"x": [1, 2, 3]}), facts / f"{name}.parquet")
+    _proposals(tmp_path / "rel", [("Report on climate risk", ",climate,", 0)])
     _manifest(tmp_path / "rel")
     return tmp_path / "rel"
+
+
+def _proposals(release, rows):
+    pq.write_table(pa.table(dict(zip(("description", "themes", "oppositional"), zip(*rows, strict=True),
+                                     strict=True))), release / "facts" / "proposal_decisions.parquet")
 
 
 def _manifest(release):
@@ -103,7 +112,7 @@ def test_no_code_is_loaded_from_another_origin(tmp_path):
     assert "cdn.jsdelivr" not in html and "getJsDelivrBundles" not in html
     assert 'from "./vendor/duckdb-browser.mjs"' in html
     assert not re.search(r"<script[^>]+src=", html)
-    assert "importScripts" not in html and "createObjectURL" not in html
+    assert "importScripts" not in html
 
 
 def test_csp_allows_only_the_pages_own_code(tmp_path):
@@ -116,16 +125,54 @@ def test_csp_allows_only_the_pages_own_code(tmp_path):
     digest = base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
     assert f"'sha256-{digest}'" in csp["script-src"]
     assert "'unsafe-inline'" not in csp["script-src"] and "http" not in csp["script-src"]
-    for d in ("default-src", "connect-src", "worker-src"):
+    for d in ("default-src", "connect-src"):
         assert csp[d] == "'self'", d
+    # Only from a blob does the worker inherit this policy; from its address it has none.
+    assert csp["worker-src"] == "blob:"
     assert csp["object-src"] == "'none'" and csp["base-uri"] == "'none'"
+    assert "new Worker(URL.createObjectURL(" in html and "new Worker(bundle" not in html
+
+
+def test_the_parquet_reader_is_served_beside_the_page(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    explorer.build(_release(tmp_path), out)
+    for platform in ("wasm_eh", "wasm_mvp"):
+        assert (out / "vendor" / explorer.EXTENSION_VERSION / platform / explorer.EXTENSION).is_file()
+    assert "SET custom_extension_repository" in (out / "index.html").read_text()
+    monkeypatch.setattr(explorer, "VENDOR_CACHE", tmp_path / "empty")
+    monkeypatch.setitem(explorer.EXTENSION_SHA256, "wasm_eh", "0" * 64)
+    with pytest.raises(explorer.ExplorerBuildError, match="pinned"):
+        explorer.build(tmp_path / "rel", tmp_path / "out2")
+
+
+def test_a_release_that_counts_roll_backs_as_support_is_refused(tmp_path):
+    rel = _release(tmp_path)
+    undo = "Report on Risks of Climate Commitments: rescind the climate goals"
+    from glasshouse.engine import is_rollback
+    undo = next(t for t in (undo, "Request to cease DEI efforts", "Consider ending DEI goals in executive pay",
+                            "Rescind the racial equity audit") if is_rollback(t))
+    _proposals(rel, [(undo, ",x,", 0)])
+    _manifest(rel)
+    with pytest.raises(explorer.ExplorerBuildError, match="asks to undo"):
+        explorer.build(rel, tmp_path / "out")
+    _proposals(rel, [(undo, ",x,", 1)])
+    _manifest(rel)
+    explorer.build(rel, tmp_path / "out")
+
+
+@pytest.mark.parametrize("name", ["v2026-12-05.2", "2026-12-05", "v2026-12-06"])
+def test_a_release_cannot_borrow_another_releases_doi(tmp_path, monkeypatch, name):
+    rel = _release(tmp_path).rename(tmp_path / name)
+    monkeypatch.setattr(explorer, "_citation", lambda: {"version": "2026-12-05"})
+    with pytest.raises(explorer.ExplorerBuildError, match="CITATION.cff"):
+        explorer.build(rel, tmp_path / "out")
 
 
 def test_vendor_files_come_from_the_verified_tarball(tmp_path):
     out = tmp_path / "out"
     explorer.build(_release(tmp_path), out)
     vend = {p.name for p in (out / "vendor").iterdir()}
-    assert vend == {*explorer.VENDOR_FILES, "duckdb-browser.mjs"}
+    assert vend == {*explorer.VENDOR_FILES, "duckdb-browser.mjs", explorer.EXTENSION_VERSION}
     assert (out / "vendor" / "duckdb-eh.wasm").read_text() == "// fake duckdb-eh.wasm"
 
 
@@ -178,7 +225,7 @@ def test_catch_all_keys_come_from_engine_and_are_labelled(tmp_path):
 def test_institution_list_covers_pay_only_institutions(tmp_path):
     html = _html(tmp_path)
     assert "FROM pay_decisions" in html or "FROM pay " in html
-    assert "only say-on-pay votes on file" in html
+    assert "only say-on-pay votes" in html
 
 
 def test_inline_favicon(tmp_path):
@@ -324,3 +371,24 @@ def test_the_page_says_who_made_it_how_to_correct_it_and_what_it_collects(tmp_pa
         assert words in page, words
     licences = (tmp_path / "out/LICENCES.txt").read_text()
     assert "Stichting DuckDB Foundation" in licences and "END OF TERMS" in licences
+
+
+def test_what_is_missing_is_said_of_the_key_or_the_institution_whichever_is_true():
+    out = _run_page_code("""
+for (const s of [{decisions: 5, pay: 1, elsewhere: 5}, {decisions: 0, pay: 3, elsewhere: 1200},
+                 {decisions: 0, pay: 0, elsewhere: 7}, {decisions: 0, pay: 9, elsewhere: 0}])
+  console.log(noVotes(s) || "-");""").splitlines()
+    assert out[0] == "-"
+    assert "this adviser key, only say-on-pay votes. Other keys of this institution have 1,200" in out[1]
+    assert "say-on-pay" not in out[2] and "Other keys" in out[2]
+    assert out[3].startswith("No shareholder-proposal decision of this institution") and "what we hold" in out[3]
+
+
+def test_only_a_real_archive_is_called_an_archived_copy():
+    out = _run_page_code("""
+const u = "https://m.example/policy.pdf", sec = "https://www.sec.gov/Archives/edgar/data/1/x.htm";
+for (const x of [{orig: u, captured: "2024-01-02", wayback_timestamp: "20240102"}, {orig: u}, {source_url: sec}])
+  console.log(JSON.stringify(policyLinks(x)));""").splitlines()
+    assert "https://web.archive.org/web/20240102/https://m.example" in out[0] and "archived copy" in out[0]
+    assert "archived" not in out[1] and "may differ" in out[1]
+    assert "SEC filing" in out[2] and "may differ" not in out[2]
