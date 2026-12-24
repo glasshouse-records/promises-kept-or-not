@@ -23,7 +23,8 @@ AGENTS = ROOT / ".claude" / "agents"
 SETTINGS = ROOT / ".claude" / "settings.json"
 
 # Agents whose work involves reading text written by someone outside the project.
-READS_OUTSIDE_TEXT = ("investigative-journalist", "source-medic", "glasshouse-reviewer")
+READS_OUTSIDE_TEXT = ("investigative-journalist", "story-reviewer", "source-medic",
+                      "glasshouse-reviewer")
 MARKER = "Untrusted text"
 
 IRREPLACEABLE = ("data/glasshouse.db", "data/commitments", "data/backups")

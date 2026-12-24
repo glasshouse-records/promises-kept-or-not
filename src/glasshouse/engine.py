@@ -1743,6 +1743,7 @@ class Engine:
             else:
                 undecided[key][r["ent"]] += 1
         shared = {k: v for k, v in by_ballot.items() if len(v) >= min_managers}
+        same = defaultdict(lambda: {"rates": [], "managers": set()})
         out = defaultdict(lambda: {"shared_proposals": 0, "for": 0, "with_majority": 0,
                                    "alone_against": 0, "alone_for": 0,
                                    "split_or_unvoted_not_counted": 0,
@@ -1757,11 +1758,22 @@ class Engine:
                 o["with_majority"] += pos == maj
                 o["alone_against"] += pos == "AGAINST" and n_for == len(votes) - 1
                 o["alone_for"] += pos == "FOR" and n_for == 1
+                others = {e: x for e, x in votes.items() if e.split("/")[0] != iid.split("/")[0]}
+                if others:
+                    same[iid]["rates"].append(
+                        sum(1 for x in others.values() if x == "FOR") / len(others))
+                    same[iid]["managers"] |= {e.split("/")[0] for e in others}
             for iid, n in undecided.get(key, {}).items():
                 out[iid]["split_or_unvoted_not_counted"] += n
             for iid, n in mixed.get(key, {}).items():
                 out[iid]["mixed_not_counted"] += n
-        for o in out.values():
+        for iid, o in out.items():
+            rates = same[iid]["rates"]
+            # the only comparison over identical proposals: how the others voted on exactly
+            # the proposals this manager voted on, averaged per proposal
+            o["others_on_same_proposals"] = {
+                "proposals": len(rates), "managers": len(same[iid]["managers"]),
+                "support_rate": round(sum(rates) / len(rates), 4) if rates else None}
             o["support_rate"] = (round(o["for"] / o["shared_proposals"], 4)
                                  if o["shared_proposals"] else None)
         table = dict(sorted(out.items(), key=lambda kv: (kv[1]["support_rate"] is None,
@@ -1781,7 +1793,8 @@ class Engine:
                      "wording. Matching is strict, so some identical proposals go "
                      "unmatched; no two different proposals are merged.",
                      "Each manager's rate covers only the shared proposals IT voted on, so "
-                     "rows are comparable in kind but not over identical sets.",
+                     "rows are NOT over identical sets and neither is `peer_median`: compare "
+                     "`support_rate` with that row's `others_on_same_proposals`.",
                      "`split_or_unvoted_not_counted` proposals are outside that manager's "
                      "rate; if it is large relative to `shared_proposals`, say so."])
 

@@ -403,21 +403,41 @@ def cmd_ask(args) -> int:
     return 0
 
 
-def cmd_desk(args) -> int:
-    """Check an investigating agent's draft against the record, or list drafts."""
-    from . import desk
-    if args.action == "list":
-        for d in desk.listing():
-            mark = {True: "VERIFIED", False: "FAILED  ", None: "unchecked"}[d["verified"]]
-            print(f"  [{mark}] {d['slug']:<40} {d['claims']:>3} claims  {d['headline'][:60]}")
-        return 0
-    report = desk.verify_file(args.path)
-    for c in report["claims"]:
-        print(f"  {'ok ' if c['ok'] else 'BAD'} {c['id']:<5} {c['detail']}")
-    for pr in report["problems"]:
-        print(f"  ! {pr}")
-    print(f"\n  {'VERIFIED' if report['verified'] else 'NOT VERIFIED'} — {report['status']}")
-    return 0 if report["verified"] else 1
+def cmd_story(args) -> int:
+    """Where a story stands and the owner's steps. None of them publishes anything."""
+    from pathlib import Path
+
+    from . import story
+    try:
+        if args.step == "list":
+            for d in sorted(p.parent for p in story.DESK_DIR.glob("*/plan.json")):
+                missing = [s[0] for s in story.status(d.name) if not s[1]]
+                print(f"  {d.name:<50} {'released' if not missing else 'waits for: ' + missing[0]}")
+        elif args.step == "status":
+            steps = story.status(args.slug)
+            for name, ok, why in steps:
+                print(f"  [{'ok ' if ok else '...'}] {name:<11} {why}")
+            for flag in story.flags(args.slug):
+                print(f"  look: {flag}")
+            return 0 if all(s[1] for s in steps) else 1
+        elif args.step == "request":
+            print(story.request(args.slug))
+        elif args.step == "reply":
+            answer = Path(args.answer_file).read_text() if args.answer_file else ""
+            story.record_reply(args.slug, args.asked, args.deadline, answer, args.answered or "")
+            print("  noted")
+        elif args.step == "finish":
+            print(f"  read this file, then sign it: {story.finish(args.slug)}")
+        elif args.step == "published":
+            print("  published at: " + ", ".join(story.published(args.slug, args.url)))
+        else:
+            places = story.notice(args.slug, args.step, args.text)
+            print("  final.html now carries the notice. Sign it, then replace the text here:")
+            print("\n".join(f"  - {u}" for u in places) or "  (no place on record)")
+    except (story.StoryError, OSError) as exc:
+        print(f"  {exc}")
+        return 1
+    return 0
 
 
 def _passthrough(module: str, rest: list[str]) -> int:
@@ -426,7 +446,7 @@ def _passthrough(module: str, rest: list[str]) -> int:
     return importlib.import_module(f"glasshouse.{module}").main(rest) or 0
 
 
-_PASSTHROUGH = {("audit",): "audit", ("explore",): "explorer", ("desk", "sheet"): "desk_sheet"}
+_PASSTHROUGH = {("audit",): "audit", ("explore",): "explorer"}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -560,17 +580,21 @@ def main(argv: list[str] | None = None) -> int:
     scr.add_argument("--top", type=int, default=20, help="rows shown (JSON has all)")
     scr.add_argument("--json", help="write every candidate, all fields, to this file")
     scr.set_defaults(func=cmd_screen)
-    dk = sub.add_parser("desk", help="the desk: mechanically re-check an investigating "
-                        "agent's draft against the record (never publishes)")
-    dk_sub = dk.add_subparsers(dest="action", required=True)
-    dk_sub.add_parser("list").set_defaults(func=cmd_desk)
-    dkv = dk_sub.add_parser("verify")
-    dkv.add_argument("path")
-    dkv.set_defaults(func=cmd_desk)
-    dks = dk_sub.add_parser("sheet", add_help=False,
-                            help="one-page review sheet per draft (see desk_sheet.py)")
-    dks.add_argument("rest", nargs=argparse.REMAINDER)
-    dks.set_defaults(func=lambda a: _passthrough("desk_sheet", a.rest))
+    st = sub.add_parser("story", help="stories built from records: status and the owner's steps "
+                        "(see story.py)").add_subparsers(dest="step", required=True)
+    for step, extra in (("list", ()), ("status", ("slug",)), ("request", ("slug",)),
+                        ("finish", ("slug",)), ("published", ("slug", "url")),
+                        ("correction", ("slug", "text")), ("retraction", ("slug", "text")),
+                        ("reply", ("slug",))):
+        sp = st.add_parser(step)
+        for name in extra:
+            sp.add_argument(name)
+        if step == "reply":
+            sp.add_argument("--asked", required=True, help="day you sent the request, YYYY-MM-DD")
+            sp.add_argument("--deadline", required=True)
+            sp.add_argument("--answered", help="day the answer came")
+            sp.add_argument("--answer-file")
+        sp.set_defaults(func=cmd_story)
     for name, module, helptext in (
             ("audit", "audit", "accuracy audit: seeded sample of shipped votes checked "
              "against the SEC filings (sample / check / summary)"),

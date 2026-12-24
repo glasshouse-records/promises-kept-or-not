@@ -1,4 +1,4 @@
-"""The evidence engine and the desk that checks drafts written from it."""
+"""The evidence engine."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from glasshouse import desk, engine, ledger
+from glasshouse import engine, ledger
 
 POLICY_2023 = ("<html><body><p>We expect boards to disclose climate transition plans "
                "aligned with a 1.5 degree pathway. " + "Filler sentence number one is here. " * 8
@@ -204,111 +204,6 @@ def test_diff_ignores_footnote_renumbering(tmp_path):
     assert a == b
 
 
-# ----------------------------------------------------------------- the desk
-
-def _draft(eng, **over):
-    a, b = _readable(eng)
-    pid = eng.proposals(institution="alpha", year=2024)["result"]["shown"][0]["proposal_id"]
-    d = {"slug": "t", "headline": "Alpha's climate wording changed",
-         "headline_claims": ["c1", "c2"],
-         "standfirst": "What the archived record contains.",
-         "body": ("Alpha's 2023 policy said “We expect boards to disclose climate transition "
-                  "plans aligned with a 1.5 degree pathway.” [c1]\n\n"
-                  "That sentence is not in the version archived in 2025. [c2]\n\n"
-                  "Alpha supported 0 such proposals in 2024. [c3]\n\n"
-                  "At Exxon Mobil on 2024-05-20 it voted against. [c4]"),
-         "claims": [
-             {"id": "c1", "text": "quote", "check": {
-                 "type": "quote", "commitment_id": a,
-                 "text": "We expect boards to disclose climate transition plans aligned "
-                         "with a 1.5 degree pathway."}},
-             {"id": "c2", "text": "absent", "check": {
-                 "type": "absent", "commitment_id": b,
-                 "text": "We expect boards to disclose climate transition plans"}},
-             {"id": "c3", "text": "rate", "check": {
-                 "type": "stat", "tool": "voting_record",
-                 "args": {"institution": "alpha", "query": "climate transition"},
-                 "path": "by_year.2024.for", "equals": 0}},
-             {"id": "c4", "text": "vote", "check": {
-                 "type": "proposal", "proposal_id": pid, "institution": "alpha",
-                 "position": "AGAINST", "company": "EXXON", "meeting_date": "2024-05-20"}}],
-         "limitations": ["One proposal is an anecdote.", "Four funds only."]}
-    d.update(over)
-    return d
-
-
-def test_a_sound_draft_verifies(eng):
-    rep = desk.verify(_draft(eng), eng)
-    assert rep["verified"], rep["problems"]
-
-
-def test_a_wrong_number_fails(eng):
-    d = _draft(eng)
-    d["claims"][2]["check"]["equals"] = 1
-    assert not desk.verify(d, eng)["verified"]
-
-
-def test_a_misquote_fails(eng):
-    d = _draft(eng)
-    d["claims"][0]["check"]["text"] = "We require boards to disclose climate transition plans"
-    assert not desk.verify(d, eng)["verified"]
-
-
-def test_a_figure_without_a_claim_fails(eng):
-    d = _draft(eng)
-    d["body"] += "\n\nAlpha manages 9 trillion dollars."
-    assert any("no claim" in p for p in desk.verify(d, eng)["problems"])
-
-
-def test_motive_and_accusation_are_rejected(eng):
-    """The record shows what was said and done. It cannot show intent, and for
-    an uninsured publisher that word is the whole legal exposure."""
-    d = _draft(eng, headline="Alpha abandoned its climate promise")
-    assert any("characterisation" in p for p in desk.verify(d, eng)["problems"])
-
-
-def test_a_quotation_must_be_a_verified_quote(eng):
-    d = _draft(eng)
-    d["body"] += "\n\nIt also said “climate risk is the defining issue of our era.” [c1]"
-    assert any("not backed" in p for p in desk.verify(d, eng)["problems"])
-
-
-def test_a_draft_must_state_its_limits(eng):
-    assert not desk.verify(_draft(eng, limitations=[]), eng)["verified"]
-
-
-def test_every_paragraph_needs_a_claim_not_just_numeric_ones(eng):
-    d = _draft(eng)
-    d["body"] += "\n\nAlpha opposed nearly all such resolutions."
-    assert any("no claim" in p for p in desk.verify(d, eng)["problems"])
-
-
-def test_a_number_must_come_from_a_claim_cited_in_its_paragraph(eng):
-    """A marker in the paragraph is not enough: the figure itself has to be one
-    the cited claims actually establish."""
-    d = _draft(eng)
-    d["body"] = d["body"].replace("supported 0 such proposals in 2024",
-                                  "supported 0 of 37 such proposals in 2024")
-    assert any("37" in p for p in desk.verify(d, eng)["problems"])
-
-
-def test_a_vote_claim_checks_the_company_and_date_in_the_prose(eng):
-    d = _draft(eng)
-    d["claims"][3]["check"]["meeting_date"] = "2024-06-20"
-    assert not desk.verify(d, eng)["verified"]
-
-
-def test_the_headline_must_rest_on_claims(eng):
-    d = _draft(eng)
-    del d["headline_claims"]
-    assert any("headline" in p for p in desk.verify(d, eng)["problems"])
-
-
-def test_insinuation_is_rejected_like_accusation(eng):
-    d = _draft(eng, standfirst="Alpha quietly walked back its wording. [c1]")
-    assert any("characterisation" in p for p in desk.verify(d, eng)["problems"])
-
-
 def test_a_sliver_of_shares_the_other_way_is_not_a_split(tmp_path):
     """Second trial run: State Street showed 801 'split' proposals because each
     fund files a tiny second line (0.2-2.5% of its shares) the other way. Counting
@@ -399,15 +294,6 @@ def test_reversals_reports_direction_counts(eng):
     assert r["summary"] == {"pairs": 1, "for_to_against": 0, "against_to_for": 1}
 
 
-def test_internal_ids_do_not_back_a_number_in_prose(eng):
-    """A proposal_id of 7 must not make a stray '7' in the prose look sourced."""
-    d = _draft(eng)
-    pid = d["claims"][3]["check"]["proposal_id"]
-    d["body"] = d["body"].replace("it voted against. [c4]",
-                                  f"it voted against, one of {pid + 900} such votes. [c4]")
-    assert any(str(pid + 900) in p for p in desk.verify(d, eng)["problems"])
-
-
 # ---------------------------------------------------------------- directors
 
 def test_director_votes_count_per_nominee_not_per_fund(eng):
@@ -439,41 +325,6 @@ def test_director_votes_lists_the_nominees_with_their_source(eng):
     rows = eng.director_votes("alpha", company="exxon", position="AGAINST")["result"]
     assert len(rows) == 1 and rows[0]["nominee_item"] == "Elect Director John Poe"
     assert rows[0]["source_url"] == "https://sec.example/alpha"
-
-
-def test_a_director_claim_checks_who_where_and_when(eng):
-    row = eng.director_votes("alpha", company="exxon", position="AGAINST")["result"][0]
-    check = {"type": "director", "director_id": row["director_id"], "institution": "alpha",
-             "position": "AGAINST", "company": "Exxon", "meeting_date": "2024-05-20",
-             "nominee": "John Poe"}
-    assert desk._check(eng, check)[0]
-    assert not desk._check(eng, {**check, "nominee": "Jane Roe"})[0]
-    assert not desk._check(eng, {**check, "meeting_date": "2025-05-19"})[0]
-    assert not desk._check(eng, {k: v for k, v in check.items() if k != "nominee"})[0]
-
-
-def test_a_number_spelled_out_is_still_a_number(eng):
-    """"Three of four" slipped past a check that only looked for digits."""
-    d = _draft(eng)
-    d["body"] += "\n\nAlpha opposed three such proposals. [c3]"
-    assert any("digits" in p for p in desk.verify(d, eng)["problems"])
-
-
-def test_a_vague_quantity_is_not_a_fact(eng):
-    """"Nearly all" beside a valid claim asserts a proportion no claim checks."""
-    d = _draft(eng)
-    d["body"] += "\n\nAlpha opposed nearly all such resolutions. [c3]"
-    assert any("count" in p for p in desk.verify(d, eng)["problems"])
-    d = _draft(eng, headline="Alpha's climate support fell sharply")
-    assert any("count" in p for p in desk.verify(d, eng)["problems"])
-
-
-def test_figures_in_the_limitations_are_checked_too(eng):
-    d = _draft(eng, limitations=["Only 9 funds are on file.", "One proposal is an anecdote."])
-    assert any("limitation" in p for p in desk.verify(d, eng)["problems"])
-    d = _draft(eng, limitations=["Alpha backed 0 such proposals in 2024, a single item. [c3]",
-                                 "One proposal is an anecdote."])
-    assert desk.verify(d, eng)["verified"], desk.verify(d, eng)["problems"]
 
 
 def test_coverage_shows_filings_per_season_so_a_partial_season_is_visible(eng):
@@ -511,31 +362,6 @@ def test_director_panel_holds_the_companies_constant(eng):
     assert w24["companies_with_opposition"] == 1 and w25["companies_with_opposition"] == 0
     assert w24["opposed"] == 1 and w24["nominees"] == 2
     assert r["opposed_in_first_and_last"] == 0
-
-
-def test_a_claim_id_of_the_wrong_shape_is_named_as_such(eng):
-    d = _draft(eng)
-    d["claims"][2]["id"] = "rate"
-    d["body"] = d["body"].replace("[c3]", "[rate]")
-    assert any("claim id 'rate'" in p for p in desk.verify(d, eng)["problems"])
-
-
-def test_a_date_in_the_prose_must_be_a_date_the_claims_carry(eng):
-    """'2024-05-20' was checked as the loose numbers 2024, 5 and 20."""
-    d = _draft(eng)
-    d["body"] = d["body"].replace("on 2024-05-20 it voted", "on 2024-05-02 it voted")
-    d["claims"][2]["check"]["args"]["since"] = "2024-01-02"     # a stray 2 to borrow
-    assert any("date 2024-05-02" in p for p in desk.verify(d, eng)["problems"])
-
-
-def test_thousands_separators_are_read_as_one_number(eng):
-    assert desk._numbers("opposed 3,229 of 12,400.5 items, then 4, 5") == [
-        "3229", "12400.5", "4", "5"]
-
-
-def test_limitations_may_not_characterise_either(eng):
-    d = _draft(eng, limitations=["Alpha misled nobody on record.", "One proposal only."])
-    assert any("characterisation" in p for p in desk.verify(d, eng)["problems"])
 
 
 def test_a_filtered_diff_says_what_the_filter_can_hide(eng):
@@ -736,62 +562,6 @@ def test_fund_votes_names_the_series_by_its_latest_filing(eng):
     w.commit()
     assert {ln["fund_series_name"]
             for ln in eng.fund_votes(pid)["result"]["lines"]} == {None}
-
-
-def _problems(eng, body, **over):
-    d = _draft(eng, body=body, **over)
-    return desk.verify(d, eng)["problems"]
-
-
-def test_majority_governance_terms_of_art_are_not_vague(eng):
-    base = ("Alpha's 2023 policy said “We expect boards to disclose climate transition "
-            "plans aligned with a 1.5 degree pathway.” [c1]\n\n"
-            "That sentence is not in the version archived in 2025. [c2]\n\n"
-            "Alpha supported 0 such proposals in 2024. [c3]\n\n")
-    tail = "At Exxon Mobil on 2024-05-20 it voted against {} [c4]"
-    for ok in ("a majority vote standard.", "a majority-vote standard.",
-               "a majority voting standard.", "a majority voting policy.",
-               "a majority voting requirement.", "a majority of votes cast standard.",
-               "a supermajority."):
-        assert not any("vague" in p for p in _problems(eng, base + tail.format(ok))), ok
-    for bad in ("the majority of proposals.", "a majority of managers.",
-                "it after a majority of votes cast by its funds opposed the proposal.",
-                "it after the majority vote of its funds went against it.",
-                "majority voting.", "a majority-vote rule."):
-        assert any("vague" in p for p in _problems(eng, base + tail.format(bad))), bad
-
-
-def test_straight_quote_with_a_stray_inch_mark_is_checked_not_mispaired(eng):
-    q = ("We expect boards to disclose climate transition plans aligned with a 1.5 "
-         "degree pathway.")
-    body = ('Alpha\'s 2023 policy said "' + q + '" [c1]\n\n'
-            "That sentence is not in the version archived in 2025. [c2]\n\n"
-            "Alpha supported 0 such proposals in 2024. [c3]\n\n"
-            "At Exxon Mobil on 2024-05-20 it voted against. [c4]")
-    assert _problems(eng, body) == []
-    # an inch mark makes the straight quotes odd: refuse to guess a pairing, so a
-    # fabricated quote cannot hide behind it and a genuine one is not misread
-    stray = body.replace("Alpha's", 'A 6" gap: Alpha\'s', 1)
-    probs = _problems(eng, stray)
-    assert any("odd number of straight" in p for p in probs)
-    assert not any("not backed" in p for p in probs)
-    # mixed curly and straight in one paragraph: each kind pairs with its own
-    mixed = body.replace(f'"{q}"', f'“{q}” and, as the "short phrase" shows,')
-    assert _problems(eng, mixed) == []
-
-
-def test_a_quotation_must_be_backed_by_a_claim_that_paragraph_cites(eng):
-    q = ("We expect boards to disclose climate transition plans aligned with a 1.5 "
-         "degree pathway.")
-    body = ("Alpha's 2023 policy said something. [c1]\n\n"
-            f"The wording “{q}” appears elsewhere. [c3]\n\n"
-            "That sentence is not in the version archived in 2025. [c2]\n\n"
-            "At Exxon Mobil on 2024-05-20 it voted against. [c4]")
-    assert any("not backed" in p for p in _problems(eng, body))
-
-
-def test_standing_limitations_say_paragraph_relevance_is_unchecked():
-    assert any("relevan" in s.lower() for s in desk.STANDING_LIMITATIONS)
 
 
 # ------------------------------------------------------------ which adviser votes
@@ -998,29 +768,6 @@ def test_args_roundtrip_through_call(duo, monkeypatch):
     env = duo.director_record("delta", adviser="AAA")
     monkeypatch.setattr(engine, "Engine", lambda: duo)
     assert engine.call("director_record", **env["args"])["result"] == env["result"]
-
-
-def test_a_draft_stat_on_a_multi_adviser_institution_must_name_the_adviser(duo):
-    unscoped = {"type": "stat", "tool": "director_record", "path": "overall.for",
-                "args": {"institution": "delta"}, "equals": 1}
-    ok, why = desk._check(duo, unscoped)
-    assert not ok and "adviser" in why
-    scoped = {**unscoped, "args": {"institution": "delta", "adviser": "AAA"}}
-    assert desk._check(duo, scoped)[0]
-    refused = {**scoped, "tool": "say_vs_do", "path": "0", "args": {"institution": "delta",
-                                                                     "query": "diversity"}}
-    ok, why = desk._check(duo, refused)
-    assert not ok and "adviser" in why
-
-
-def test_a_draft_vote_claim_must_name_the_adviser_of_the_item(duo):
-    pid = duo.proposals(institution="delta", adviser="BBB")["result"]["shown"][0]["proposal_id"]
-    claim = {"type": "proposal", "proposal_id": pid, "institution": "delta",
-             "position": "AGAINST", "company": "EXXON", "meeting_date": "2024-05-20"}
-    ok, why = desk._check(duo, claim)
-    assert not ok and "adviser" in why
-    assert desk._check(duo, {**claim, "adviser": "BBB"})[0]
-    assert not desk._check(duo, {**claim, "adviser": "AAA"})[0]
 
 
 def test_a_free_text_adviser_label_alone_never_splits_a_group(tmp_path):
@@ -1291,9 +1038,6 @@ def test_policy_in_force_with_nothing_in_force_is_citable(tmp_path):
     assert r["versions"] == [] and r["none_in_force"] is True and r["reason"]
     full = e.policy_in_force("g", "2025-01-01", adviser="OLD")["result"]
     assert full["none_in_force"] is False and len(full["versions"]) == 1
-    stat = {"type": "stat", "tool": "policy_in_force", "path": "none_in_force", "equals": True,
-            "args": {"institution": "g", "date": "2025-01-01", "adviser": "NEW"}}
-    assert desk._check(e, stat)[0]
 
 
 # -- item 3: unlabelled lines are a group of their own
@@ -1424,59 +1168,6 @@ def test_isin_country_accepts_only_real_iso_codes():
         assert engine.isin_country([notcountry + "0000000010"]) is None, notcountry
 
 
-# -- items 6, 7: desk
-
-def test_an_unclosed_curly_quote_is_a_problem_like_an_odd_straight_quote(eng):
-    quotes, rest, ok = desk._quotations("He wrote “a long sentence that never closes here.")
-    assert ok is False
-    assert desk._quotations("He wrote “short” and “another one that is long enough to count.”"
-                            )[2] is True
-    body = ("Alpha's 2023 policy said “We expect boards to disclose climate transition plans "
-            "aligned with a 1.5 degree pathway. [c1]\n\n"
-            "That sentence is not in the version archived in 2025. [c2]\n\n"
-            "Alpha supported 0 such proposals in 2024. [c3]\n\n"
-            "At Exxon Mobil on 2024-05-20 it voted against. [c4]")
-    assert any("unclosed curly" in p for p in _problems(eng, body))
-
-
-def test_a_claim_cannot_point_at_a_list_row_by_position(eng):
-    ballot = eng.ballot(eng.proposals(institution="alpha", year=2024
-                                      )["result"]["shown"][0]["proposal_id"])["result"]
-    pid = ballot[0]["proposal_id"]
-    stat = {"type": "stat", "tool": "ballot", "args": {"proposal_id": pid},
-            "equals": ballot[0]["position"]}
-    with pytest.raises(KeyError, match=r"Select the row by key"):
-        desk._check(eng, {**stat, "path": "0.position"})
-    row = next(r for r in ballot if r["institution"] == "alpha")
-    ok, detail = desk._check(eng, {**stat, "path": "[institution=alpha].position",
-                                   "equals": row["position"]})
-    assert ok, detail
-    # a key that matches no row, or several, is refused rather than guessed
-    with pytest.raises(KeyError, match="no row"):
-        desk._check(eng, {**stat, "path": "[institution=nobody].position"})
-    # and verify() reports a positional claim as a failed claim, not a crash
-    d = _draft(eng)
-    d["claims"][2]["check"] = {**stat, "path": "0.position"}
-    assert any(p.startswith("claim c3 failed") and "Select the row by key" in p
-               for p in desk.verify(d, eng)["problems"])
-
-
-def test_dig_selects_list_rows_by_key_and_still_walks_dicts_and_scalar_lists():
-    obj = {"rows": [{"institution": "a", "adviser": "X", "v": 1},
-                    {"institution": "a", "adviser": "Y", "v": 2},
-                    {"institution": "b", "adviser": "X", "v": 3}],
-           "by_year": {2024: {"for": 5}}, "words": ["p", "q"], "dotted": [{"k": "1.5", "v": 9}]}
-    assert desk._dig(obj, "rows.[institution=a,adviser=Y].v") == 2
-    assert desk._dig(obj, "rows[institution=b].v") == 3
-    assert desk._dig(obj, "by_year.2024.for") == 5
-    assert desk._dig(obj, "words.1") == "q"
-    assert desk._dig(obj, "dotted.[k=1.5].v") == 9
-    with pytest.raises(KeyError, match="2 rows"):
-        desk._dig(obj, "rows.[institution=a].v")
-    with pytest.raises(KeyError, match="key"):
-        desk._dig(obj, "rows.0.v")
-
-
 # ------------------------------------------------- coding shift: withhold vs abstain
 
 @pytest.fixture()
@@ -1583,24 +1274,6 @@ def test_director_peers_adviser_is_strict(shifted):
 def test_peers_scopes_to_one_institution(eng):
     one = eng.peers(query="climate transition", min_managers=2, institution="gamma")["result"]
     assert list(one["managers"]) == ["gamma"]
-
-
-def test_the_desk_requires_non_support_beside_opposed_when_coding_shifted(shifted):
-    def claim(cid, path, eq):
-        return {"id": cid, "text": "x", "check": {
-            "type": "stat", "tool": "director_record", "args": {"institution": "alpha"},
-            "path": path, "equals": eq}}
-    base = {"slug": "t", "headline": "Alpha 2024 opposed 40 nominees", "headline_claims": ["c1"],
-            "standfirst": "The record.",
-            "claims": [claim("c1", "by_year.2024.opposed", 40),
-                       claim("c2", "by_year.2024.not_supported", 40)],
-            "limitations": ["One filer.", "Two years."]}
-    bad = desk.verify({**base, "body": "Alpha opposed 40 nominees in 2024. [c1]\n\n"
-                       "Alpha did not support 40 nominees in 2024. [c2]"}, shifted)
-    assert any("c1" in p and "not_supported" in p for p in bad["problems"])
-    good = desk.verify({**base, "body": "Alpha opposed 40 nominees in 2024, and did not "
-                        "support 40. [c1] [c2]"}, shifted)
-    assert not any("not_supported" in p for p in good["problems"])
 
 
 def test_coding_shift_flags_abstain_that_disappears_even_when_its_share_is_small():
@@ -1722,12 +1395,6 @@ def test_peers_peer_median_is_citable_and_follows_the_s3_definition(eng, monkeyp
     monkeypatch.setattr(screens, "MIN_OVERLAP", 2)
     assert eng.peers(query="climate transition",
                      min_managers=2)["result"]["peer_median"]["rate"] is None
-    # desk verify cites peers→peer_median.rate
-    monkeypatch.setattr(screens, "MIN_OVERLAP", 1)
-    ok, detail = desk._check(eng, {"type": "stat", "tool": "peers", "path": "peer_median.rate",
-                                   "args": {"query": "climate transition", "min_managers": 2},
-                                   "equals": 1.0})
-    assert ok and "peer_median.rate = 1.0" in detail
 
 
 def test_peer_median_excludes_catch_alls_and_counts_a_firm_once(eng, monkeypatch):

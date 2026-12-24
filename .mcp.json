@@ -2,7 +2,11 @@
   "mcpServers": {
     "glasshouse-engine": {
       "command": ".venv/bin/python",
-      "args": ["-m", "glasshouse.engine_mcp"]
+      "args": ["-m", "glasshouse.engine_mcp", "writer"]
+    },
+    "glasshouse-review": {
+      "command": ".venv/bin/python",
+      "args": ["-m", "glasshouse.engine_mcp", "reviewer"]
     }
   }
 }

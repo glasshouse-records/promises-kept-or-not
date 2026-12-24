@@ -1,7 +1,7 @@
 """Screens over the evidence engine (roadmap 3b-b; spec docs/research/insight-rubric.md).
 
 A screen turns the engine's proposal-level index into ranked LEADS. Nothing here is a
-finding: every candidate goes to the investigative-journalist, `desk verify` and the owner.
+finding: every candidate goes to the investigative-journalist, the story-reviewer and the owner.
 Read-only: the engine is opened read-only and nothing is written.
 
 Rules from the rubric, enforced here:
@@ -50,6 +50,12 @@ includes them. Windows over GAP_DAYS (no capture for over a year) are never used
 whose advisers differ is only ever paired adviser by adviser; a version without an
 adviser there is unpaired and skipped.
 
+Chance. Looking at hundreds of managers, themes and years, some stand out by luck. Every
+candidate carries `chance`: how many candidates at least this strong the screen would show if
+nobody differed from their peers (the tail probability of the gap for that many ballots, times
+`n_tested`, the comparisons the screen made; capped at 1). Above CHANCE_LIMIT the printout says
+"may be chance". It treats ballots as independent; they are not, so luck does better than this.
+
 S1 walk-back. For consecutive readable versions A -> B of one document (one adviser),
 `policy_diff` gives the removed sentences. A removed sentence mentioning theme T
 (contradictions.THEMES commitment words) is a removal unless an added sentence is a near
@@ -90,6 +96,7 @@ S5_DIFFERS_PP = 15.0
 ES_THEMES = ("climate", "nature", "human-rights", "labor-rights", "board-diversity")
 
 MIN_MATCH_RATE = 0.5
+CHANCE_LIMIT = 0.05
 
 # Adviser keys that are catch-all buckets, not a manager: never a peer, never a comparison
 # group, never an entity. (engine.UNLABELLED, engine.EXTERNAL, and the config key UNRESOLVED.)
@@ -199,7 +206,7 @@ def _vs_peers(ent: str, ballots: set, by_ent: dict) -> tuple[float, float, int]:
 
 def s3_peer_outliers(eng: engine.Engine, year: int | None = None,
                     include_ambiguous: bool = False) -> dict:
-    out, low_match = [], []
+    out, low_match, n_tested = [], [], 0
     firm_keys = _firm_keys(eng)
     catch_pids, catch_ents, amb_pids, dup_dropped = set(), set(), set(), []
     # proposal ids of share-class rows folded into their ballot, and of MIXED ballots: sets,
@@ -267,6 +274,7 @@ def s3_peer_outliers(eng: engine.Engine, year: int | None = None,
                 rate, med, n_peers = _vs_peers(ent, allb, by_ent)
                 if n_peers < MIN_PEERS:
                     continue
+                n_tested += 1
                 gap = (rate - med) * 100
                 if abs(gap) < GAP_PP:
                     continue
@@ -307,6 +315,7 @@ def s3_peer_outliers(eng: engine.Engine, year: int | None = None,
     for lst in (out, low_match):
         lst.sort(key=lambda c: (-c["score"], c["entity"], c["theme"], c["year"]))
     return {"screen": "S3", "year": year, "candidates": out, "matched_funds": [],
+            "n_tested": n_tested,
             "low_match": low_match, "excluded_catch_all": len(catch_pids),
             "excluded_catch_all_entities": len(catch_ents),
             "n_ambiguous_excluded": len(amb_pids),
@@ -579,6 +588,7 @@ def s5_esg_funds(eng: engine.Engine, year: int | None = None,
                     out.append(row)
     out.sort(key=lambda c: (-c["score"], c["entity"], c["series_id"], c["theme"], c["year"]))
     return {"screen": "S5", "year": year, "candidates": out, "matched_funds": matched,
+            "n_tested": len(out),
             "summary": _s5_summary(out), "n_collapsed_duplicates": collapsed_total,
             "excluded_catch_all": len(catch_pids),
             "excluded_catch_all_entities": len(catch_ents),
@@ -730,7 +740,7 @@ def s2_say_vs_do(eng: engine.Engine, year: int | None = None,
     firm_keys = _firm_keys(eng)
     peer_stats = {"collapsed": 0, "mixed": 0, "catch": set(), "amb": set()}
     theme_bks: dict = {}
-    n_no_control = 0
+    n_no_control = n_tested = 0
     for iid, adv, sc in groups:
         ent = f"{iid}/{adv}" if adv else iid
         for theme in S2_FTS:
@@ -784,6 +794,7 @@ def s2_say_vs_do(eng: engine.Engine, year: int | None = None,
                     continue
                 n_for = sum(1 for b in dec if b["position"] == "FOR")
                 n_against = n - n_for
+                n_tested += 1
                 rate = n_for / n
                 if rate > S2_MAX_RATE:
                     continue
@@ -837,7 +848,7 @@ def s2_say_vs_do(eng: engine.Engine, year: int | None = None,
                                   + (f" adviser={sc}" if sc else "")]})
     out.sort(key=lambda c: (-c["score"], c["entity"], c["theme"], c["version_id"]))
     return {"screen": "S2", "year": year, "candidates": out, "matched_funds": [],
-            "n_stance_versions": n_stance, "n_archive_gap_excluded": n_gap,
+            "n_tested": n_tested, "n_stance_versions": n_stance, "n_archive_gap_excluded": n_gap,
             "n_no_peer_control": n_no_control,
             "n_unpaired_skipped": unpaired,
             "excluded_catch_all": len(catch_pids), "excluded_catch_all_entities": len(catch_ents),
@@ -1043,7 +1054,7 @@ def s1_walk_back(eng: engine.Engine, year: int | None = None,
                         + (f" adviser={sc}" if sc else "")]})
     out.sort(key=lambda c: (-c["score"], c["entity"], c["theme"], c["to_version"]))
     return {"screen": "S1", "year": year, "candidates": out, "matched_funds": [],
-            "n_version_pairs": n_pairs, "n_archive_gap_excluded": n_gap,
+            "n_tested": n_pairs * len(POLICY_THEMES), "n_version_pairs": n_pairs, "n_archive_gap_excluded": n_gap,
             "n_unpaired_skipped": n_unpaired, "n_reflowed_not_removed": n_reflow,
             "excluded_catch_all": len(stats["catch"]),
             "excluded_catch_all_entities": len(stats.get("catch_ents", ())),
@@ -1206,7 +1217,7 @@ def s4_unexplained_shift(eng: engine.Engine, year: int | None = None,
     out.sort(key=lambda c: (-c["score"], c["entity"], c["theme"], c["season_b"]))
     gaps.sort(key=lambda c: (-c["score"], c["entity"], c["theme"], c["season_b"]))
     return {"screen": "S4", "year": year, "candidates": out, "matched_funds": [],
-            "archive_gap": gaps, "n_archive_gap": len(gaps), "n_season_pairs": n_pairs,
+            "archive_gap": gaps, "n_archive_gap": len(gaps), "n_season_pairs": n_pairs, "n_tested": n_pairs,
             "n_policy_version_in_range": n_explained, "n_non_iso_date_ballots": n_bad_date,
             "excluded_catch_all": len(stats["catch"]),
             "excluded_catch_all_entities": len(stats.get("catch_ents", ())),
@@ -1502,6 +1513,23 @@ SCREENS = {"S3": s3_peer_outliers, "S5": s5_esg_funds, "S2": s2_say_vs_do,
            "S1": s1_walk_back, "S4": s4_unexplained_shift, "S6": s6_internal_split}
 
 
+def chance(c: dict, n_tested: int) -> float | None:
+    """Expected number of candidates this strong if nobody differed from their peers."""
+    def var(rate: float, n: int) -> float:
+        p = (rate * n + 1) / (n + 2)               # never 0: two extreme rates can be luck too
+        return p * (1 - p) / n
+    if c["screen"] == "S6":
+        return None                                # a count of split items, not a comparison
+    if c["screen"] in ("S1", "S4"):
+        a, b = ("before", "after") if c["screen"] == "S1" else ("a", "b")
+        v = var(c[f"rate_{a}"], c[f"n_{a}"]) + var(c[f"rate_{b}"], c[f"n_{b}"])
+    else:
+        n = c.get("n_shared", c["n_ballots"])
+        v = max(var(c["peer_median"], n), var(c.get("entity_rate_shared", c["entity_rate"]), n))
+    tail = math.erfc(abs(c["gap_pp"]) / 100 / math.sqrt(2 * v))
+    return min(1.0, tail * max(n_tested, 1))
+
+
 def run(eng: engine.Engine, which: str = "all", year: int | None = None,
         include_ambiguous: bool = False) -> dict:
     names = list(SCREENS) if which.lower() == "all" else [which.upper()]
@@ -1512,6 +1540,8 @@ def run(eng: engine.Engine, which: str = "all", year: int | None = None,
     for n in names:
         r = SCREENS[n](eng, year=year, include_ambiguous=include_ambiguous)
         r["n_candidates"] = len(r["candidates"])
+        for c in r["candidates"]:
+            c["chance"] = chance(c, r.get("n_tested", 0))
         res[n] = r
     return res
 
@@ -1609,6 +1639,14 @@ def render(res: dict, top: int | None = None) -> str:
         shown = r["candidates"][:top] if top else r["candidates"]
         lines.append(f"== {n}: {r['n_candidates']} candidates (leads, not findings)"
                      f"{'; showing top ' + str(len(shown)) if shown else ''}")
+        weak = [c for c in r["candidates"] if (c.get("chance") or 0) > CHANCE_LIMIT]
+        if "n_tested" in r:
+            lines.append(f"{r['n_tested']} comparisons made; {len(weak)} of the "
+                         f"{r['n_candidates']} candidates may be chance (see each row)")
+        for c in shown:
+            if c in weak:
+                lines.append(f"   may be chance: {_ent_label(c)} {c['theme']} {c['year']} "
+                             f"(luck alone would show about {c['chance']:.2g} like it)")
         if r.get("summary"):
             lines.append(r["summary"])
         ne = r.get("excluded_catch_all_entities")

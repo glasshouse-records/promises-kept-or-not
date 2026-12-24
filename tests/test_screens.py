@@ -1333,8 +1333,7 @@ def test_policy_flag_quotes_latest_sentence_and_version():
     assert screens.policy_divergence(Empty(), "hh", None)["policy_allows_divergence"] is False
 
 
-def test_fund_split_tool_matches_s6_and_is_citable(tmp_path):
-    from glasshouse import desk
+def test_fund_split_tool_matches_s6(tmp_path):
     eng = _s6_multi(tmp_path, "s6fs", [("Acme Growth Fund", "FOR"), ("Acme Value Fund", "AGAINST"),
                                        ("Acme Core Fund", "AGAINST")])
     assert "fund_split" in engine.TOOLS and "fund_split" in engine.VOTE_TOOLS
@@ -1345,14 +1344,6 @@ def test_fund_split_tool_matches_s6_and_is_citable(tmp_path):
     assert env["caveats"] and env["tool"] == "fund_split"
     [r] = [c for c in screens.s6_internal_split(eng)["candidates"] if c["theme"] == "climate"]
     assert r["n_split"] == e["n_split"] and r["n_ballots"] == e["n_ballots"]
-    ok, msg = desk._check(eng, {"type": "stat", "tool": "fund_split",
-                                "args": {"institution": "hh", "theme": "climate"},
-                                "path": "entities.hh.series.S0.for", "equals": 35})
-    assert ok, msg
-    ok, _ = desk._check(eng, {"type": "stat", "tool": "fund_split",
-                              "args": {"institution": "hh", "theme": "climate"},
-                              "path": "entities.hh.series.S0.for", "equals": 34})
-    assert not ok
 
 
 def test_divergence_clause_rejects_vote_differently_from_recommendation():
@@ -1531,3 +1522,27 @@ def test_s5_mixed_is_named_for_what_it_counts(tmp_path):
     assert "mixed_series_ballots" in res and "mixed" not in res
     text = screens.render({"S5": res | {"n_candidates": 0}})
     assert "MIXED series-ballots" in text
+
+
+def test_luck_is_named_as_luck():
+    """Among 300 firms that all vote by the same coin, screens must not present a discovery;
+    a firm that really differs must still stand out."""
+    import random
+    rng = random.Random(7)
+
+    def row(n, rate):
+        mine = sum(rng.random() < rate for _ in range(n)) / n
+        return {"screen": "S3", "n_ballots": n, "entity_rate": mine, "peer_median": 0.5,
+                "gap_pp": (mine - 0.5) * 100}
+    flagged = false_finds = 0
+    for _ in range(100):                                         # 100 whole screen runs
+        rows = [c for c in (row(rng.choice((30, 60, 120)), 0.5) for _ in range(300))
+                if abs(c["gap_pp"]) >= screens.GAP_PP]
+        flagged += len(rows)
+        false_finds += any(screens.chance(c, 300) <= screens.CHANCE_LIMIT for c in rows)
+    assert flagged > 1000                                        # luck alone fills the list
+    assert false_finds <= 10                                     # and is told apart
+    assert screens.chance({"screen": "S3", "n_ballots": 60, "entity_rate": 0.05,
+                           "peer_median": 0.6, "gap_pp": -55.0}, 300) < 0.001
+    small = {"screen": "S4", "n_a": 30, "n_b": 30, "rate_a": 0.6, "rate_b": 0.33, "gap_pp": -27.0}
+    assert screens.chance(small, 200) > screens.CHANCE_LIMIT
