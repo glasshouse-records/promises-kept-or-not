@@ -213,7 +213,7 @@ def plans(eng) -> dict[str, tuple[list, dict]]:
     return {
         "opposer": ([_record("opposer"), one_vote("opposer")],
                     {"says": ["0 for, 24 against", "0.0% were for", "One vote does not show",
-                              "Different ballots: not ruled out"]}),
+                              "of the other managers that voted were for"]}),
         "dropped": ([of("removed", "dropped")],
                     {"says": ["is in none of the 1 later archived version",
                               "does not show that the policy changed"]}),
@@ -223,8 +223,7 @@ def plans(eng) -> dict[str, tuple[list, dict]]:
                       {"says": ["0 against, 24 abstained", "24 neither"], "never": ["%"]}),
         "protector": ([_record("protector")], {"refused": "no such vote"}),
         "tiny": ([_record("tiny")], {"says": ["Small numbers: not ruled out"], "never": ["%"]}),
-        "crowd": ([{"type": "peers", "institution": "crowd", "theme": "climate"}],
-                  {"says": ["(0.0%)", "on average 0.0% of the other managers"]}),
+        "crowd": ([_record("crowd")], {"says": ["(0.0%)", "on average 0.0% of the other managers"]}),
         "mixedhouse": ([_record("mixedhouse", adviser="SOUTH"), of("policy", "mixedhouse")],
                        {"refused": "one manager and one adviser"}),
         "latecomer": ([of("said_and_voted", "latecomer", theme="climate")], {"refused": "too few"}),

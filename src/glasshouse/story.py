@@ -32,6 +32,7 @@ No code here or anywhere else in this project can publish or send anything.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import html
 import json
@@ -526,6 +527,7 @@ def _build_into(out: dict, plan: dict, eng) -> None:
             out["problems"].append(f"fact {n}: {exc}")
     if out["problems"]:
         return
+    facts = _with_peers(eng, facts)
     if len({(f.institution, f.adviser) for f in facts}) > 1:
         raise StoryError("all facts must be about one manager and one adviser: use `peers` to "
                          "compare. Two managers side by side vote on different things")
@@ -552,6 +554,20 @@ def _build_into(out: dict, plan: dict, eng) -> None:
         ("What this does not show", [(x, []) for x in dict.fromkeys(
             [*(x for f in facts for x in f.limits),
              "Nothing here says that a rule or a promise was broken."])])]
+
+
+def _with_peers(eng, facts: list[Fact]) -> list[Fact]:
+    """What other managers did on the same proposals stands beside every record on a theme, asked
+    for or not: "0 for, 24 against" means little where everybody voted against."""
+    out, compared = [], {f.theme for f in facts if f.kind == "peers"}
+    for f in facts:
+        out.append(f)
+        if f.kind in ("record", "said_and_voted") and f.theme and f.theme not in compared:
+            compared.add(f.theme)
+            with contextlib.suppress(StoryError):       # too few shared: the text says "not ruled out"
+                out.append(_peers(eng, {"institution": f.institution, "theme": f.theme,
+                                        **({"adviser": f.adviser} if f.adviser else {})}))
+    return out
 
 
 def _explanations(eng, facts: list[Fact]) -> list[str]:
