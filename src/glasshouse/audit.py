@@ -470,7 +470,7 @@ def render_accuracy(s: dict, dir_name: str) -> str:
     sz = s.get("sizes", {})
     labels_sentence = (
         f"Separately, {sz['labels']} adviser attributions (\"this line belongs to adviser group X\") "
-        "were sampled and a human judged the evidence the registry cites for each."
+        "were sampled and a reviewer judged the evidence the registry cites for each."
         if sz.get("labels") else
         "Adviser attributions (which voting adviser a line belongs to) were not sampled in this run.")
     return f"""# Measured accuracy of the published votes

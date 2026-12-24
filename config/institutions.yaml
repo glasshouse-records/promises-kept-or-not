@@ -5958,7 +5958,7 @@ institutions:
       - "Keyed RUSSELL, per registrant, from the EDGAR filing date of the earliest SAI read (RIC 2021-03-01, RIF 2021-04-30, ETF trust 2025-04-01); earlier meetings stay unlabelled. The funds are multi-manager, but RIM votes under its own Proxy Voting Policies and Guidelines (a proxy administrator executes under them); no SAI says a money manager votes, so there is no EXTERNAL series rule."
       - "Duplicate filings: the 2024-08-27 RIC N-PX were filed three times (0001021408-24-005072, -005073, -005074, identical 14-series documents) and twice (-005078, -005079, identical 3-series documents); dedupe must run after ingest."
       - "Not ingested (left out): Russell Investment Management LLC (1415227) and its affiliates' institutional-manager notice reports, and the legacy-.txt N-PX before 2024 (not ingested without --legacy)."
-      - "Policy text: the Guidelines PDF on russellinvestments.com answers honest clients with 200 and robots.txt does not disallow it; it carries a 'may not be reproduced' copyright legend (decision for the owner). The 2021-2025 SAIs only point to the website; the 2026 SAIs print the Guidelines as Appendix B."
+      - "Policy text: the Guidelines PDF on russellinvestments.com answers honest clients with 200 and robots.txt does not disallow it; it carries a 'may not be reproduced' copyright legend; no text is published, only dates, links and hashes. The 2021-2025 SAIs only point to the website; the 2026 SAIs print the Guidelines as Appendix B."
     commitments:
       - label: russell-proxy-voting-policies-and-guidelines
         url: "https://russellinvestments.com/-/media/files/us/corporate/russell-investments-proxy-voting-guidelines.pdf"

@@ -29,8 +29,13 @@ cd data/releases/v$(date +%F) && sha256sum -c MANIFEST.sha256 && cd -
 cat data/releases/v$(date +%F)/DATASHEET.md
 ```
 
-Edit [`.zenodo.json`](../.zenodo.json): set `creators[].name` ("Family, Given"),
-add `orcid` / `affiliation` if you have them, and confirm `version`.
+Edit [`.zenodo.json`](../.zenodo.json): the counts, the corrections and `version`. The creator stays
+"Glasshouse": no personal name, ORCID or affiliation. Zenodo also shows the name of the uploading
+account, so check the account's public profile first.
+
+Before the first corrected version: `python scripts/correct_ledger.py`, read what it reports, then
+the same with `--use`, with no other program using the ledger. It works on a copy and swaps the
+copy in only if every check passes.
 
 ---
 
@@ -52,17 +57,18 @@ up to 50 GB per record. This is the canonical path for a citable dataset.
    "all versions" one) when you cite — later releases become new versions under it.
 5. Put the DOI in `README.md` (the "Cite it" section) and in future releases'
    `README.md` template (`src/glasshouse/release.py:_readme`).
+6. Add the version and the sha256 of its `MANIFEST.sha256` to `config/published_releases.yaml`.
+   From then on that version cannot be rebuilt here, and the explorer shows its DOI only beside
+   exactly these files.
 
 ---
 
-## 2. Publish the code repository (optional)
+## 2. The code repository
 
-```sh
-gh auth login                                    # one-time
-gh repo create glasshouse --public --source . --remote origin --push
-```
+It is public at github.com/glasshouse-records/promises-kept-or-not. Before any push, once per
+clone: `python3 scripts/push_guard.py install`. It refuses a push that would reveal who runs this.
 
-Then, if you want each tagged release archived to Zenodo automatically:
+If you want each tagged release archived to Zenodo automatically:
 
 1. Enable the repo at https://zenodo.org/account/settings/github/ (flip the
    switch for `glasshouse`).
@@ -72,7 +78,7 @@ Then, if you want each tagged release archived to Zenodo automatically:
      --notes "Dataset + code snapshot. See DATASHEET.md for coverage."
    ```
    Note: the GitHub-Zenodo integration archives the *repo* (code), not the
-   gitignored 236 MB data bundle. For the **data** DOI, use the manual Zenodo
+   gitignored data bundle (several gigabytes). For the **data** DOI, use the manual Zenodo
    deposit in step 1. You can also attach bundle files to the GitHub release:
    ```sh
    gh release upload v$(date +%F) data/releases/v$(date +%F)/facts/votes.parquet
@@ -83,7 +89,7 @@ Then, if you want each tagged release archived to Zenodo automatically:
 ## What stays private regardless
 
 - Withdrawn penalty rows and every source outside the two official lists.
-- Votes read by one parser only.
+- Lines of the 2022-23 text filings that two parsers did not both read the same way.
 - Policy documents (copyright): only dates, links and hashes are published.
 - Stories, drafts and everything in `data/desk/`.
 
@@ -97,14 +103,15 @@ checklist.
 2. `sha256sum -c MANIFEST.sha256` → verify.
 3. New Zenodo version under the same concept DOI (and/or a new GitHub release).
 4. Update the DOI/date references if needed.
-5. Refresh the browser explorer (GitHub Pages, `gh-pages` branch, live at
+5. Record the manifest's hash (section 1, step 6), then refresh the browser explorer (GitHub Pages, `gh-pages` branch, live at
    https://glasshouse-records.github.io/promises-kept-or-not/) once
    `CITATION.cff` carries the new DOI and version (the page reads them from there; the
    build refuses a dated release that `CITATION.cff` does not name):
-   `python -m glasshouse.explorer --release data/releases/v<DATE> --out data/_site/explore`,
+   `python -m glasshouse.explorer --release data/releases/v<DATE> --out data/_site/explore`
+   (`--draft` to look at a version before it is published; the page then says so),
    check it in a browser, then commit the folder's files as the single commit of a fresh
    `gh-pages` branch and force-push it (the branch holds only the current explorer).
    The build downloads DuckDB-WASM's npm tarball once (cached in `data/cache/vendor/`)
    and refuses it unless its sha512 matches the pin in `explorer.py`. The page loads
-   no code from a CDN. To change the DuckDB version, update the pins and run
+   no code from anywhere else. To change the DuckDB version, update the pins and run
    `scripts/vendor_duckdb.sh`.

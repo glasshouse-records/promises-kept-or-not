@@ -321,8 +321,8 @@ def known_gaps(conn: sqlite3.Connection) -> list[str]:
         "SUM(IFNULL(funds_unmapped,'') != '') u FROM legacy_parse").fetchone()
     return [
         "Layouts not parsed, so those filings contribute no 2022-23 lines: Fidelity's own "
-        "tables, the Federated flat table, a Templeton VIP variant, single-fund ISS filings "
-        "that print no fund heading, Diamond Hill and Dodge & Cox. Filings that print the "
+        "tables, a Templeton VIP variant, single-fund ISS filings "
+        "that print no fund heading, and Diamond Hill. Filings that print the "
         "ticker and security id on one line are parsed with an empty `cusip`.",
         f"Fund headings that could not be mapped to a fund series are dropped ({p['u'] or 0} of "
         f"{p['n'] or 0} parsed legacy documents had unmapped headings).",

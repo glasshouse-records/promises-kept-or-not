@@ -6,6 +6,10 @@ versioned by release date (`release/v<DATE>/`); each release is checksummed
 
 ## Unreleased
 
+- Audit of December 2026: most of the enforcement table is withdrawn, the counting rules for
+  directions, themes, shared trusts and adviser keys are corrected, and the parts that could accuse
+  someone without a check were removed. What was wrong in published versions, with numbers:
+  [docs/CORRECTIONS.md](docs/CORRECTIONS.md).
 - Engine: a manager whose minority side carries exactly 5% of shares voted is now
   `SPLIT`, as METHODOLOGY.md states ("at least 5%"); the code had called it FOR /
   AGAINST. Affects only proposals at exactly the boundary, after the next

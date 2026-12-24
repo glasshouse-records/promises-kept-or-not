@@ -107,17 +107,30 @@ source of truth) that every question goes through:
   direction. Two rules take items out of every rate: wording that asks to undo or attack the
   theme ("cease", "rescind", "risks of DEI"), and unclear direction: where at least three
   managers that usually support the theme voted and fewer than one in five of them voted
-  for it, or where a title both sides have used was not supported by most of them. The rule
-  can leave out a real request; it is meant to. Both cases read `is_rollback` in the engine and
+  for it, or where a title both sides have used was not supported by most of them. A title that
+  plainly asks for more of the theme is never called unclear, however few backed it. The rule can
+  still leave out a real request; the tools say how many items were left out. Both cases read `is_rollback` in the engine and
   `oppositional` in the published tables.
+- **What a theme holds.** `board-diversity` is only about who sits on the board; civil-rights audits
+  and workforce reports are not in it. "Alternative emissions reporting" is a climate request, not a
+  shareholder's alternative to one. Payments in a merger (golden parachutes) are not yearly pay
+  votes and are counted apart in `pay_record`.
+- **Whose funds a filing holds.** Some trusts carry funds of many unrelated firms. For the trusts
+  marked `shared_trust` in `config/institutions.yaml`, only the funds that a rule assigns to the
+  manager are counted; the others are published without an `institution_id`.
+- **Shifted filings.** One filing of 2024 (0001623632-24-001418) gives the record date where the
+  meeting date belongs. It is not used. The build looks for others by comparing each filing's dates
+  with everyone else's for the same companies, and a release is refused while one is left.
 - **A sentence that is gone from a policy** is looked for in every later archived version of the
   same document, also reworded. The search compares words, not meaning, so it can miss a rule
   that was rewritten completely. That is why a text built from it says that the sentence is in none
   of the later archived versions, and that this does not show that the policy changed.
 
 **Stories.** An AI agent may only pick records; `story.py` writes every sentence from them and
-states which innocent explanations it could rule out (other ballots, small numbers, abstentions,
-another adviser, a different policy in force). It refuses what the record does not carry. A second
+states which innocent explanations it could rule out (other ballots, abstentions, another adviser,
+a different policy in force). It refuses what the record does not carry: fewer than 20 votes, a
+promise that is conditional, negated or meant for another country, votes of another kind than the
+promise names, or cast after a newer text was written, even one that cannot be read. A second
 agent tries to refute the text. The firm is asked for its answer. Nothing counts as released
 without the owner's signature on that exact text. How often the program or an agent goes wrong is
 measured on `tests/known_cases.py`, an invented record with innocent cases that look guilty and

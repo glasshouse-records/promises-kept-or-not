@@ -119,7 +119,9 @@ def test_datasheet_has_season_coverage_and_known_gaps_computed_from_data(conn):
     # Issue No. (Putnam, Neuberger, Franklin) is parsed since 2026-11-23: not a gap any more.
     assert "'Issue No.' filings" not in sheet
     assert "LEGACY_ISSUENO, LEGACY_ISSUENO_HTML" in sheet
-    for needle in ("Fidelity", "Federated", "Templeton VIP", "Diamond Hill", "Dodge & Cox",
+    # Federated and Dodge & Cox are parsed since 2026-11-27.
+    assert "Federated" not in sheet and "Dodge & Cox" not in sheet
+    for needle in ("Fidelity", "Templeton VIP", "Diamond Hill",
                    "unmapped", "Proxy contests", "Vanguard", "share counts", "categor",
                    "same-direction"):
         assert needle in sheet, needle
