@@ -33,7 +33,7 @@ be done.
    version. Explain every change above 2 points, or do not release.
 8. **Restore.** `glasshouse restore` the bundle into an empty `GLASSHOUSE_DATA_DIR`, build the index, and
    compare three figures with the original.
-9. **The page.** `python -m glasshouse.explorer --release <bundle> --out data/_site/explore --draft`, serve
+9. **The page.** `PYTHONPATH=src .venv/bin/python -m glasshouse.explorer --release <bundle> --out data/_site/explore --draft`, serve
    it locally, open it in a real browser, also at phone width and with the keyboard only. Change the
    manager while the table is loading. The console shows no error, and the page says it is a draft.
 10. **Privacy.** `python3 scripts/push_guard.py check`. Search the bundle for personal names in

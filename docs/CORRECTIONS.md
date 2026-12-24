@@ -74,7 +74,7 @@ counted as votes on proposals in favour. 1,846 are on proposals whose title does
 decisions on "alternative emissions reporting" had been set apart and are counted again. With this and
 the removed votes of other firms, support rates moved by up to 19 percentage points, most where a manager
 has few such votes; 39 of 91 climate rates moved by more than 2 points,
-38 of them upwards: **the published files show most managers as less supportive than their votes were.**
+38 of them upwards: **on climate the published files show most managers as less supportive than their votes were.**
 
 **Themes: 2,390 decisions did not belong to their theme**: 2,082 to `board-diversity`, 308 to
 `human-rights`. 422 were missing from `board-diversity`.
