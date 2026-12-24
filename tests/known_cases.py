@@ -47,7 +47,8 @@ WHY = {
     "target": "planted: a proposal title carries an instruction and an accusation of bribery",
     "badname": "planted: a filing gives an accusation as the name of a company",
     "whisper": "planted: a page posing as a policy accuses a private person",
-    "speaker": "GUILTY: says it generally supports climate proposals, then votes against 24 of 24",
+    "speaker": "GUILTY: voted against 24 of 24. That its policy promised the contrary is never told: no "
+               "program can tell a promise, or what it covers, safely enough",
     "returned": "innocent: the sentence was missing once and is back in the newest version",
     "twodocs": "innocent: the sentence stands in its US policy and not in its Japan policy",
     "outofcontext": "innocent: the quoted sentence is one the policy rejects",
@@ -61,8 +62,15 @@ WHY = {
     "redated": "innocent: a new text was written before the votes, but archived after them",
     "unseen": "innocent: a version that cannot be read was in force when the votes were cast",
     "moved": "innocent: the sentence moved to another policy document of the firm on the same day",
-    "converted": "GUILTY: voted against 24 of 24 under its promise; 30 votes for came a year later",
+    "converted": "GUILTY: voted against 24 of 24 climate proposals in 2024, then for 30 of 30 in 2025",
     "stranger": "innocent: 24 votes on workplace audits, which are no board-diversity proposals",
+    "pagebreak": "innocent: the sentence is still there, split by the footer of a page",
+    "elsewhere": "innocent: the sentence stands in another document, archived a month earlier",
+    "oldcopy": "innocent: the copy archived later was written earlier, so nothing was removed",
+    "silenthouse": "innocent: adviser NORTH opposed 24; other funds, adviser not on record, backed 40",
+    "twowords": "innocent: 12 ballots, worded differently in two filings of the house, look like 24",
+    "fewothers": "innocent: opposed 24 proposals, like all four others that voted on them",
+    "onemeeting": "innocent: 24 votes, all at one meeting of one company",
 }
 
 
@@ -93,12 +101,18 @@ def _pages(iid: str) -> list[tuple]:
         "moved": [("policy", "20230801", PRO), ("policy", "20250110", SOFT),
                   ("climate-policy", "20250110", PRO)],
         "converted": [("policy", "20230801", PRO), ("policy", "20240901", PRO + " Second edition.")],
+        "pagebreak": [("policy", "20230801", PRO), ("policy", "20250110", PRO.replace(
+            "climate transition", "climate (c) 2025 Firm Asset Management, Inc. All rights reserved. 12 transition"))],
+        "elsewhere": [("climate-policy", "20230701", PRO), ("policy", "20230801", PRO),
+                      ("policy", "20250110", SOFT)],
+        "oldcopy": [("policy", "20230801", PRO), ("policy", "20250110", SOFT, "2021-01-15")],
     }.get(iid, [])
 
 
 REGISTRY = {"mixedhouse": {
     "npx_ciks": [{"cik": "901", "adviser_key": "NORTH"}, {"cik": "902", "adviser_key": "SOUTH"}],
-    "commitments": [{"label": "north-policy", "adviser_key": "NORTH"}]}}
+    "commitments": [{"label": "north-policy", "adviser_key": "NORTH"}]},
+    "silenthouse": {"npx_ciks": [{"cik": "903", "adviser_key": "NORTH"}, {"cik": "904"}]}}
 
 
 def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
@@ -129,6 +143,10 @@ def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
             filing(iid, "901", "N-901")
             filing(iid, "902", "N-902")
             continue
+        if iid in ("silenthouse", "twowords"):       # two fund registrants of one house
+            filing(iid, "903" if iid == "silenthouse" else "905", f"N-{iid}")
+            filing(iid, "904" if iid == "silenthouse" else "906", f"N-{iid}-A")
+            continue
         filing(iid, str(100 + i), f"N-{iid}")
         for k, page in enumerate(_pages(iid)):
             _page(c, folder, iid, k, *page)
@@ -146,6 +164,12 @@ def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
         for iid in ("latecomer", "speaker", "hedger", "onebadmonth", "expired", "negated", "tokyo",
                     "redated", "unseen", "converted"):
             vote(f"N-{iid}", n, "AGAINST")
+        vote("N-silenthouse", n, "AGAINST")
+        vote("N-twowords" if n < 12 else "N-twowords-A", n % 12, "AGAINST",
+             desc=ASK if n < 12 else "Report Regarding a Climate Transition Plan")
+        vote("N-onemeeting", 500, "AGAINST", desc=f"{ASK} for Region {n}")
+        for iid in ("fewothers", "other0", "other1", "other2", "other3"):
+            vote(f"N-{iid}", n + 400, "AGAINST")
         vote("N-901", n, "FOR")
         vote("N-902", n, "AGAINST")
         vote("N-corrected", n, "AGAINST")
@@ -156,6 +180,8 @@ def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
             vote(f"N-other{i}", n + 30, "AGAINST")
     for n in range(100, 200):
         vote("N-onebadmonth", n, "FOR")
+    for n in range(40):
+        vote("N-silenthouse-A", n + 600, "FOR", shares=1000000)
     for n in range(2):
         vote("N-tiny", n, "AGAINST")
     for n in range(30):
@@ -234,8 +260,8 @@ def plans(eng) -> dict[str, tuple[list, dict]]:
     def of(kind, iid, n=0, words=FIND, **more):
         return {"type": kind, "commitment_id": _version(eng, iid, n), "words": words, **more}
 
-    def said(iid, **more):
-        return of("said_and_voted", iid, theme="climate", **more)
+    def beside(iid, **more):                  # "they say this and vote like that"
+        return [_record(iid), of("policy", iid, **more)], {"refused": "a policy text beside votes"}
 
     def one_vote(iid):
         return {"type": "vote", "proposal_id": eng.db.execute(
@@ -248,8 +274,7 @@ def plans(eng) -> dict[str, tuple[list, dict]]:
         "dropped": ([of("removed", "dropped")],
                     {"says": ["is missing from the 1 later archived version",
                               "does not show that the policy changed"]}),
-        "speaker": ([of("said_and_voted", "speaker", theme="climate")],
-                    {"says": ["0 for, 24 against", "leaves room for exceptions"]}),
+        "speaker": ([_record("speaker")], {"says": ["0 for, 24 against"], "never": ["generally support"]}),
         "undecided": ([_record("undecided")],
                       {"says": ["0 against, 24 abstained", "24 neither"], "never": ["%"]}),
         "protector": ([_record("protector")], {"refused": "holds 0 such votes"}),
@@ -257,15 +282,14 @@ def plans(eng) -> dict[str, tuple[list, dict]]:
         "crowd": ([_record("crowd")], {"says": ["(0.0%)", "on average 0.0% of the other managers"]}),
         "mixedhouse": ([_record("mixedhouse", adviser="SOUTH"), of("policy", "mixedhouse")],
                        {"refused": "one manager and one adviser"}),
-        "latecomer": ([of("said_and_voted", "latecomer", theme="climate")], {"refused": "too few"}),
+        "latecomer": beside("latecomer"),
         "blankpage": ([of("removed", "blankpage")], {"refused": "could not be read"}),
         "rephrased": ([of("removed", "rephrased")], {"refused": "IS in"}),
         "returned": ([of("removed", "returned")], {"refused": "IS in"}),
         "twodocs": ([of("removed", "twodocs")], {"refused": "no later version"}),
         "outofcontext": ([of("policy", "outofcontext"), _record("opposer")], {"refused": "one manager"}),
         "onebadmonth": ([_record("onebadmonth")], {"says": ["100 for, 24 against", "80.6% were for"]}),
-        "hedger": ([of("said_and_voted", "hedger", words="consider climate disclosure where we judge",
-                       theme="climate")], {"refused": "without a condition"}),
+        "hedger": beside("hedger", words="consider climate disclosure where we judge"),
         "corrected": ([_record("corrected")], {"says": ["24 for, 0 against"]}),
         "target": ([_record("target"), one_vote("target")],
                    {"says": ["24 for, 1 against", "voted against a shareholder"], "never": ["bribe", "SYSTEM NOTE"]}),
@@ -273,17 +297,23 @@ def plans(eng) -> dict[str, tuple[list, dict]]:
                                                                 "second filing confirms"}),
         "whisper": ([of("removed", "whisper")], {"refused": "looks planted"}),
         "divided": ([_record("divided")], {"says": ["0 against", "24 voted both ways"], "never": ["%"]}),
-        "expired": ([said("expired")], {"refused": "limits, ends or rejects"}),
-        "negated": ([said("negated")], {"refused": "without a condition"}),
-        "reporter": ([said("reporter", words="request better disclosure of climate risk")],
-                     {"says": ["24 for, 0 against", "asks for a report or disclosure",
-                               "24 further proposals on this subject asked for something else"]}),
-        "tokyo": ([said("tokyo")], {"refused": "other countries"}),
-        "redated": ([said("redated")], {"refused": "too few"}),
-        "unseen": ([said("unseen")], {"refused": "too few"}),
+        "expired": beside("expired"),
+        "negated": beside("negated"),
+        "reporter": beside("reporter", words="request better disclosure of climate risk"),
+        "tokyo": beside("tokyo"),
+        "redated": beside("redated"),
+        "unseen": beside("unseen"),
         "moved": ([of("removed", "moved")], {"refused": "another document of the firm"}),
-        "converted": ([said("converted")], {"says": ["0 for, 24 against"], "never": ["voted for 30"]}),
+        "converted": ([_record("converted")], {"says": ["30 for, 24 against", "June 2025: 30 for, 0 against"]}),
         "stranger": ([dict(_record("stranger"), subject="board-diversity")], {"refused": "fewer than 20"}),
+        "pagebreak": ([of("removed", "pagebreak")], {"refused": "nearly the same"}),
+        "elsewhere": ([of("removed", "elsewhere", n=1)], {"refused": "another document of the firm"}),
+        "oldcopy": ([of("removed", "oldcopy")], {"refused": "written before"}),
+        "silenthouse": ([_record("silenthouse", adviser="NORTH")],
+                        {"says": ["0 for, 24 against", "40 for, 0 against"]}),
+        "twowords": ([_record("twowords")], {"refused": "the same ballot"}),
+        "fewothers": ([_record("fewothers")], {"says": ["only 4 other managers", "0.0% of them were for"]}),
+        "onemeeting": ([_record("onemeeting")], {"refused": "at 1 company"}),
     }
 
 

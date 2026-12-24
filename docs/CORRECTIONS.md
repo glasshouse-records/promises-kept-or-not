@@ -26,11 +26,13 @@ kinds of rows. 13,314 should not have been published, in four groups:
   may be drawn from these rows.
 - **482 rows from the US Justice Department's index of FCPA cases** (`DOJ (FCPA)`). They were
   labelled `unverified`, gave invented 1 January dates, and roughly 300 of them named private
-  individuals in the `company_name` column. All withdrawn; the project does not record
-  individuals.
+  individuals in the `company_name` column. All withdrawn: penalties
+  against people are not recorded. (Names of board candidates do appear in `director_decisions`, as
+  the companies' own ballots print them.)
 - **30 court cases** (`Federal docket ...`) listed as pending allegations against BlackRock,
-  State Street or Vanguard. They were text-search hits: the case papers mention the firm, which
-  in most of them is not a party. **All 30 are retracted.**
+  State Street or Vanguard. They were text-search hits. The firm is named in the title of only 2 of
+  the 30 cases (both Vanguard); whether it is a party was never checked, nor whether the case was
+  still open, and the links led only to the court site's front page. **All 30 are retracted.**
 - **12,566 copies of US sanctions-list entries** (`OFAC ...`), which included ships and
   aircraft and kept names after the US Treasury removed them. Withdrawn: use the Treasury's own
   current list.

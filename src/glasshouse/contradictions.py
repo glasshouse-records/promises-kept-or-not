@@ -250,7 +250,12 @@ _ANTI_THEME = re.compile(
     r"reconsider|revisit|revis\w*|reevaluat\w*|reassess\w*|scale\s*back|"
     r"wind\s*down|phase\s*out|roll\s*back)\b[^.]{0,30}?"
     r"\b(dei|d\.e\.i|diversity|equity|inclusion|esg|climate|net[\s-]?zero|"
-    r"sustainability|emissions[\s-]?reduction|affirmative\s+action)\b",
+    r"sustainability|emissions[\s-]?reduction|affirmative\s+action)\b"
+    # These verbs give a goal up whatever it is called ("Suspend Greenhouse Gas Targets"); the
+    # ones above do not ("phase out greenhouse gases" asks for more).
+    r"|\b(withdraw\w*|discontinu\w*|suspend\w*|abandon\w*|halt|pause)\b[^.]{0,40}?"
+    r"\b(dei|diversity|equity|inclusion|esg|climate|net[\s-]?zero|paris|sustainab\w*|"
+    r"greenhouse|ghg|carbon|emissions?|lobbying|human\s+rights|biodiversity)\b",
     re.IGNORECASE)
 
 # Known anti-ESG / anti-DEI shareholder-proposal genres: a counter-report, or

@@ -19,9 +19,8 @@ understood the record.
 
 ## What is sent
 
-- The specific factual statements about the institution, each with its primary source:
-  the SEC filing, the archived policy version and its date, and the quoted sentence.
-  The full text is not sent.
+- The complete planned text. Each statement in it names its primary source: the SEC filing, or
+  the archived policy version with its date and the quoted sentence.
 - A plain question: are these facts accurate and complete, and is there context we
   are missing? Examples: a policy exception, a sub-adviser, a vote later corrected by
   an amended filing, or a proposal whose wording we read wrongly.

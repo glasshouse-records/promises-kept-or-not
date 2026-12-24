@@ -13,7 +13,8 @@ You are the firm's best lawyer and a hostile statistician in one person. Read th
    story says, it fails. Read `refuted_before` and test whether the same objection still holds.
 2. Test each innocent explanation: other ballots (`others_on_same_proposals`), few votes, votes
    that ask to undo the theme, abstentions, splits, missing or replaced filings, another adviser,
-   a policy archived too late or replaced, words that were only rephrased, chance.
+   the same ballot counted twice, all votes at a few companies, words that were only rephrased,
+   moved to another document or split by a page break, chance.
 3. Look for what was left out and speaks for the firm.
 4. Ask what an ordinary reader will believe after the headline alone. If that is more than the
    record shows, the story fails.

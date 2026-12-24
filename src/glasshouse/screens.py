@@ -685,12 +685,6 @@ def proposal_type(description: str | None) -> str:
     return "other"
 
 
-def kinds_promised(sentence: str) -> set[str]:
-    """The kinds of proposal (`proposal_type`) a stated support is about; empty = it names none."""
-    return {k for k, rx in (("target", _TARGET), ("plan", _PLAN), ("disclosure", _DISCLOSURE))
-            if rx.search(sentence)}
-
-
 def stance_is_disclosure(sentence: str) -> bool:
     """Is a stated-support sentence's object disclosure/reporting?"""
     return bool(_STANCE_DISCLOSURE.search(sentence))

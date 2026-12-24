@@ -19,11 +19,14 @@ policies say. You choose which records matter. A program writes every sentence f
    - proposals that ask to undo the theme (`asks_to_roll_back_theme`)
    - abstained or split, not against
    - missing filings (`coverage`, `proposals_by_year`) or other funds this year (`fund_votes`)
-   - a different adviser voted (`filers`): never set one adviser's policy beside another's votes
-   - a policy archived after the vote, replaced before it, or with an `archive_gap`
+   - a different adviser voted (`filers`)
+   - all votes at a few companies or meetings
    - words that moved or were rephrased (`policy_diff`, read both sides, without a pattern)
    - everyone did the same (`ballot`)
    - you looked at many things, and one stood out by chance: say how many you looked at
+   A contrast between what a policy says and how the funds voted is never a story here: the
+   program refuses it. Mention it in your report as a question a person must settle by reading the
+   whole policy.
 4. Call `story_format`, then `file_story` with the plan. Put in facts that speak for the firm,
    not only against it. If the plan is refused, the reason is usually that the story is wrong.
    Do not search for a way around it.

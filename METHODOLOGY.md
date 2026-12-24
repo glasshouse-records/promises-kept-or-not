@@ -127,10 +127,13 @@ source of truth) that every question goes through:
   of the later archived versions, and that this does not show that the policy changed.
 
 **Stories.** An AI agent may only pick records; `story.py` writes every sentence from them and
-states which innocent explanations it could rule out (other ballots, abstentions, another adviser,
-a different policy in force). It refuses what the record does not carry: fewer than 20 votes, a
-promise that is conditional, negated or meant for another country, votes of another kind than the
-promise names, or cast after a newer text was written, even one that cannot be read. A second
+states which innocent explanations remain (other ballots, abstentions, funds whose adviser is not on
+record, what the other managers did). It refuses what the record does not carry: fewer than 20 votes
+or votes at fewer than five companies, counts in which two filings may report the same ballot, a
+sentence that a later version still holds. **It never sets a policy text beside votes.** A fact type
+for that was tested by independent attackers three times and each time made innocent managers look
+like liars: a program cannot tell what a sentence promises, for which companies and until when. The
+data for such a comparison is here; drawing it needs a person who has read the whole policy. A second
 agent tries to refute the text. The firm is asked for its answer. Nothing counts as released
 without the owner's signature on that exact text. How often the program or an agent goes wrong is
 measured on `tests/known_cases.py`, an invented record with innocent cases that look guilty and

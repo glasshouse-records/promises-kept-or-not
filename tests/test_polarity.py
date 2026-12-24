@@ -90,3 +90,12 @@ def test_asset_retirement_obligations_is_not_a_retirement_plan_ask():
               "Report on the risks to pension fund shareholder returns",
               "Report on costs to retirement savers of ESG investing"):
         assert proposal_is_oppositional(t), t
+
+
+def test_titles_that_give_a_goal_up_do_not_ask_for_more():
+    for title in ("Withdraw from Net Zero Climate Alliances", "Discontinue Climate Reporting",
+                  "Suspend Greenhouse Gas Targets", "Abandon Climate Goals"):
+        assert proposal_is_oppositional(title), title
+    for title in ("Phase Out Greenhouse Gas Emissions", "Report on Climate Transition Plan",
+                  "Adopt Greenhouse Gas Targets", "Report on Lobbying Payments and Policy"):
+        assert not proposal_is_oppositional(title), title

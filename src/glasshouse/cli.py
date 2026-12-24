@@ -420,6 +420,8 @@ def cmd_story(args) -> int:
                 print(f"  written by others, read it: “{passage}”")
             for title in titles:
                 print(f"  counted vote, is it about the subject? {title}")
+            for answer in story.answers_elsewhere(args.slug):
+                print(f"  this firm answered about another story, read it: {answer}")
             return 0 if all(s[1] for s in steps) else 1
         elif args.step == "request":
             print(story.request(args.slug))
@@ -432,11 +434,14 @@ def cmd_story(args) -> int:
             print(f"  read this file, then sign it: {story.finish(args.slug)}")
         elif args.step == "published":
             print("  published at: " + ", ".join(story.published(args.slug, args.url)))
+            for name, ok, why in story.status(args.slug):
+                if not ok:                 # noted all the same: a correction must find the place
+                    print(f"  NOT IN ORDER, correct or take it down: {name}: {why}")
         else:
             places = story.notice(args.slug, args.step, args.text)
             print("  final.html now carries the notice. Sign it, then replace the text here:")
             print("\n".join(f"  - {u}" for u in places) or "  (no place on record)")
-    except (story.StoryError, OSError) as exc:
+    except (ValueError, OSError) as exc:
         print(f"  {exc}")
         return 1
     return 0
