@@ -39,12 +39,12 @@ RESTORE_SOURCE_PREFIX = "restore:"
 # Load order respects foreign keys. Columns the ledger does not have (the two
 # release-time additions to votes) are dropped; any other unknown column aborts.
 TABLES = ("institutions", "filings", "fund_series", "votes", "holdings",
-          "enforcement_actions", "entities", "entity_cusips", "commitments", "findings")
+          "enforcement_actions", "entities", "entity_cusips", "commitments")
 RELEASE_ONLY_COLS = {"votes": {"institution_id", "adviser_key"}}
 # Rows that decide whether an existing ledger is "non-empty". `institutions` is
 # excluded: `glasshouse init-db` seeds it and a seeded-only ledger holds no facts.
 FACT_TABLES = ("filings", "votes", "holdings", "enforcement_actions", "commitments",
-               "findings", "fund_series", "entities")
+               "fund_series", "entities")
 BATCH = 50_000
 
 

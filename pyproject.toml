@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "glasshouse"
 version = "0.1.0"
-description = "Autonomous institutional-accountability watchdog: what financial institutions commit to vs. what they actually do (hold, vote, finance, stay silent about)."
+description = "Open, source-cited dataset of what large asset managers publish as voting policy and how their US funds voted."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -19,7 +19,6 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-xdist>=3.5", "hypothesis>=6.0", "ruff>=0.6", "semgrep>=1.0", "zizmor>=1.33"]
 mcp = ["mcp>=1.0"]
-llm = ["anthropic>=0.40"]
 # Optional: emit researcher-grade typed/columnar Parquet in `glasshouse release`.
 # The release always emits open CSV without this; Parquet is the analysis-grade
 # upgrade. Kept optional so the core stays lean (CSV is the zero-dep floor).
@@ -32,7 +31,6 @@ glasshouse = "glasshouse.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"glasshouse.seed" = ["*.json"]
 "glasshouse" = ["vendor/*.mjs"]
 
 [tool.pytest.ini_options]

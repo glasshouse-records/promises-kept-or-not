@@ -169,14 +169,6 @@ DATA_DICTIONARY: dict[str, dict] = {
         "superseded": "internal: 1 = replaced by a rebuild; never shipped (always 0 here)",
         "via": "'' = the manager's own URL; 'edgar-sai' = section extracted from a fund SAI "
                "on EDGAR (url is that SAI document)"},
-    "findings": {"_": "HUMAN-APPROVED findings only (status='approved'). The "
-        "verified, citable claims; everything unreviewed stays operator-side.",
-        "id": "row id in the Glasshouse ledger",
-        "fingerprint": "stable id of the underlying candidate", "theme": "theme of the finding",
-        "institution_id": "→ institutions.id",
-        "status": "review status; only 'approved' rows are shipped",
-        "reviewer_note": "why a human approved it", "reviewed_date": "approval date",
-        "payload": "JSON citation chain (say + did), frozen at review time"},
     "fund_series": {"_": "N-PX fund series with LEIs. Join from votes on "
         "votes.vote_series = fund_series.series_id AND votes.accession = fund_series.accession.",
         "series_id": "SEC series id (S000…) as filed in the N-PX cover",
@@ -414,8 +406,6 @@ def build_datapackage(conn: sqlite3.Connection) -> dict:
             "votes/enforcement de-duplicated; filter is_duplicate = 0.",
             "Enforcement resolution_type is from a closed legal enum; "
             "dockets are allegations; ambiguous rows are 'unverified'.",
-            "findings contains ONLY human-approved claims.",
-            "Contradiction findings quote the policy version in force at the vote date.",
         ],
         "resources": resources,
     }
@@ -475,9 +465,7 @@ def build_datasheet(conn: sqlite3.Connection) -> str:
         "- Any say-vs-do gap derived from it is a **LEAD, not a finding**: theme "
         "matching is lexical, so confirm each proposal's text and intent, and the "
         "in-force policy version, against the linked primary source before publishing.",
-        "- The `findings` table contains only claims a human reviewer approved "
-        f"(currently {next((r['rowCount'] for r in pkg['resources'] if r['name'] == 'findings'), 0)}). "
-        "Everything unreviewed stays out of this dataset.",
+        "- This dataset contains no findings and no accusations: records only.",
         "- `aum_usd_tr` (in any derived analysis) is **managed / voting AUM**, never "
         "balance-sheet or custody assets.",
         "",

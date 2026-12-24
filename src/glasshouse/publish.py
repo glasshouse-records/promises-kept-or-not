@@ -1,15 +1,8 @@
-"""Public snapshot builder — the disclosure-control boundary.
+"""The disclosure boundary: which tables and rows may leave the working ledger.
 
-`glasshouse export` and the MCP server must expose ONLY publishable data,
-never the operator's working state. A raw `VACUUM INTO` copies the whole
-ledger — including triage/llm_log (advisory LLM output), outreach (unsent
-drafts), signals, match_log, and pending/rejected findings with reviewer
-notes. For a project whose first rule is "nothing is published without
-human approval," shipping those through the public API is a leak.
-
-This module copies a curated subset: public primary-source tables in full,
-votes/enforcement filtered to non-duplicate rows, and findings filtered to
-status='approved' ONLY. Operator-internal tables are never copied.
+`glasshouse release` ships exactly PUBLIC_TABLES, filtered by the conditions below.
+Anything not listed is operator-internal and never leaves. New tables are private
+until someone adds them here on purpose.
 """
 
 from __future__ import annotations
@@ -40,12 +33,10 @@ PUBLIC_TABLES: dict[str, str] = {
     "entities": "",
     "entity_cusips": "",
     "commitments": "WHERE superseded = 0",
-    "findings": "WHERE status = 'approved'",   # only human-approved findings are public
 }
 
 # Explicitly never published (here for the test that asserts the boundary).
-OPERATOR_ONLY = ("triage", "llm_log", "outreach", "signals", "match_log", "runs",
-                 "capture_attempts", "ingest_runs")
+OPERATOR_ONLY = ("capture_attempts", "ingest_runs")
 
 # Columns dropped from otherwise-public tables: operator-internal artifacts that
 # are useless to consumers and leak local structure (content_path is the
@@ -96,13 +87,3 @@ def build_public_snapshot(conn: sqlite3.Connection, dest: Path | str) -> Path:
     finally:
         out.close()
     return dest
-
-
-def newest_snapshot(exports_dir: Path) -> Path | None:
-    """Most recent published snapshot, or None if the operator hasn't
-    exported one yet. The MCP/public surface serves this, never the
-    working ledger."""
-    if not exports_dir.exists():
-        return None
-    snaps = sorted(exports_dir.glob("glasshouse-public-*.db"))
-    return snaps[-1] if snaps else None

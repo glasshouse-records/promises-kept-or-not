@@ -6,7 +6,7 @@ in tests/test_properties.py; this file holds the ones that need a ledger.
 
 from __future__ import annotations
 
-from glasshouse import ledger, scoring
+from glasshouse import ledger
 
 
 def _enf(c, company, rtype, date, dup=0, ref=""):
@@ -14,31 +14,6 @@ def _enf(c, company, rtype, date, dup=0, ref=""):
               "resolution_type, primary_ref, source_url, retrieval_date, is_duplicate) "
               "VALUES ('SEC', ?, ?, ?, ?, 'u', '2026-01-01', ?)",
               (company, date, rtype, ref or f"{company}-{rtype}-{date}", dup))
-
-
-def test_company_scores_counts_each_action_once_and_never_quarantined(tmp_path, monkeypatch):
-    """scoring.company_scores had no test at all (every mutant: 'no tests').
-    It is the cross-company ranking: a duplicate row would double a score,
-    an allegation would score a company on an unproven claim."""
-    import datetime as dt
-
-    class _Today(dt.date):
-        @classmethod
-        def today(cls):
-            return cls(2030, 1, 1)
-    monkeypatch.setattr(scoring, "date", _Today)
-    c = ledger.connect(tmp_path / "l.db")
-    _enf(c, "Alpha", "guilty_plea", "2030-01-01")
-    _enf(c, "Alpha", "guilty_plea", "2030-01-01", dup=1, ref="dup")  # same action, live copy
-    _enf(c, "Beta", "dpa", "2030-01-01")
-    _enf(c, "Beta", "allegation", "2030-01-01")
-    _enf(c, "Gamma", "unverified", "2030-01-01")
-    _enf(c, "Delta", "expulsion", "2030-01-01")
-    c.commit()
-    got = scoring.company_scores(c)
-    assert [(s["company"], s["raw"], s["n_scored_actions"]) for s in got] == [
-        ("Alpha", 10.0, 1), ("Beta", 7.0, 1), ("Delta", 2.0, 1)]
-    assert [s["company"] for s in scoring.company_scores(c, limit=2)] == ["Alpha", "Beta"]
 
 
 # ── ingest/nport.py ──────────────────────────────────────────────────────────

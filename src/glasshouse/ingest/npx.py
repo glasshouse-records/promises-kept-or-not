@@ -352,9 +352,8 @@ def ingest_npx(conn: sqlite3.Connection, cik: str, *,
             # recorded, so the filing is retried on the next run. (Found
             # 2026-06-11: SEC 403s during parallel ingests permanently
             # mislabeled three live Vanguard filings as legacy.)
-            import requests as _rq
             status = getattr(getattr(exc, "response", None), "status_code", None)
-            if not (isinstance(exc, _rq.HTTPError) and status == 404):
+            if not (isinstance(exc, http.HTTPError) and status == 404):
                 logger.warning("transient cover failure for %s (%s) — will retry next run",
                                filing.accession_number, exc)
                 stats["skipped"] += 1

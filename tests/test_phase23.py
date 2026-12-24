@@ -3,10 +3,8 @@
 
 import pytest
 
-from glasshouse import diff, ledger
-from glasshouse.findings import vote_divergence
+from glasshouse import ledger
 from glasshouse.ingest import commitments
-from glasshouse.ledger import EnforcementAction
 
 
 @pytest.fixture
@@ -25,22 +23,6 @@ def _vote(conn, issuer, how, shares, desc="Report on human rights due diligence"
         "how_voted, shares_voted, management_recommendation) "
         "VALUES (?, ?, ?, '2024-11-15', ?, ?, ?, 'AGAINST')",
         (acc, issuer, cusip, desc, how, shares))
-
-
-def test_vote_divergence_detects_split_votes(conn):
-    _vote(conn, "ORACLE CORP", "AGAINST", 1_250_000)
-    _vote(conn, "ORACLE CORP", "FOR", 34_000)
-    # A unanimous proposal must not appear.
-    _vote(conn, "MICROSOFT CORP", "FOR", 100, desc="Election of director", cusip="594918104")
-
-    rows = vote_divergence(conn)
-    assert len(rows) == 1
-    r = rows[0]
-    assert r.issuer_name == "ORACLE CORP"
-    assert r.ways == {"AGAINST": 1_250_000, "FOR": 34_000}
-
-    only_sp = vote_divergence(conn, shareholder_proposals_only=True)
-    assert len(only_sp) == 1  # "human rights" matches the proposal heuristic
 
 
 def test_commitment_versioning_is_content_addressed(conn):
@@ -69,21 +51,3 @@ def test_wayback_versions_kept_distinct_from_live(conn):
     wb = commitments.record_snapshot(conn, "blackrock", "stewardship", "https://x/p.pdf", same,
                                      wayback_timestamp="20240101000000")
     assert live is True and wb is True  # same content, different provenance — both kept
-
-
-def test_diff_engine_reports_deltas_and_records_runs(conn):
-    diff.record_run(conn)
-    ledger.insert_enforcement(conn, [EnforcementAction(
-        agency="SEC", company_name="Oracle Corporation", action_date="2012-08-16",
-        resolution_type="civil_settlement", primary_ref="SEC Rel. 34-67574",
-        source_url="https://www.sec.gov/x")])
-    _vote(conn, "ORACLE CORP", "AGAINST", 100)
-
-    d = diff.compute(conn)
-    assert d.since is not None
-    assert d.new_enforcement == 1
-    assert d.new_votes == 1
-    assert d.enforcement_samples[0]["primary_ref"] == "SEC Rel. 34-67574"
-
-    diff.record_run(conn)
-    assert diff.compute(conn).is_empty

@@ -102,40 +102,6 @@ def test_beacon_page_yields_no_text_hash_collision_with_other_doc(conn, tmp_path
     assert cm.record_snapshot(conn, "ssga", "proxy", "https://y/p.html", _page("A"), "text/html")
 
 
-def test_version_lineage_collapses_beacon_duplicates(conn, tmp_path, monkeypatch):
-    """The diff layer must see one version, not ten.
-
-    timeline.py deduped only CONSECUTIVE identical sha256 and contradictions.py
-    did not dedupe at all, so BNY's ten byte-distinct captures of one unchanged
-    policy entered the lineage as ten versions. Anything comparing version N to
-    N+1 — commitment-decay, softening, the policy-edits report — was then diffing
-    a document against itself, which is precisely the false data point that this
-    project treats as fatal."""
-    from glasshouse import timeline
-    # Inserted DIRECTLY, bypassing record_snapshot: these rows are already in
-    # the live archive from before the capture-side fix, so the read path has
-    # to collapse them on its own. (On the real ledger this is BNY: 10 rows.)
-    snap = tmp_path / "snap"
-    snap.mkdir()
-    rows = [("A", _BODY), ("B", _BODY), ("C", _BODY),
-            ("D", _BODY.replace("We will", "We may"))]
-    for i, (beacon, body) in enumerate(rows):
-        content = _page(beacon, body)
-        f = snap / f"proxy-{beacon}.html"
-        f.write_bytes(content)
-        raw_sha, text_sha = cm.version_identity(content, "text/html", "https://x/p.html")
-        conn.execute(
-            "INSERT INTO commitments (institution_id, doc_label, url, retrieval_date,"
-            " sha256, content_path, content_type, size_bytes, wayback_timestamp,"
-            " text_sha256) VALUES ('bny','proxy','https://x/p.html','2026-01-01',"
-            "?,?,'text/html',?,?,?)",
-            (raw_sha, str(f), len(content), f"2025010{i + 1}000000", text_sha))
-    conn.commit()
-    versions = timeline.policy_versions(conn, "bny")
-    assert len(versions) == 2, (
-        f"one unchanged policy plus one real edit = 2 versions, got {len(versions)}")
-
-
 def test_unreadable_pdf_failure_is_cached(tmp_path, caplog):
     """A corrupt PDF must be parsed once, not once per call.
 
@@ -155,24 +121,6 @@ def test_unreadable_pdf_failure_is_cached(tmp_path, caplog):
         assert extract_text(p) == ""
         second = len([r for r in caplog.records if "extraction failed" in r.message])
     assert first == 1 and second == 1, "the failure must be parsed once and remembered"
-
-
-def test_run_all_builds_the_vote_matrix_once(conn, monkeypatch):
-    """run_all() is the obvious entry point to the detector library, and it
-    silently rebuilt the 3.7M-row vote matrix once PER DETECTOR — nine full
-    scans. Callers that knew to pass matrix= (the site, the workbench) were
-    fast; everyone else, including `scorecards`, paid nine times over."""
-    from glasshouse import detectors, investigate
-    calls = []
-    real = investigate.build_matrix
-
-    def counted(c, *a, **k):
-        calls.append(1)
-        return real(c, *a, **k)
-
-    monkeypatch.setattr(investigate, "build_matrix", counted)
-    detectors.run_all(conn)
-    assert len(calls) <= 1, f"one shared matrix per run_all, not {len(calls)}"
 
 
 def test_extract_text_cache_follows_source_rewritten_in_place(tmp_path):

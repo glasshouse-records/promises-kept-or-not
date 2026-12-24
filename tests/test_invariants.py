@@ -1,5 +1,5 @@
-"""Mechanical enforcement of the two Glasshouse invariants that regex/Semgrep
-can't catch without false positives (multiline SQL, cross-statement guards).
+"""Mechanical enforcement of Glasshouse invariants that regex/Semgrep can't catch
+without false positives (multiline SQL, cross-statement guards).
 
 These scan the actual source: a violation fails CI even if no test exercises
 the offending path — the point is to make the project's fatal-mistake classes
@@ -36,42 +36,49 @@ def test_no_unfiltered_sum_of_shares_voted():
         + "\n".join(offenders))
 
 
-def test_only_mark_sent_writes_status_sent():
-    """The transition to status='sent' may happen in exactly one place —
-    outreach.mark_sent — which is the function that enforces the
-    human-confirmation gate. Any other writer would let something send
-    itself without human approval."""
-    # Only the SQL write clause counts; reads (WHERE status='sent') don't.
-    write_re = re.compile(r"(?i)\bset\s+status\s*=\s*'sent'")
-    writers = []
-    for path in _py_files():
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
-                continue
-            if not write_re.search(node.value):
-                continue
-            fn = _enclosing_func(tree, node)
-            writers.append((path.name, fn))
-    # The only legitimate writer is outreach.mark_sent.
-    illegitimate = [(f, fn) for (f, fn) in writers
-                    if not (f == "outreach.py" and fn == "mark_sent")]
-    assert not illegitimate, f"status='sent' written outside mark_sent: {illegitimate}"
-
-    # And mark_sent must actually check the human gate.
-    src = (SRC / "outreach.py").read_text()
-    mark_sent = src[src.index("def mark_sent"):]
-    body = mark_sent[:mark_sent.index("\ndef ", 1)] if "\ndef " in mark_sent[1:] else mark_sent
-    assert "human_confirmed" in body and "raise" in body
+OUTGOING_MODULES = {"smtplib", "imaplib", "ftplib", "telnetlib", "tweepy", "atproto", "mastodon",
+                    "praw", "slack_sdk", "github", "webbrowser"}
+AI_MODULES = {"anthropic", "openai", "litellm", "mistralai", "cohere", "transformers"}
+NETWORK_MODULES = {"requests", "httpx", "aiohttp", "urllib3", "socket"}
+WRITE_VERBS = {"post", "put", "patch", "delete", "request", "send"}
+OUTGOING_COMMAND = re.compile(r"\bgit\b.{0,20}\bpush\b|\bgh (pr|release|api|gist|issue)\b|\bcurl\b|\bmail\b -s",
+                              re.IGNORECASE)
 
 
-def _enclosing_func(tree: ast.Module, target: ast.AST) -> str | None:
-    for fn in ast.walk(tree):
-        if isinstance(fn, ast.FunctionDef):
-            for sub in ast.walk(fn):
-                if sub is target:
-                    return fn.name
-    return None
+def outgoing_paths(source: str, filename: str) -> list[str]:
+    """Every way this source could send, publish, or hand text to an AI provider."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = ([node.module or ""] if isinstance(node, ast.ImportFrom)
+                     else [a.name for a in node.names])
+            for top in {n.split(".")[0] for n in names}:
+                if (top in OUTGOING_MODULES | AI_MODULES
+                        or (top in NETWORK_MODULES and filename != "http.py")):
+                    found.append(f"{filename}:{node.lineno} imports {top}")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            base = node.func.value
+            if (node.func.attr in WRITE_VERBS and isinstance(base, ast.Name)
+                    and base.id in {"http", "requests", "session", "_session", "client"}):
+                found.append(f"{filename}:{node.lineno} calls {base.id}.{node.func.attr}")
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and OUTGOING_COMMAND.search(node.value) and "\n" not in node.value.strip()):
+            found.append(f"{filename}:{node.lineno} names the command {node.value[:40]!r}")
+    return found
+
+
+def test_nothing_in_the_code_can_send_publish_or_call_an_ai():
+    """Publishing is the owner's act, outside this code. So the code holds no way to do it:
+    no mail or social client, no HTTP write, no push, no AI provider."""
+    offenders = [x for p in _py_files() for x in outgoing_paths(p.read_text(), p.name)]
+    assert not offenders, "\n".join(offenders)
+
+
+def test_the_outgoing_check_notices_each_kind():
+    for bad in ("import smtplib", "from anthropic import Anthropic", "import requests",
+                "http.post('https://x', data=d)", "run('git push origin main')"):
+        assert outgoing_paths(bad, "x.py"), bad
+    assert not outgoing_paths("http.get('https://www.sec.gov')", "x.py")
 
 
 def test_meeting_dates_sort_chronologically_not_lexicographically(tmp_path):

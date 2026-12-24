@@ -4,27 +4,7 @@ in an interactive council review: ~half of one live batch were false positives
 (anti-DEI proposals, anti-ESG counter-reports, case-by-case policies), one of
 which would have been a backwards, defamatory accusation."""
 
-from glasshouse.contradictions import (
-    commitment_is_discretionary,
-    is_binding_commitment,
-    proposal_is_oppositional,
-)
-
-
-def test_binding_commitment_rejects_non_commitments():
-    # Real manager commitments (first-person / fund agent, prose): accepted.
-    assert is_binding_commitment("We are committed to supporting inclusive organisations.")
-    assert is_binding_commitment("The fund will vote against directors for insufficient progress.")
-    assert is_binding_commitment("We expect companies to report material climate risks.")
-    # TOC / title-case list fragment from a PDF — NOT a commitment.
-    assert not is_binding_commitment(
-        "Americas EMEA Asia-Pacific Impact Net Zero Executive Compensation Environmental Social Political")
-    # Describes an issue / states an expectation OF companies, manager binds nothing.
-    assert not is_binding_commitment("The board should reflect the diversity of the workforce.")
-    assert not is_binding_commitment(
-        "This is particularly relevant to a company's workforce, central to long-term value.")
-    # Too short to be a quotable commitment.
-    assert not is_binding_commitment("We vote proxies.")
+from glasshouse.contradictions import proposal_is_oppositional
 
 
 def test_anti_dei_revisit_genre_is_oppositional():
@@ -68,21 +48,6 @@ def test_pro_theme_proposals_are_not_oppositional():
     assert not proposal_is_oppositional("Report on efforts to eliminate deforestation")
 
 
-def test_discretionary_policy_language_detected():
-    assert commitment_is_discretionary(
-        "A fund will vote case by case on all proposals requesting lobbying disclosure.")
-    assert commitment_is_discretionary("We assess these on a case-by-case basis.")
-    # "Factors we consider" lists are not commitments either.
-    assert commitment_is_discretionary(
-        "Factors for consideration include applicable laws regarding lobbying.")
-    assert commitment_is_discretionary(
-        "To assess a climate risk oversight failure, factors for the fund to consider include materiality.")
-    assert not commitment_is_discretionary(
-        "We are committed to robust climate risk oversight in our voting.")
-    assert not commitment_is_discretionary(
-        "We expect companies to disclose climate-related risks to investors.")
-
-
 def test_anti_dei_executive_pay_proposals_excluded():
     """Fatal live bug (2026-07-06): the 2024-25 anti-DEI campaign flooded
     ballots with "DEI goals in executive pay" proposals. The National Legal
@@ -110,66 +75,6 @@ def test_genuine_pro_diversity_proposals_still_count():
               "Report on board diversity and inclusion metrics",
               "Shareholder proposal requesting a report on board diversity"]:
         assert not proposal_is_oppositional(d), f"real pro-diversity gap dropped: {d!r}"
-
-
-def test_commitment_to_vote_against_proposals_is_not_a_theme_commitment():
-    """Live false positive (2026-07-06, second First Stone run): Goldman's
-    'We generally will vote AGAINST proposals asking for detailed disclosure
-    of political contributions or trade association or lobbying expenditures'
-    was quoted as a lobbying-disclosure COMMITMENT. It is the opposite — an
-    explicit commitment to oppose such proposals; voting against them is
-    consistent. A SAY-side sentence whose object is voting down PROPOSALS is
-    an anti-commitment, never a theme commitment."""
-    from glasshouse.contradictions import commitment_is_oppositional
-    assert commitment_is_oppositional(
-        "We generally will vote AGAINST proposals asking for detailed disclosure "
-        "of political contributions or trade association or lobbying expenditures.")
-    assert commitment_is_oppositional(
-        "We will not support shareholder resolutions seeking additional "
-        "climate reporting.")
-    assert commitment_is_oppositional(
-        "The funds typically oppose proposals requesting lobbying reports.")
-    # Voting against DIRECTORS for failing on the theme is a PRO-theme
-    # commitment — the object matters:
-    assert not commitment_is_oppositional(
-        "We will vote against directors who fail to provide adequate climate "
-        "risk oversight.")
-    assert not commitment_is_oppositional(
-        "We are committed to robust climate risk oversight in our voting.")
-
-
-def test_may_support_is_discretionary():
-    """Live false positive (same run): T. Rowe's 'To the extent that we find
-    generally poor disclosure…, we may support shareholder resolutions asking
-    for more transparency' — 'may support' reserves discretion."""
-    assert commitment_is_discretionary(
-        "To the extent that we find generally poor disclosure regarding the "
-        "board's oversight of political activity, we may support shareholder "
-        "resolutions asking for more transparency.")
-    assert commitment_is_discretionary("The fund may vote for such proposals.")
-    assert not commitment_is_discretionary(
-        "We support shareholder resolutions asking for lobbying transparency.")
-
-
-def test_deference_to_management_is_not_a_commitment():
-    """Live false positive (first First Stone run, 2026-07-06): Goldman's
-    policy sentence 'We generally believe that it is the role of boards and
-    management to determine the appropriate level of disclosure of all types
-    of corporate political activity' was quoted as a lobbying-disclosure
-    COMMITMENT — but it is the opposite: an explicit deference to management.
-    Voting against disclosure proposals is CONSISTENT with that sentence."""
-    assert commitment_is_discretionary(
-        "We generally believe that it is the role of boards and management to "
-        "determine the appropriate level of disclosure of all types of "
-        "corporate political activity.")
-    assert commitment_is_discretionary(
-        "It is the responsibility of management to determine what lobbying "
-        "activity is disclosed.")
-    assert commitment_is_discretionary(
-        "These decisions remain the purview of the board.")
-    # Deference language about OUR OWN duties must not trip the guard:
-    assert not commitment_is_discretionary(
-        "It is our role as stewards to press companies for climate disclosure.")
 
 
 def test_asset_retirement_obligations_is_not_a_retirement_plan_ask():

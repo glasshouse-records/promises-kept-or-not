@@ -4,24 +4,8 @@
 #
 # Run: semgrep --config .semgrep.yml src/
 rules:
-# NOTE: two invariants — "no unfiltered SUM(shares_voted)" and "only the
-# human-gated mark_sent may write status='sent'" — live in
-# tests/test_invariants.py instead of here: both depend on multiline SQL /
-# cross-statement guards that regex rules can only catch with false
-# positives, and a noisy rule is worse than none (Trail of Bits fp-check).
-
-  - id: llm-output-must-not-write-ledger-facts
-    languages: [python]
-    severity: ERROR
-    message: >
-      LLM/triage code must never INSERT/UPDATE ledger fact tables
-      (enforcement_actions, votes, holdings, commitments, findings). LLM
-      output is advisory only and belongs in triage/llm_log. Found a write
-      to a ledger table from an advisory module.
-    patterns:
-      - pattern-regex: '(?i)(INSERT\s+INTO|UPDATE)\s+(enforcement_actions|votes|holdings|commitments|findings)\b'
-    paths:
-      include: ['**/llm.py', '**/triage.py']
+# NOTE: "no unfiltered SUM(shares_voted)" and "no code can send or publish" live in
+# tests/test_invariants.py: regex rules can only catch them with false positives.
 
   - id: enforcement-action-needs-source-url
     languages: [python]

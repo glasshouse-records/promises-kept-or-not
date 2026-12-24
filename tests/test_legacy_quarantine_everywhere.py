@@ -11,7 +11,7 @@ import ast
 import re
 from pathlib import Path
 
-from glasshouse import findings, ledger, metrics, newsroom, site
+from glasshouse import ledger
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "glasshouse"
 
@@ -61,36 +61,6 @@ def test_unpromoted_stay_out_promoted_get_in(tmp_path):
     c.execute("INSERT INTO votes (accession, issuer_name, how_voted, legacy_format, is_duplicate)"
               " VALUES ('A','Z','FOR','iss_html',0)")
     assert _count(c) == 3
-
-
-def test_vote_divergence_ignores_legacy(tmp_path):
-    c = _seed(tmp_path)
-    assert findings.vote_divergence(c) == []  # FOR vs legacy AGAINST is not a split
-
-
-def test_site_vote_split_themes_and_splits_ignore_legacy(tmp_path):
-    c = _seed(tmp_path)
-    assert site._vote_split(c) == [("FOR", 1)]
-    assert site._vote_split(c, "x") == [("FOR", 1)]
-    stances = {d["label"]: d for d in site._theme_stances(c, "x")}
-    assert all(d["against"] == 0 for d in stances.values())
-    assert site._splits(c, "x") == []
-
-
-def test_newsroom_pipeline_counts_ignore_legacy(tmp_path):
-    c = _seed(tmp_path)
-    assert newsroom.pipeline_status(c)[0]["detail"].startswith("1 deduped")
-
-
-def test_metrics_with_votes_ignores_legacy_only_institution(tmp_path):
-    c = ledger.connect(tmp_path / "l.db")
-    c.execute("INSERT INTO institutions (id, display_name) VALUES ('x','X')")
-    c.execute("INSERT INTO filings (accession, cik, institution_id, form_type, source_url, "
-              "retrieval_date) VALUES ('A','1','x','N-PX','u','2026-01-01')")
-    c.execute("INSERT INTO votes (accession, issuer_name, how_voted, legacy_format, is_duplicate) "
-              "VALUES ('A','Acme','FOR','future_fmt',0)")
-    c.commit()
-    assert metrics.compute(c)["raw"]["with_votes"] == 0
 
 
 # ---- static ---------------------------------------------------------------------------

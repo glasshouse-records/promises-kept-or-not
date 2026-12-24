@@ -9,7 +9,7 @@ import pytest
 import requests
 from test_legacy_iss import BASIC, FUND, HDR, MGMT, SID, make_doc, make_html
 
-from glasshouse import diff, ledger
+from glasshouse import ledger
 from glasshouse.ingest import legacy_iss, legacy_pe, npx
 from glasshouse.ingest.edgar import Filing
 
@@ -212,16 +212,6 @@ def _vote(conn, legacy_format):
                  "meeting_date, legacy_format) VALUES ('A','X','FOR','ISSUER','05/01/2023',?)",
                  (legacy_format,))
     conn.commit()
-
-
-def test_diff_new_votes_exclude_quarantined_legacy_rows(conn):
-    _vote(conn, None)
-    _vote(conn, "iss_future")
-    assert diff.compute(conn).new_votes == 1            # no prior run
-    diff.record_run(conn)
-    _vote(conn, None)
-    _vote(conn, "iss_future")
-    assert diff.compute(conn).new_votes == 1
 
 
 def test_dedupe_command_total_excludes_quarantined_legacy_rows(conn, monkeypatch, capsys):

@@ -18,8 +18,7 @@ live ledger:
       README.md                 how to cite, how to verify, license, what's NOT here
 
 The disclosure boundary is inherited wholesale from `publish.PUBLIC_TABLES`:
-operator-internal tables (triage/llm_log/outreach/signals/match_log/runs) and
-unapproved findings never enter a release. That invariant is tested
+drafts, leads and capture logs never enter a release. That invariant is tested
 (test_release.py) on this surface, not just the SQLite one.
 """
 
@@ -911,10 +910,7 @@ def _readme(pkg: dict, tables: dict, version: str, with_sqlite: bool = False) ->
         "## Provenance guarantees",
         *[f"- {g}" for g in pkg["provenance_guarantees"]], "",
         "## What is NOT here (by construction)",
-        "- Operator-internal tables (advisory LLM output, unsent outreach drafts, "
-        "internal signals) — never published.",
-        "- Findings that a human has **not** approved — the `findings` table holds "
-        "approved claims only; everything else stays a private lead.",
+        "- Drafts, leads and capture logs: they are operator-internal and never shipped.",
         "- Full coverage — this is a **partial, growing** snapshot. See "
         "`COVERAGE.json` / `DATASHEET.md` for exactly what is in. Absence means no "
         "data was collected, not a clean record.", "",

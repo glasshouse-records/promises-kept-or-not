@@ -217,60 +217,6 @@ CREATE TABLE IF NOT EXISTS holdings (
 );
 CREATE INDEX IF NOT EXISTS idx_holdings_cusip ON holdings(cusip);
 
-CREATE TABLE IF NOT EXISTS outreach (
-    id               INTEGER PRIMARY KEY,
-    kind             TEXT NOT NULL,   -- social_post | pitch | inquiry | fiduciary | data_offer
-    institution_id   TEXT,
-    subject          TEXT NOT NULL,
-    body_path        TEXT NOT NULL,
-    created_ts       TEXT NOT NULL,
-    status           TEXT NOT NULL DEFAULT 'draft',  -- draft | approved | sent | declined
-    sent_date        TEXT NOT NULL DEFAULT '',
-    response_date    TEXT NOT NULL DEFAULT '',
-    response_summary TEXT NOT NULL DEFAULT ''
-);
-
-CREATE TABLE IF NOT EXISTS findings (
-    id            INTEGER PRIMARY KEY,
-    fingerprint   TEXT UNIQUE NOT NULL,   -- stable id of the underlying candidate
-    theme         TEXT NOT NULL,
-    institution_id TEXT NOT NULL,
-    status        TEXT NOT NULL DEFAULT 'pending',  -- pending | approved | rejected
-    reviewer_note TEXT NOT NULL DEFAULT '',
-    reviewed_date TEXT NOT NULL DEFAULT '',
-    payload       TEXT NOT NULL            -- JSON citation chain, frozen at review time
-);
-
-CREATE TABLE IF NOT EXISTS llm_log (
-    id          INTEGER PRIMARY KEY,
-    ts          TEXT NOT NULL,
-    model       TEXT NOT NULL,
-    purpose     TEXT NOT NULL,        -- match_adjudication | proposal_theme | dossier_draft
-    prompt_sha  TEXT NOT NULL,        -- hash of the full rendered prompt
-    input_key   TEXT NOT NULL,        -- stable key of the thing judged
-    output      TEXT NOT NULL,        -- raw model output, verbatim
-    advisory    INTEGER NOT NULL DEFAULT 1  -- ALWAYS 1: LLM output never becomes ledger fact
-);
-
-CREATE TABLE IF NOT EXISTS triage (
-    id          INTEGER PRIMARY KEY,
-    kind        TEXT NOT NULL,        -- entity_match | proposal_theme
-    input_key   TEXT UNIQUE NOT NULL,
-    verdict     TEXT NOT NULL,        -- match | no_match | unsure | <theme>|none
-    confidence  TEXT NOT NULL,        -- high | medium | low
-    rationale   TEXT NOT NULL,
-    model       TEXT NOT NULL,
-    ts          TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS signals (
-    id         INTEGER PRIMARY KEY,
-    ts         TEXT NOT NULL,
-    kind       TEXT NOT NULL,   -- pitch_reply | citation | subscriber | inquiry_response | other
-    detail     TEXT NOT NULL,
-    source_url TEXT NOT NULL DEFAULT ''
-);
-
 CREATE TABLE IF NOT EXISTS commitments (
     id                INTEGER PRIMARY KEY,
     institution_id    TEXT NOT NULL REFERENCES institutions(id),
@@ -362,23 +308,6 @@ CREATE TABLE IF NOT EXISTS dedupe_runs (
     marked      INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS runs (
-    id                INTEGER PRIMARY KEY,
-    ts                TEXT NOT NULL,
-    votes_maxid       INTEGER NOT NULL,
-    enf_maxid         INTEGER NOT NULL,
-    commitments_maxid INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS match_log (
-    id        INTEGER PRIMARY KEY,
-    ts        TEXT NOT NULL,
-    query     TEXT NOT NULL,
-    candidate TEXT NOT NULL,
-    method    TEXT NOT NULL,
-    score     REAL NOT NULL,
-    accepted  INTEGER NOT NULL
-);
 """
 
 
@@ -472,24 +401,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "superseded" not in {r[1] for r in conn.execute("PRAGMA table_info(commitments)")}:
         conn.execute("ALTER TABLE commitments ADD COLUMN superseded INTEGER NOT NULL DEFAULT 0")
         conn.commit()
-    ocols = {r[1] for r in conn.execute("PRAGMA table_info(outreach)")}
-    if "finding_fingerprint" not in ocols:
-        conn.execute("ALTER TABLE outreach ADD COLUMN finding_fingerprint "
-                     "TEXT NOT NULL DEFAULT ''")
-        conn.commit()
     # Every analytic join goes votes→filings on accession; 2.8M rows pay for
     # this index many times per site build (found in review).
     conn.execute("CREATE INDEX IF NOT EXISTS idx_votes_accession ON votes(accession)")
     conn.commit()
-    # Self-measurement memory: one row per assessment run, so the
-    # self-improvement loop can see the dataset's trend, not just its state.
-    conn.execute("""CREATE TABLE IF NOT EXISTS metrics (
-        id        INTEGER PRIMARY KEY,
-        ts        TEXT NOT NULL,
-        balanced_index REAL NOT NULL,
-        components TEXT NOT NULL,   -- JSON {coverage, completeness, provenance, freshness}
-        raw        TEXT NOT NULL    -- JSON of the underlying counts
-    )""")
     conn.commit()
 
 

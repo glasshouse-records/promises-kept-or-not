@@ -208,13 +208,6 @@ def test_same_text_after_supersede_revives_the_old_row(conn):
     assert conn.execute("SELECT superseded FROM commitments").fetchone()[0] == 0
 
 
-def test_superseded_rows_are_invisible_to_version_readers(conn):
-    from glasshouse import timeline
-    sai.ingest_filings(conn, "wel", "wel-sai", [_filing("A", "2024-02-01", doc())], START, END)
-    sai.supersede_label(conn, "wel", "wel-sai")
-    assert timeline.policy_versions(conn, "wel") == []
-
-
 def test_backdated_version_cites_and_stores_the_same_filing(conn):
     """Regression: back-dating moved source_url to the earliest filing but kept
     the later filing's text file, so re-extracting the cited URL did not
@@ -235,17 +228,11 @@ def test_backdated_version_cites_and_stores_the_same_filing(conn):
 
 
 def test_other_readers_date_by_public_by(conn):
-    from pathlib import Path
-
-    import glasshouse
     sai.ingest_filings(conn, "wel", "wel-sai", [_filing("A", "2024-02-01", doc())], START, END)
     conn.execute("UPDATE commitments SET retrieval_date='2026-11-18'")
     conn.commit()
     got = conn.execute(f"SELECT {ledger.VERSION_DATE_SQL} AS v FROM commitments").fetchone()
     assert got["v"] == "2024-02-01"
-    src = Path(glasshouse.__file__).parent
-    for mod in ("contradictions.py", "investigate.py", "review.py"):
-        assert "VERSION_DATE_SQL" in (src / mod).read_text(), mod
 
 
 def test_rebuild_never_revives_a_row_whose_text_is_already_covered_by_an_earlier_filing(conn):

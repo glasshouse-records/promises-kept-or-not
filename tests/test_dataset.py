@@ -57,6 +57,6 @@ def test_datapackage_is_machine_describing(conn):
 def test_datasheet_states_provenance_and_coverage(conn):
     sheet = dataset.build_datasheet(conn)
     assert "Provenance guarantees" in sheet
-    assert "in force at the vote date" in sheet      # temporal guarantee advertised
+    assert "no findings and no accusations" in sheet
     assert "BlackRock Inc." in sheet                  # coverage table
     assert "partial" in sheet.lower()                 # honest about boundaries

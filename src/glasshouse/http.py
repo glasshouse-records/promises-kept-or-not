@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import requests
+from requests import HTTPError as HTTPError
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 

@@ -2,27 +2,32 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "evidence-site",
-      "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8000", "-d", "data/_site"],
-      "port": 8000
-    },
-    {
       "name": "explorer",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8020", "-d", "data/_site/explore"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8020",
+        "-d",
+        "data/_site/explore"
+      ],
       "port": 8020
-    },
-    {
-      "name": "workbench",
-      "runtimeExecutable": ".venv/bin/glasshouse",
-      "runtimeArgs": ["workbench", "--port", "8010"],
-      "port": 8010
     },
     {
       "name": "datasette-ledger",
       "runtimeExecutable": ".venv/bin/datasette",
-      "runtimeArgs": ["data/glasshouse.db", "-m", "datasette/metadata.json", "--port", "8001", "--setting", "sql_time_limit_ms", "5000", "--plugins-dir", "datasette/plugins"],
+      "runtimeArgs": [
+        "data/glasshouse.db",
+        "-m",
+        "datasette/metadata.json",
+        "--port",
+        "8001",
+        "--setting",
+        "sql_time_limit_ms",
+        "5000",
+        "--plugins-dir",
+        "datasette/plugins"
+      ],
       "port": 8001
     }
   ]

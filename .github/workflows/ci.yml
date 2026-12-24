@@ -33,9 +33,8 @@ jobs:
       # Workflow audit: template injection, dangerous triggers, token exposure.
       - run: zizmor --offline .github/workflows
       - run: pytest
-      # Ledger integrity gate: seed the curated snapshots into a fresh ledger
+      # Ledger integrity gate: create a fresh ledger
       # and run the integrity checker (exit 1 on any hard failure).
       - run: |
           glasshouse init-db
-          glasshouse seed
           glasshouse integrity

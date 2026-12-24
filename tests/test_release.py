@@ -17,31 +17,17 @@ from pathlib import Path
 
 import pytest
 
-from glasshouse import engine, ledger, outreach, publish, release, review
-from glasshouse.contradictions import ContradictionCandidate
+from glasshouse import engine, ledger, publish, release
 from glasshouse.ledger import EnforcementAction
-
-
-def _candidate():
-    return ContradictionCandidate(
-        theme="climate", institution_id="blackrock", doc_label="stewardship",
-        doc_version="2026-06-11", doc_sha256="a" * 64, doc_url="https://x/p.pdf",
-        commitment_quote="We are committed to climate oversight.",
-        accession="ACC-1", issuer_name="AMAZON.COM, INC.", cusip="023135106",
-        meeting_date="05/21/2025", vote_description="EMISSIONS PROPOSAL",
-        how_voted="AGAINST", management_recommendation="FOR", shares_voted=1000.0)
-
 
 # Operator-internal secrets that must NEVER surface in a release, anywhere.
 SECRET_DIR = "op-secret-archive"     # marks the operator's local archive path
-SECRET_DRAFT = "TOP SECRET unsent outreach draft"
-SECRET_SIGNAL = "internal operator-only signal note"
-SECRET_LLM = "raw advisory model output not for publication"
+SECRET_ATTEMPT = "operator capture log detail"
+SECRET_OLD_LEAD = "unreviewed accusation left in an old ledger"
 
 
 @pytest.fixture
-def conn(tmp_path, monkeypatch):
-    monkeypatch.setattr(outreach, "OUTBOX_DIR", tmp_path / "outbox")
+def conn(tmp_path):
     c = ledger.connect(tmp_path / "work.db")
     c.execute("INSERT INTO institutions (id, display_name, cik) "
               "VALUES ('blackrock','BlackRock Inc.','0001364742')")
@@ -55,11 +41,12 @@ def conn(tmp_path, monkeypatch):
         agency="SEC", company_name="Oracle", action_date="2020-01-01",
         resolution_type="civil_settlement", primary_ref="LR-1", source_url="https://s")])
     # Operator-internal residue that must NOT leave the working ledger.
-    c.execute("INSERT INTO outreach (kind, institution_id, subject, body_path, created_ts) "
-              "VALUES ('inquiry','blackrock',?, '/tmp/x','t')", (SECRET_DRAFT,))
-    c.execute("INSERT INTO signals (ts, kind, detail) VALUES ('t','citation',?)", (SECRET_SIGNAL,))
-    c.execute("INSERT INTO llm_log (ts, model, purpose, prompt_sha, input_key, output) "
-              "VALUES ('t','m','p','s','k',?)", (SECRET_LLM,))
+    ledger_log = "INSERT INTO capture_attempts (institution_id, doc_label, url, attempted_at, " \
+                 "outcome, detail) VALUES ('blackrock','x','https://e','2026-01-01','failed',?)"
+    c.execute(ledger_log, (SECRET_ATTEMPT,))
+    # Ledgers created before 2026-12 still hold the retired lead tables.
+    c.execute("CREATE TABLE findings (id INTEGER PRIMARY KEY, status TEXT, payload TEXT)")
+    c.execute("INSERT INTO findings (status, payload) VALUES ('approved', ?)", (SECRET_OLD_LEAD,))
     c.commit()
     ledger.dedupe_votes(c)
     return c
@@ -144,25 +131,15 @@ def test_release_inherits_disclosure_boundary(conn, tmp_path):
     for p in d.rglob("*"):
         if p.is_file():
             blob += p.read_bytes()
-    for secret in (SECRET_DRAFT, SECRET_SIGNAL, SECRET_LLM):
+    for secret in (SECRET_ATTEMPT, SECRET_OLD_LEAD):
         assert secret.encode() not in blob, f"leaked: {secret!r}"
 
 
-def test_release_filters_dupes_and_unapproved_findings(conn, tmp_path, monkeypatch):
-    import glasshouse.contradictions as ct
-    monkeypatch.setattr(ct, "find_commitment_vote_contradictions", lambda c, **kw: [_candidate()])
-    review.sync(conn)  # 1 PENDING finding — must not publish
-
+def test_release_filters_dupes_and_ships_no_leads(conn, tmp_path):
     d = tmp_path / "vt3"
     release.build_release(conn, root=tmp_path, version="t3", with_parquet=False)
     assert len(_read_csv(d / "facts" / "votes.csv")) == 1            # dup excluded
-    assert len(_read_csv(d / "facts" / "findings.csv")) == 0         # pending excluded
-
-    fid = review.queue(conn, "pending")[0]["id"]
-    review.decide(conn, fid, "approved", "verified both sources")
-    d2 = tmp_path / "vt4"
-    release.build_release(conn, root=tmp_path, version="t4", with_parquet=False)
-    assert len(_read_csv(d2 / "facts" / "findings.csv")) == 1        # approved included
+    assert not list((d / "facts").glob("findings*"))                 # retired table stays private
 
 
 def test_manifest_verifies_every_file(conn, tmp_path):

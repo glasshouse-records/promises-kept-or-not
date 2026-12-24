@@ -2,7 +2,6 @@
 invariant, and the digest renderer."""
 
 
-from glasshouse import digest, ledger
 from glasshouse.ingest import fed
 from glasshouse.ingest.nport import iter_positions
 
@@ -54,36 +53,3 @@ def test_fed_csv_mapping(monkeypatch):
     assert a.resolution_type == "administrative_action"
     assert "Written Agreement" in a.description
     assert a.source_url.endswith(".pdf")
-
-
-def test_courtlistener_rows_are_always_allegations(monkeypatch):
-    from glasshouse.ingest import courtlistener as cl
-    monkeypatch.setattr(cl.http, "get_json", lambda *a, **k: {"results": [{
-        "caseName": "Doe v. Examplebank", "docketNumber": "1:26-cv-001",
-        "court": "S.D.N.Y.", "dateFiled": "2026-01-02", "absolute_url": "/d/1/"}]})
-    monkeypatch.setattr(cl.time, "sleep", lambda s: None)
-    rows = cl.fetch_for(["Examplebank"])
-    assert len(rows) == 1
-    assert rows[0].resolution_type == "allegation"
-    assert rows[0].is_allegation
-    assert "PENDING MATTER" in rows[0].description
-    # Allegations score zero in the concern index — the invariant that
-    # keeps dockets from ever moving a number.
-    from glasshouse.scoring import concern_index
-    s = concern_index([{"resolution_type": "allegation", "action_date": "2026-01-02"}])
-    assert s["raw"] == 0.0 and s["n_scored_actions"] == 0
-
-
-def test_digest_renders_to_outbox(tmp_path, monkeypatch):
-    monkeypatch.setattr(digest, "DIGEST_DIR", tmp_path / "outbox")
-    conn = ledger.connect(tmp_path / "test.db")
-    from glasshouse.ledger import EnforcementAction
-    ledger.insert_enforcement(conn, [EnforcementAction(
-        agency="SEC", company_name="Oracle Corporation", action_date="2012-08-16",
-        resolution_type="civil_settlement", primary_ref="SEC Rel. 34-67574",
-        source_url="https://www.sec.gov/x")])
-    path = digest.render(conn)
-    body = open(path).read()
-    assert "Glasshouse digest" in body
-    assert "1 new enforcement actions" in body
-    assert "pending human review" in body

@@ -259,15 +259,6 @@ def diagnose(conn: sqlite3.Connection) -> dict:
             check(f"integrity:{k}", not rows, f"{len(rows)} offending rows",
                   "error")
 
-    # 5. Queues a human should know about.
-    pending = conn.execute(
-        "SELECT COUNT(*) FROM findings WHERE status='pending'").fetchone()[0]
-    check("queue:review", pending < 50,
-          f"{pending} candidates pending human review")
-    silent = conn.execute(
-        "SELECT COUNT(*) FROM outreach WHERE status='sent' AND response_date=''").fetchone()[0]
-    check("queue:non-response", True, f"{silent} sent items awaiting response")
-
     failures = [c for c in checks if not c["ok"] and c["severity"] == "error"]
     return {
         "ts": datetime.now(UTC).isoformat(timespec="seconds"),

@@ -1,7 +1,6 @@
 import pytest
 
 from glasshouse import ledger
-from glasshouse.findings import flagged_votes
 from glasshouse.ledger import EnforcementAction
 
 
@@ -59,24 +58,6 @@ def _add_vote(conn, issuer, how="AGAINST", desc="Shareholder proposal regarding 
         "'2024-11-15', ?, ?, 'AGAINST')", (issuer, desc, how))
 
 
-def test_flagged_votes_joins_on_normalized_name_and_quarantines_all(conn):
-    _add_vote(conn, "ORACLE CORP")
-    ledger.insert_enforcement(conn, [
-        EnforcementAction(agency="SEC", company_name="Oracle Corporation",
-                          action_date="2012-08-16", resolution_type="civil_settlement",
-                          primary_ref="SEC Rel. 34-67574", source_url="https://www.sec.gov/x"),
-        EnforcementAction(agency="DOJ (FCPA)", company_name="Oracle Corp",
-                          resolution_type="unverified", source_url="https://justice.gov/x"),
-    ])
-    rows = flagged_votes(conn)
-    assert len(rows) == 2
-    # Name-only joins are NEVER finding-grade: same normalized name can be a
-    # different company (the OFAC "Aldar Properties" case, 2026-06-11).
-    assert all(r.quarantined for r in rows)
-    assert all(r.join_method == "name_exact" for r in rows)
-    assert {r.primary_ref for r in rows} == {"SEC Rel. 34-67574", ""}
-
-
 def test_dedupe_votes_marks_within_and_across_exhibits(conn):
     conn.execute("INSERT INTO filings (accession, cik, form_type, period_of_report, "
                  "source_url, retrieval_date) VALUES ('A1','36405','N-PX','2025-06-30','u','d')")
@@ -108,12 +89,3 @@ def test_dedupe_enforcement_prefers_curated_over_live_index(conn):
                         "WHERE is_duplicate=0 ORDER BY id").fetchall()
     assert [(r[0], r[1]) for r in kept] == [
         ("BAE Systems plc", "curated_snapshot"), ("Unrelated Corp", "live")]
-
-
-def test_flagged_votes_does_not_match_unrelated_issuers(conn):
-    _add_vote(conn, "Apple Hospitality REIT Inc")
-    ledger.insert_enforcement(conn, [EnforcementAction(
-        agency="SEC", company_name="Apple Inc", action_date="2020-01-01",
-        resolution_type="civil_settlement", primary_ref="SEC LR-0000",
-        source_url="https://www.sec.gov/x")])
-    assert flagged_votes(conn) == []
