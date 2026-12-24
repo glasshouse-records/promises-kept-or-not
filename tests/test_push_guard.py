@@ -97,6 +97,7 @@ def test_branch_and_tag_are_checked(repo):
 def test_a_guard_that_cannot_run_refuses(repo):
     work, run, _ = repo
     (work / ".git/push_guard.py").write_text("raise SystemExit(3)\n")
+    (work / "a.txt").write_text("innocent")
     _commit(run)
     assert run("git", "push", "origin", "main").returncode != 0
     (work / ".git/push_guard.py").unlink()
