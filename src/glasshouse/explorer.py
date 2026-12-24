@@ -24,6 +24,7 @@ import shutil
 import sys
 import tarfile
 import urllib.request
+from html import escape as html_escape
 from pathlib import Path
 
 from .http import DATA_DIR
@@ -39,6 +40,7 @@ VENDOR_FILES = ("duckdb-mvp.wasm", "duckdb-eh.wasm",
                 "duckdb-browser-mvp.worker.js", "duckdb-browser-eh.worker.js")
 VENDORED_BUNDLE = Path(__file__).resolve().parent / "vendor" / "duckdb-browser.mjs"
 VENDORED_BUNDLE_SHA256 = "5dc806421608c47afd397fbab8f23af1b2c97f462ecdc6804d787ea64850b687"
+LICENCES = Path(__file__).resolve().parent / "vendor" / "LICENCES.txt"
 VENDOR_CACHE = DATA_DIR / "cache" / "vendor"
 
 
@@ -70,6 +72,15 @@ class ExplorerBuildError(RuntimeError):
     pass
 
 
+def _published_hashes(release: Path) -> dict[str, str]:
+    """{file: sha256} from the release's own MANIFEST.sha256."""
+    manifest = release / "MANIFEST.sha256"
+    if not manifest.is_file():
+        raise ExplorerBuildError(f"missing {manifest}")
+    pairs = (ln.split(maxsplit=1) for ln in manifest.read_text().splitlines() if ln.strip())
+    return {name.strip().lstrip("*"): digest for digest, name in pairs}
+
+
 def build(release: Path, out: Path) -> list[Path]:
     """Copy the allowed parquet files and write index.html. Returns the paths
     written. Raises ExplorerBuildError if a file is missing or over the cap."""
@@ -85,7 +96,7 @@ def build(release: Path, out: Path) -> list[Path]:
                 f"release {name} is not the version CITATION.cff names ({cited}); "
                 "publish it on Zenodo and update CITATION.cff first")
     facts = release / "facts"
-    sources = {}
+    sources, published = {}, _published_hashes(release)
     for name in ALLOWED_TABLES:
         src = facts / f"{name}.parquet"
         if not src.is_file():
@@ -93,6 +104,10 @@ def build(release: Path, out: Path) -> list[Path]:
         if src.stat().st_size >= MAX_BYTES:
             raise ExplorerBuildError(
                 f"{src.name} is {src.stat().st_size} bytes, over the {MAX_BYTES} cap")
+        with src.open("rb") as fh:
+            if hashlib.file_digest(fh, "sha256").hexdigest() != published.get(f"facts/{src.name}"):
+                raise ExplorerBuildError(f"{src.name} is not the file the release published "
+                                         "(see its MANIFEST.sha256)")
         sources[name] = src
     out.mkdir(parents=True, exist_ok=True)
     # Remove stale parquet files from earlier builds so nothing unlisted ships.
@@ -105,6 +120,9 @@ def build(release: Path, out: Path) -> list[Path]:
         shutil.copyfile(src, dst)
         written.append(dst)
     written += _write_vendor(out / "vendor")
+    licences = out / "LICENCES.txt"
+    shutil.copyfile(LICENCES, licences)
+    written.append(licences)
     version = release.resolve().name
     page = out / "index.html"
     page.write_text(render_index(version), encoding="utf-8")
@@ -241,6 +259,7 @@ def render_index(release_version: str) -> str:
     for key, val in {
         "@@WASM_VERSION@@": DUCKDB_WASM_VERSION,
         "@@DOI@@": current_doi(),
+        "@@REPO@@": html_escape(str(_citation()["repository-code"]).rstrip("/"), quote=True),
         "@@RELEASE@@": release_version,
         "@@CATCH_ALL@@": json.dumps(sorted(_catch_all())),
     }.items():
@@ -369,6 +388,9 @@ the SEC filing it came from. It runs entirely in your browser on the published d
 <ul>
 <li><b>It is a lead, not a finding.</b> Theme tags are matched on words and can be wrong. Open the
 proposal text and the policy before you write anything.</li>
+<li><b>A vote against a proposal is not always a vote against its cause.</b> Some proposals ask a
+company to undo or question climate or diversity goals. They are counted on their own rows, marked
+&ldquo;asks to undo it, or unclear&rdquo;. That sorting is automatic too.</li>
 <li><b>Only the funds on file, not whole firms.</b> Votes are from N-PX filings of the funds we hold.
 No row here means no data collected, not a clean record.</li>
 <li><b>2022-23 lines are line-weighted and not comparable.</b> Those filings print no share counts,
@@ -376,7 +398,8 @@ so each decision is weighted by how many funds voted, not by shares. Rates are n
 the two bases; they sit on separate rows.</li>
 <li><b>Rates use FOR / (FOR + AGAINST)</b> as defined in the dataset's datasheet. SPLIT, NONE and ABSTAIN
 items are counted beside the rate, never inside it. The count behind every rate is shown as n.</li>
-<li><b>Known gaps</b> are listed in <code>docs/KNOWN-GAPS.md</code> in the project repository.</li>
+<li><b><a href="@@REPO@@/blob/main/docs/CORRECTIONS.md">Corrections</a></b> to earlier releases, and
+<a href="@@REPO@@/blob/main/docs/KNOWN-GAPS.md">known gaps</a>.</li>
 <li><b>Cite it:</b> Glasshouse evidence dataset, release @@RELEASE@@, DOI
 <a href="https://doi.org/@@DOI@@">@@DOI@@</a>.</li>
 </ul>
@@ -402,14 +425,16 @@ the stronger evidence of when the policy existed.</p>
 <div id="propsec">
 
 <h2>Shareholder proposals by season</h2>
-<p class="secnote">Seasons run 1 July to 30 June. One row per season and weighting basis. Support is
-FOR / (FOR + AGAINST); n is that denominator.</p>
+<p class="secnote">Seasons run 1 July to 30 June. &ldquo;Voted for&rdquo; is
+FOR / (FOR + AGAINST); n is that denominator. Below 20 votes no rate is shown.</p>
 <div class="pick"><div><label for="theme">Theme filter (applies to this table and the ballots)</label>
 <select id="theme"></select></div></div>
 <div class="card tablewrap"><table id="seasons"></table></div>
 
 <h2>Shareholder proposals by theme</h2>
-<p class="secnote">A proposal can carry several theme tags, so rows overlap. Tags are lexical leads.</p>
+<p class="secnote">A proposal can carry several theme tags, so rows overlap. Tags are matched on words.
+Read &ldquo;The proposal&rdquo; before the rate: voting for a proposal that asks to undo a goal is not
+support for that goal.</p>
 <div class="card tablewrap"><table id="themes"></table></div>
 
 <h2>Say-on-pay (management proposals)</h2>
@@ -422,6 +447,19 @@ N-PX filing the vote came from. Newest first, filtered by the theme above.</p>
 <div class="card tablewrap"><table id="ballots"></table>
 <p><button id="more" hidden>Show more</button> <span class="sub" id="ballotcount"></span></p></div></div>
 </div></div>
+
+<section class="card" id="about"><h2>About this page</h2>
+<p><b>Something wrong here?</b> <a href="@@REPO@@/issues">Report it in the project's public list</a>.
+Errors are corrected in the next release and listed under
+<a href="@@REPO@@/blob/main/docs/CORRECTIONS.md">Corrections</a>.</p>
+<p><b>Made with AI.</b> AI systems wrote most of the software behind this data. The votes and the policy
+files come from the linked sources. Which adviser voted for which funds, and what a proposal is about, was
+sorted by rules that AI systems helped to write.</p>
+<p><b>Your data.</b> This page sets no cookies, counts no visits and sends your choices nowhere. It is
+hosted by GitHub, which <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">logs
+the address of every visitor</a>. Links lead to the SEC, the managers and the Internet Archive.</p>
+<p><b>Licences.</b> Data: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Policy texts
+belong to the managers. Software on this page: <a href="LICENCES.txt">licences</a>.</p></section>
 
 <footer>Glasshouse &middot; release @@RELEASE@@ &middot; DOI @@DOI@@ &middot; CC-BY-4.0 &middot;
 queries run locally with DuckDB-WASM @@WASM_VERSION@@</footer>
@@ -503,12 +541,16 @@ function fill(table, head, body, numCols = []) {
 function rateCell(f, a) {
   const n = f + a;
   if (!n) return "no FOR/AGAINST items";
+  if (n < MIN_FOR_RATE) return "too few for a rate (n=" + fmt(n) + ")";
   const p = (100 * f) / n;
   const w = el("div", { class: "rate" }, el("span", { text: p.toFixed(1) + "%" }),
     el("span", { class: "bar" }, el("i", { style: "width:" + p.toFixed(1) + "%" })),
     el("span", { class: "sub", text: "n=" + fmt(n) }));
   return w;
 }
+const MIN_FOR_RATE = 20;
+// Whether a FOR vote helps the theme: the release marks proposals that ask to roll it back.
+const ASKS = (undo) => (undo ? "asks to undo it, or unclear" : "asks for more of it");
 const BASIS = {
   shares: "share-weighted",
   lines: "line-weighted (2022-23 legacy, not comparable)",
@@ -689,34 +731,38 @@ function themeSql() {
 const base = () => `institution_id = ${q(inst)} AND ${advSql("adviser_key")}`;
 
 async function renderThemedViews() {
-  const r = await rows(`SELECT season, weight_basis AS wb, count(*) AS items,
+  const themed = $("theme").value !== "";      // without a theme a proposal has no direction
+  const r = await rows(`SELECT season, weight_basis AS wb,
+      ${themed ? "coalesce(oppositional, 1)" : "0"} AS undo, count(*) AS items,
       count(*) FILTER (position='FOR') AS f, count(*) FILTER (position='AGAINST') AS a,
       count(*) FILTER (position='ABSTAIN') AS ab, count(*) FILTER (position='SPLIT') AS sp,
       count(*) FILTER (position='NONE') AS no
-    FROM pd WHERE ${base()}${themeSql()} GROUP BY 1,2 ORDER BY 1 DESC, 2`);
-  fill($("seasons"), ["Season", "Weighting", "Items", "FOR", "AGAINST", "ABSTAIN", "SPLIT", "NONE", "Support (n)"],
-    r.map((x) => [x.season, BASIS[x.wb] || x.wb, fmt(x.items), fmt(x.f), fmt(x.a), fmt(x.ab), fmt(x.sp), fmt(x.no), rateCell(x.f, x.a)]),
-    [2, 3, 4, 5, 6, 7, 8]);
+    FROM pd WHERE ${base()}${themeSql()} GROUP BY 1,2,3 ORDER BY 1 DESC, 2, 3`);
+  fill($("seasons"), ["Season", "Weighting", "The proposal", "Items", "FOR", "AGAINST", "ABSTAIN", "SPLIT", "NONE", "Voted for (n)"],
+    r.map((x) => [x.season, BASIS[x.wb] || x.wb, themed ? ASKS(x.undo) : "any", fmt(x.items), fmt(x.f), fmt(x.a), fmt(x.ab), fmt(x.sp), fmt(x.no), rateCell(x.f, x.a)]),
+    [3, 4, 5, 6, 7, 8, 9]);
   shown = 0; $("ballots").replaceChildren();
   await moreBallots(true);
 }
 
 async function renderThemes() {
-  const r = await rows(`SELECT t AS theme, wb, count(*) AS items, count(*) FILTER (p='FOR') AS f,
-      count(*) FILTER (p='AGAINST') AS a FROM (
-      SELECT unnest(string_split(trim(themes, ','), ',')) AS t, weight_basis AS wb, position AS p
-      FROM pd WHERE ${base()} AND themes <> '') WHERE t <> '' GROUP BY 1,2 ORDER BY 1,2`);
-  fill($("themes"), ["Theme", "Weighting", "Items", "FOR", "AGAINST", "Support (n)"],
-    r.map((x) => [x.theme, BASIS[x.wb] || x.wb, fmt(x.items), fmt(x.f), fmt(x.a), rateCell(x.f, x.a)]), [2, 3, 4]);
+  const r = await rows(`SELECT t AS theme, undo, wb, count(*) AS items, count(*) FILTER (p='FOR') AS f,
+      count(*) FILTER (p='AGAINST') AS a, count(*) FILTER (p NOT IN ('FOR', 'AGAINST')) AS other FROM (
+      SELECT unnest(string_split(trim(themes, ','), ',')) AS t, coalesce(oppositional, 1) AS undo,
+      weight_basis AS wb, position AS p
+      FROM pd WHERE ${base()} AND themes <> '') WHERE t <> '' GROUP BY 1,2,3 ORDER BY 1,2,3`);
+  fill($("themes"), ["Theme", "The proposal", "Weighting", "Items", "FOR", "AGAINST", "Other", "Voted for (n)"],
+    r.map((x) => [x.theme, ASKS(x.undo), BASIS[x.wb] || x.wb, fmt(x.items), fmt(x.f), fmt(x.a), fmt(x.other), rateCell(x.f, x.a)]), [3, 4, 5, 6]);
 }
 
 async function renderPay() {
   const r = await rows(`SELECT season, weight_basis AS wb, count(*) AS items,
-      count(*) FILTER (position='FOR') AS f, count(*) FILTER (position='AGAINST') AS a
+      count(*) FILTER (position='FOR') AS f, count(*) FILTER (position='AGAINST') AS a,
+      count(*) FILTER (position NOT IN ('FOR', 'AGAINST')) AS other
     FROM pay WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND kind = 'approval'
     GROUP BY 1,2 ORDER BY 1 DESC, 2`);
-  fill($("pay"), ["Season", "Weighting", "Items", "FOR", "AGAINST", "Support (n)"],
-    r.map((x) => [x.season, BASIS[x.wb] || x.wb, fmt(x.items), fmt(x.f), fmt(x.a), rateCell(x.f, x.a)]), [2, 3, 4]);
+  fill($("pay"), ["Season", "Weighting", "Items", "FOR", "AGAINST", "Other", "Voted for (n)"],
+    r.map((x) => [x.season, BASIS[x.wb] || x.wb, fmt(x.items), fmt(x.f), fmt(x.a), fmt(x.other), rateCell(x.f, x.a)]), [2, 3, 4, 5]);
 }
 
 const PAGE = 100; let shown = 0, totalBallots = 0;
@@ -727,12 +773,12 @@ async function moreBallots(reset) {
     totalBallots = c.n; shown = 0;
     t.replaceChildren();
     const tr = el("tr");
-    ["Meeting", "Company", "Proposal", "Vote", "Lines", "Weighting", "Themes", "SEC filing"]
+    ["Meeting", "Company", "Proposal", "Vote", "Lines", "Weighting", "Themes", "The proposal", "SEC filing"]
       .forEach((h, i) => tr.append(el("th", { class: i === 4 ? "n" : "", text: h })));
     t.append(el("thead", {}, tr), el("tbody"));
   }
   const r = await rows(`SELECT meeting_date, issuer_name, description, position, n_lines, weight_basis,
-      themes, source_url, accession FROM pd WHERE ${base()}${themeSql()}
+      themes, coalesce(oppositional, 1) AS undo, source_url, accession FROM pd WHERE ${base()}${themeSql()}
     ORDER BY d DESC NULLS LAST, issuer_name, proposal_id LIMIT ${PAGE} OFFSET ${shown}`);
   const tb = t.querySelector("tbody");
   for (const x of r) {
@@ -744,6 +790,7 @@ async function moreBallots(reset) {
       el("td", { class: "n", text: fmt(x.n_lines) }),
       el("td", { text: x.weight_basis === "shares" ? "shares" : "lines" }),
       el("td", { text: (x.themes || "").replace(/^,|,$/g, "").replace(/,/g, ", ") }),
+      el("td", { text: (x.themes || "").replace(/,/g, "") ? ASKS(x.undo) : "" }),
       el("td", { class: "mono" }, link(x.source_url, x.accession))));
   }
   shown += r.length;

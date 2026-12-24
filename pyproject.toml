@@ -31,7 +31,7 @@ glasshouse = "glasshouse.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"glasshouse" = ["vendor/*.mjs"]
+"glasshouse" = ["vendor/*.mjs", "vendor/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -5,6 +5,7 @@ import base64
 import hashlib
 import io
 import re
+import subprocess
 import tarfile
 
 import pyarrow as pa
@@ -45,14 +46,21 @@ def _release(tmp_path, extra=("votes", "director_decisions", "holdings")):
     facts.mkdir(parents=True)
     for name in (*explorer.ALLOWED_TABLES, *extra):
         pq.write_table(pa.table({"x": [1, 2, 3]}), facts / f"{name}.parquet")
+    _manifest(tmp_path / "rel")
     return tmp_path / "rel"
+
+
+def _manifest(release):
+    (release / "MANIFEST.sha256").write_text("".join(
+        f"{hashlib.sha256(f.read_bytes()).hexdigest()}  facts/{f.name}\n"
+        for f in sorted((release / "facts").iterdir())))
 
 
 def test_copies_only_allowed_files(tmp_path):
     out = tmp_path / "out"
     explorer.build(_release(tmp_path), out)
     names = {p.name for p in out.iterdir()}
-    assert names == {f"{t}.parquet" for t in explorer.ALLOWED_TABLES} | {"index.html", "vendor"}
+    assert names == {f"{t}.parquet" for t in explorer.ALLOWED_TABLES} | {"index.html", "vendor", "LICENCES.txt"}
     for banned in ("votes", "director_decisions"):
         assert not (out / f"{banned}.parquet").exists()
 
@@ -246,3 +254,73 @@ def test_build_accepts_the_release_citation_cff_names(tmp_path, monkeypatch):
     dated = _release(tmp_path).rename(tmp_path / f"v{version}")
     explorer.build(dated, tmp_path / "site")
     assert (tmp_path / "site" / "index.html").exists()
+
+
+# ---------------------------------------------------------------- what the page says
+
+def _run_page_code(tail: str) -> str:
+    """Run the page's own functions (all but the start-up call) in Node with a stand-in page."""
+    code = re.search(r'<script type="module">(.*?)</script>', explorer.render_index("vX"), re.S)[1]
+    code = re.sub(r"^import .*$", "", code, flags=re.M)
+    code = code[:code.index("init().catch(")]
+    stub = """
+const made = {};
+class Node { constructor(tag){this.tag=tag;this.kids=[];this.attrs={};this.value="";}
+  append(...k){this.kids.push(...k);} replaceChildren(...k){this.kids=k;}
+  setAttribute(k,v){this.attrs[k]=v;} set textContent(t){this.kids=[t];}
+  querySelector(){return this.kids[1];}
+  get text(){return this.kids.map(k=>k instanceof Node?k.text:String(k)).join(" | ");}}
+const document = {createElement:(t)=>new Node(t), createTextNode:(t)=>t,
+  getElementById:(i)=>made[i]??=new Node(i)};
+"""
+    return subprocess.run(["node", "--input-type=module", "-e", stub + code + tail], check=True,
+                          capture_output=True, text=True).stdout
+
+
+def test_the_page_links_only_to_web_addresses():
+    out = _run_page_code("""
+for (const u of ["javascript:alert(1)", " javascript:alert(1)", "data:text/html,x", "", null,
+                 "//evil.example", "https://www.sec.gov/x"])
+  console.log(link(u, "t").attrs.href ?? "no link");""").splitlines()
+    assert out == ["no link"] * 6 + ["https://www.sec.gov/x"]
+
+
+def test_a_proposal_that_undoes_a_theme_never_counts_as_support_for_it():
+    out = _run_page_code("""
+let asked = [];
+conn = {query: async (sql) => { asked.push(sql); return {schema:{fields:
+  ["theme","undo","wb","items","f","a","other"].map((name)=>({name}))}, toArray: () => [
+  {theme:"climate",undo:0n,wb:"shares",items:40n,f:4n,a:36n,other:0n},
+  {theme:"climate",undo:1n,wb:"shares",items:30n,f:30n,a:0n,other:0n}]}; }};
+await renderThemes();
+console.log(made.themes.kids[1].kids.map((r) => r.text).join("\\n"));
+console.log(asked[0].includes("coalesce(oppositional, 1)") && asked[0].includes("GROUP BY 1,2,3"));""")
+    assert "climate | asks for more of it | share-weighted | 40 | 4 | 36 | 0 | 10.0%" in out
+    assert "climate | asks to undo it, or unclear | share-weighted | 30 | 30 | 0 | 0 | 100.0%" in out
+    assert out.strip().endswith("true")
+
+
+def test_a_handful_of_votes_gets_no_percentage():
+    out = _run_page_code('console.log(rateCell(0, 3), rateCell(0, 20).text, rateCell(0, 0));')
+    assert "too few for a rate (n=3)" in out and "0.0%" in out and "no FOR/AGAINST" in out
+
+
+def test_only_the_published_files_are_shipped(tmp_path):
+    rel = _release(tmp_path)
+    pq.write_table(pa.table({"x": [9]}), rel / "facts" / "pay_decisions.parquet")
+    with pytest.raises(explorer.ExplorerBuildError, match="pay_decisions"):
+        explorer.build(rel, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+    (rel / "MANIFEST.sha256").unlink()
+    with pytest.raises(explorer.ExplorerBuildError, match="MANIFEST"):
+        explorer.build(rel, tmp_path / "out")
+
+
+def test_the_page_says_who_made_it_how_to_correct_it_and_what_it_collects(tmp_path):
+    explorer.build(_release(tmp_path), tmp_path / "out")
+    page = (tmp_path / "out/index.html").read_text()
+    for words in ("Made with AI", "Something wrong here?", "CORRECTIONS.md", "sets no cookies",
+                  "logs\nthe address of every visitor", "LICENCES.txt"):
+        assert words in page, words
+    licences = (tmp_path / "out/LICENCES.txt").read_text()
+    assert "Stichting DuckDB Foundation" in licences and "END OF TERMS" in licences
