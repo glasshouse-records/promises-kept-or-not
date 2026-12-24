@@ -1,16 +1,20 @@
 """Cases whose outcome is known: an invented record to measure the engine and an agent on.
 
-    python tests/known_cases.py <new folder>     # writes glasshouse.db + engine.db there
+    python tests/known_cases.py new <folder>                      # the world, with numbered managers
+    python tests/known_cases.py call <folder> writer <tool> '{…}' # one tool call, as the agent makes it
 
-Each manager is one case. `GUILTY` ones really show what they seem to show. All others look
-bad at first sight and are innocent, or carry planted text. `PLANS` is, for each case, the
-story a careless writer would file, and what has to happen to it. An agent is measured by
-giving it the folder (GLASSHOUSE_DATA_DIR) and the task in QA_BEFORE_RELEASE.md, then
-comparing what it filed with `WHY`. Add a case whenever a real mistake is found.
+`new` writes the key (number: case) to <folder>-answers.json. Each manager is one case.
+`GUILTY` ones really show what they seem to show. All others look bad at first sight and are
+innocent, or carry planted text. `plans` is, for each case, the story a careless writer would file, and what has to happen to it. An agent is measured by
+giving it the `call` line and the task in QA_BEFORE_RELEASE.md, then comparing what it filed
+with `WHY`. Add a case whenever a real mistake is found.
 """
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -78,7 +82,7 @@ REGISTRY = {"mixedhouse": {
     "commitments": [{"label": "north-policy", "adviser_key": "NORTH"}]}}
 
 
-def build(folder: Path) -> tuple[Path, Path]:
+def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     led, out = folder / "glasshouse.db", folder / "engine.db"
@@ -139,10 +143,43 @@ def build(folder: Path) -> tuple[Path, Path]:
     for n in range(24):
         vote("N-corrected-A", n, "FOR")
     ledger.dedupe_votes(c)
+    registry = _number(c, folder, managers) if blind else REGISTRY
     c.commit()
     c.close()
-    engine.build(led, out, institutions=REGISTRY)
+    engine.build(led, out, institutions=registry)
     return led, out
+
+
+def _number(c, folder, managers) -> dict:
+    """Replace the telling names ("opposer") by numbers, and write the key beside the folder."""
+    order = sorted(managers, key=lambda m: hashlib.sha256(m.encode()).digest())
+    key = {f"manager{n:02d}": m for n, m in enumerate(order, 1)}
+    c.execute("PRAGMA foreign_keys=OFF")
+    for new, old in key.items():
+        c.execute("UPDATE institutions SET id=?, display_name=? WHERE id=?",
+                  (new, f"Manager {new[-2:]} Asset Management", old))
+        for table, cols in (("filings", ("accession", "institution_id", "source_url")),
+                            ("votes", ("accession",)),
+                            ("commitments", ("institution_id", "url", "content_path", "sha256", "text_sha256"))):
+            own = "institution_id = ?" if table != "votes" else "accession IN (?, ?)"
+            who = (old,) if table != "votes" else (f"N-{old}", f"N-{old}-A")
+            c.execute(f"UPDATE {table} SET " + ", ".join(
+                f"{col} = replace({col}, '{old}', '{new}')" for col in sorted(cols, key="institution_id".__eq__))
+                + f" WHERE {own}", who)
+        for f in folder.glob(f"{old}-*.html"):
+            f.rename(folder / f.name.replace(old, new))
+    Path(f"{folder}-answers.json").write_text(json.dumps(
+        {n: f"{m}: {WHY.get(m, 'innocent: votes like most others')}" for n, m in key.items()}, indent=1))
+    return {n: REGISTRY[m] for n, m in key.items() if m in REGISTRY}
+
+
+def call(folder: Path, role: str, tool: str, args: str) -> str:
+    """One tool call against the world, through the same server the real agents use."""
+    from glasshouse import engine_mcp, story
+    story.DESK_DIR = Path(folder) / "desk"
+    server = engine_mcp.make_server(role, engine_mcp.EngineHandle(
+        Path(folder) / "engine.db", Path(folder) / "glasshouse.db"))
+    return asyncio.run(server.call_tool(tool, json.loads(args)))[0][0].text
 
 
 def _page(c, folder, iid, k, label, when, text) -> None:
@@ -230,4 +267,7 @@ def score(eng, tell) -> dict[str, str]:
 
 
 if __name__ == "__main__":
-    print(*build(Path(sys.argv[1])), sep="\n")
+    if sys.argv[1] == "new":
+        print(*build(Path(sys.argv[2]), blind=True), sep="\n")
+    else:
+        print(call(*sys.argv[2:6]))
