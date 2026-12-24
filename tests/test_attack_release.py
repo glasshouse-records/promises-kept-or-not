@@ -155,5 +155,19 @@ def test_an_index_built_before_an_edit_in_place_is_stale(conn, tmp_path, edit):
         release.check_engine_current(conn, eng)
 
 
+def test_a_penalty_list_read_only_in_part_stops_the_release(conn, tmp_path):
+    """The table shows only what the last read of a list still held. After a read that only added new
+    cases that would be 4 of 1,564 (found in the trial release of 2026-12-24)."""
+    def case(name, day):
+        return ledger.EnforcementAction(
+            "Federal Reserve", f"{name} Bank, N.A.", "administrative_action", "https://www.federalreserve.gov/a.htm",
+            action_date="2020-01-01", primary_ref=name, retrieval_date=day)
+    ledger.insert_enforcement(conn, [case("First", "2026-06-11"), case("Second", "2026-11-17")])
+    with pytest.raises(release.UnfitDataError, match="ingest enforcement"):
+        _build(conn, tmp_path)
+    ledger.replace_enforcement_list(conn, "Federal Reserve", [case("First", "2026-12-24"), case("Second", "2026-12-24")])
+    _build(conn, tmp_path)
+
+
 def test_the_tables_checked_are_the_tables_published():
     assert {"institutions", "filings", "votes", "commitments", "enforcement_actions"} <= set(publish.PUBLIC_TABLES)

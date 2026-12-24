@@ -752,6 +752,11 @@ def unfit(conn: sqlite3.Connection) -> list[str]:
     out += [f"{name!r} in the penalty list could be a person" for (name,) in conn.execute(
         f"SELECT company_name FROM enforcement_actions {publish.PUBLIC_TABLES['enforcement_actions']} "
         "AND agency = 'Federal Reserve'") if may_be_a_person(name)][:3]
+    # A complete read gives every row of a list the same day.
+    out += [f"the penalty list of {agency} was read only in part: run `glasshouse ingest enforcement --source all`"
+            for (agency,) in conn.execute(
+                "SELECT agency FROM enforcement_actions WHERE source_kind = 'live' AND agency IN "
+                "('Federal Reserve', 'EPA (ECHO)') GROUP BY agency HAVING COUNT(DISTINCT retrieval_date) > 1")]
     return out + unknown_code()
 
 
