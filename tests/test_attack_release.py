@@ -1,12 +1,16 @@
 """What must never become a public release, whoever or whatever put it there (audit 2026-12)."""
 
+import gzip
 import hashlib
 import json
+import sqlite3
 
 import pytest
+import yaml
 
-from glasshouse import dataset, engine, ledger, publish, release
+from glasshouse import dataset, engine, explorer, ledger, publish, release
 
+PUBLISHED = explorer.PUBLISHED
 UNFIT = release.unfit                     # conftest switches the check off for the mini ledgers
 REGISTRY = {"m": {"display_name": "M", "npx_ciks": [{"cik": "1", "name": "M Funds"}],
                   "voting_scope_notes": ["Some funds are voted by a sub-adviser."],
@@ -91,7 +95,10 @@ def test_a_release_names_the_code_that_really_made_it(conn, tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("note", ["see /Users/someone/notes.txt", "ask jane@example.org", "call +41 79 555 12 34",
-                                  "file:///tmp/x", "http://localhost:8001/x"])
+                                  "file:///tmp/x", "http://localhost:8001/x", "JANE@EXAMPLE.ORG",
+                                  "Tel. 079 555 12 34", "0041 79 555 12 34", "+41-79-555-12-34", "(212) 555-0199",
+                                  "/Volumes/JaneDoe/x", "/private/var/folders/ab", "~/Documents/tax.pdf",
+                                  "Mac-of-Jane.local", "http://192.168.1.20/x"])
 def test_private_text_stops_the_release_and_the_last_bundle_stays(conn, tmp_path, note):
     _build(conn, tmp_path)
     before = _bundle(tmp_path)
@@ -101,6 +108,39 @@ def test_private_text_stops_the_release_and_the_last_bundle_stays(conn, tmp_path
         _build(conn, tmp_path, reg)
     assert _bundle(tmp_path) == before
     assert [p.name for p in (tmp_path / "rel").iterdir()] == ["vt"]
+
+
+def test_private_text_is_found_in_a_big_packed_table_too(tmp_path):
+    ordinary = ("Amend article 2443, paragraph 13 (Smith & Co. 2024-05-16)",
+                "https://www.sec.gov/Archives/edgar/data/1593547/000113542826000212/x.xml",
+                "https://cdn.example.com/Proxy+Voting+Policy+2021.pdf", "SECTION 188(1)(F), RULE 15(3)(B)",
+                "0001135428-26-000212", "Local government", "CNPJ 10.215.988.0001-60", "process 00322861 160 2013", "+20.5% to 2,000,000 shares")
+    for name, last in (("clean", ""), ("dirty", "jane@example.org")):
+        (tmp_path / name).mkdir()
+        with gzip.open(tmp_path / name / "votes.csv.gz", "wt") as f:
+            f.write("\n".join([*ordinary * 1000, last]))
+    assert release.private_text(tmp_path / "clean") == []
+    assert release.private_text(tmp_path / "dirty") == ["votes.csv.gz:9001 'jane@example.org'"]
+
+
+def test_a_published_version_is_never_built_again(conn, tmp_path, monkeypatch):
+    _build(conn, tmp_path)
+    before = _bundle(tmp_path)
+    (tmp_path / "published.yaml").write_text('t: "0123"\n')
+    monkeypatch.setattr(explorer, "PUBLISHED", tmp_path / "published.yaml")
+    with pytest.raises(release.UnfitDataError, match="new version"):
+        _build(conn, tmp_path)
+    assert _bundle(tmp_path) == before
+    assert "2026-12-05" in yaml.safe_load(PUBLISHED.read_text())
+
+
+def test_filings_with_shifted_dates_stop_the_release(conn, tmp_path):
+    engine.build(tmp_path / "l.db", tmp_path / "engine.db", REGISTRY)
+    db = sqlite3.connect(tmp_path / "engine.db")
+    db.execute("UPDATE meta SET value='0001-24-1' WHERE key='shifted_filings'")
+    db.commit()
+    with pytest.raises(release.UnfitDataError, match="0001-24-1"):
+        _build(conn, tmp_path, fresh=False)
 
 
 @pytest.mark.parametrize("edit", [

@@ -4,9 +4,12 @@ tarball, never loaded from a CDN, and a Content-Security-Policy enforces it."""
 import base64
 import hashlib
 import io
+import json
 import re
+import shutil
 import subprocess
 import tarfile
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -41,28 +44,40 @@ def offline_vendor(monkeypatch, tmp_path):
     monkeypatch.setattr(explorer, "EXTENSION_SHA256", dict.fromkeys(
         explorer.EXTENSION_SHA256, hashlib.sha256(b"parquet reader").hexdigest()))
     monkeypatch.setattr(explorer, "DUCKDB_WASM_SHA512", _sri(tgz))
+    monkeypatch.setattr(explorer, "PUBLISHED", tmp_path / "published.yaml")
     return tgz
 
 
+NAME = f"v{explorer._citation()['version']}"
+
+
 def _release(tmp_path, extra=("votes", "director_decisions", "holdings")):
-    facts = tmp_path / "rel" / "facts"
+    facts = tmp_path / NAME / "facts"
     facts.mkdir(parents=True)
     for name in (*explorer.ALLOWED_TABLES, *extra):
         pq.write_table(pa.table({"x": [1, 2, 3]}), facts / f"{name}.parquet")
-    _proposals(tmp_path / "rel", [("Report on climate risk", ",climate,", 0)])
-    _manifest(tmp_path / "rel")
-    return tmp_path / "rel"
+    _proposals(tmp_path / NAME, [("Report on climate risk", ",climate,", 0)])
+    _manifest(tmp_path / NAME)
+    return tmp_path / NAME
 
 
-def _proposals(release, rows):
-    pq.write_table(pa.table(dict(zip(("description", "themes", "oppositional"), zip(*rows, strict=True),
-                                     strict=True))), release / "facts" / "proposal_decisions.parquet")
+def _proposals(release, rows, voters=("a",), positions=("AGAINST",)):
+    """rows: (title, themes, marked as asking to undo); every voter votes on every one."""
+    out = [{"proposal_id": f"{v}{n}", "institution_id": v, "adviser_key": "", "position": p, "themes": themes,
+            "description": title, "cusip": f"{n:06d}AA1", "issuer_name": f"C{n}", "meeting_date": "2026-05-27",
+            "ballot_key": title.lower(), "oppositional": undo}
+           for n, (title, themes, undo) in enumerate(rows)
+           for v, p in zip(voters, positions if len(rows) == 1 else [positions[n % len(positions)]] * len(voters),
+                           strict=True)]
+    pq.write_table(pa.Table.from_pylist(out), release / "facts" / "proposal_decisions.parquet")
 
 
-def _manifest(release):
-    (release / "MANIFEST.sha256").write_text("".join(
-        f"{hashlib.sha256(f.read_bytes()).hexdigest()}  facts/{f.name}\n"
-        for f in sorted((release / "facts").iterdir())))
+def _manifest(release, publish=True):
+    m = release / "MANIFEST.sha256"
+    m.write_text("".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  facts/{f.name}\n"
+                         for f in sorted((release / "facts").iterdir())))
+    if publish:
+        explorer.PUBLISHED.write_text(f'"{NAME[1:]}": {hashlib.sha256(m.read_bytes()).hexdigest()}\n')
 
 
 def test_copies_only_allowed_files(tmp_path):
@@ -74,12 +89,17 @@ def test_copies_only_allowed_files(tmp_path):
         assert not (out / f"{banned}.parquet").exists()
 
 
-def test_stale_unlisted_parquet_is_removed(tmp_path):
+@pytest.mark.parametrize("name", ["votes.parquet", "votes.csv", "facts/votes.parquet", "notes-private.txt"])
+def test_files_from_elsewhere_in_the_output_folder_stop_the_build(tmp_path, name):
     out = tmp_path / "out"
-    out.mkdir()
-    pq.write_table(pa.table({"x": [1]}), out / "votes.parquet")
     explorer.build(_release(tmp_path), out)
-    assert not (out / "votes.parquet").exists()
+    (out / ".nojekyll").touch()
+    explorer.build(tmp_path / NAME, out)                    # its own files and the host's: fine
+    (out / name).parent.mkdir(exist_ok=True)
+    (out / name).write_text("private")
+    with pytest.raises(explorer.ExplorerBuildError, match="would go public"):
+        explorer.build(tmp_path / NAME, out)
+    assert (out / name).read_text() == "private"            # and nothing is deleted
 
 
 def test_every_shipped_file_under_cap(tmp_path, monkeypatch):
@@ -142,7 +162,7 @@ def test_the_parquet_reader_is_served_beside_the_page(tmp_path, monkeypatch):
     monkeypatch.setattr(explorer, "VENDOR_CACHE", tmp_path / "empty")
     monkeypatch.setitem(explorer.EXTENSION_SHA256, "wasm_eh", "0" * 64)
     with pytest.raises(explorer.ExplorerBuildError, match="pinned"):
-        explorer.build(tmp_path / "rel", tmp_path / "out2")
+        explorer.build(tmp_path / NAME, tmp_path / "out2")
 
 
 def test_a_release_that_counts_roll_backs_as_support_is_refused(tmp_path):
@@ -160,12 +180,37 @@ def test_a_release_that_counts_roll_backs_as_support_is_refused(tmp_path):
     explorer.build(rel, tmp_path / "out")
 
 
-@pytest.mark.parametrize("name", ["v2026-12-05.2", "2026-12-05", "v2026-12-06"])
-def test_a_release_cannot_borrow_another_releases_doi(tmp_path, monkeypatch, name):
+def test_a_release_with_unmarked_doubtful_directions_is_refused(tmp_path):
+    """2,731 decisions stood on the page as "asks for more of it" although the usual supporters of
+    climate proposals had turned them down: opponents had filed them."""
+    rel, voters = _release(tmp_path), ("a", "b", "c", "d", "e")
+    real = [(f"Report on climate risk number {n}", ",climate,", 0) for n in range(30)]
+    _proposals(rel, [*real, ("Audit of climate transition policies", ",climate,", 0)], voters, ("FOR",) * 30 + ("AGAINST",))
+    _manifest(rel)
+    with pytest.raises(explorer.ExplorerBuildError, match="usual supporters"):
+        explorer.build(rel, tmp_path / "out")
+    _proposals(rel, [*real, ("Audit of climate transition policies", ",climate,", 1)], voters, ("FOR",) * 30 + ("AGAINST",))
+    _manifest(rel)
+    explorer.build(rel, tmp_path / "out")
+
+
+@pytest.mark.parametrize("name", [f"{NAME}.2", NAME[1:], "v2099-12-06", "latest", "draft-2027-01-01", "V2099-01-01"])
+def test_a_release_cannot_borrow_another_releases_doi(tmp_path, name):
     rel = _release(tmp_path).rename(tmp_path / name)
-    monkeypatch.setattr(explorer, "_citation", lambda: {"version": "2026-12-05"})
     with pytest.raises(explorer.ExplorerBuildError, match="CITATION.cff"):
         explorer.build(rel, tmp_path / "out")
+
+
+def test_changed_data_under_a_published_name_gets_no_doi(tmp_path):
+    rel = _release(tmp_path)
+    explorer.build(rel, tmp_path / "out")
+    _proposals(rel, [("Report on climate risk", ",climate,", 0)], ("invented",))
+    _manifest(rel, publish=False)                           # complete and consistent, but another release
+    with pytest.raises(explorer.ExplorerBuildError, match="not the published"):
+        explorer.build(rel, tmp_path / "out")
+    explorer.build(rel, tmp_path / "draft", draft=True)
+    page = (tmp_path / "draft" / "index.html").read_text()
+    assert explorer.current_doi() not in page and page.count("not published") >= 2 and "noindex" in page
 
 
 def test_vendor_files_come_from_the_verified_tarball(tmp_path):
@@ -215,7 +260,6 @@ def test_catch_all_keys_come_from_engine_and_are_labelled(tmp_path):
     html = _html(tmp_path)
     m = re.search(r"const CATCH_ALL = (\[.*?\]);", html)
     assert m, "page must embed the catch-all list"
-    import json
     keys = set(json.loads(m.group(1)))
     assert keys >= set(engine.CATCH_ALL) | {engine.UNDATED}
     assert "not comparable with any policy" in html
@@ -392,3 +436,22 @@ for (const x of [{orig: u, captured: "2024-01-02", wayback_timestamp: "20240102"
     assert "https://web.archive.org/web/20240102/https://m.example" in out[0] and "archived copy" in out[0]
     assert "archived" not in out[1] and "may differ" in out[1]
     assert "SEC filing" in out[2] and "may differ" not in out[2]
+
+
+def test_a_late_answer_never_stands_under_another_managers_name(tmp_path):
+    """Someone going down the list with the arrow keys saw State Street's votes under BlackRock."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("needs node")
+    _html(tmp_path)
+    done = subprocess.run([node, Path(__file__).with_name("page_in_node.mjs"), tmp_path / "out" / "index.html"],
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout)
+    companies = out.pop("companies")
+    assert companies == [f"C{n}" for n in range(200)]             # "Show more" clicked twice at once
+    outside = out.pop("outside")
+    assert outside["chosen"] == "EXTERNAL" and outside["visible"] and "no policy applies" in outside["policies"]
+    assert len(out) == 7
+    for state in out.values():
+        assert state["visible"] and "votes of quick" in state["seasons"] and "slow" not in state["seasons"] + state["notes"]

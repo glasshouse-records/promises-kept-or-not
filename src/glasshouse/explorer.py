@@ -3,6 +3,10 @@
     python -m glasshouse.explorer --release data/releases/v<DATE> \
         --out data/_site/explore
 
+A release carries a DOI on the page only if it is, byte for byte, the one that was published:
+config/published_releases.yaml holds the hash of its MANIFEST. `--draft` builds a page of
+anything else, marked as unpublished and without a DOI.
+
 Copies the small release parquet files into ``--out`` and writes one
 ``index.html`` that queries them in the browser with DuckDB-WASM. No server
 code: any static host works. The page runs only code served beside it: the
@@ -28,6 +32,8 @@ import tarfile
 import urllib.request
 from html import escape as html_escape
 from pathlib import Path
+
+import yaml
 
 from .http import DATA_DIR, write_whole
 
@@ -73,7 +79,17 @@ ALLOWED_TABLES = (
     "fund_series",
     "filings",
     "commitments",
+    "voting_scope_notes",
 )
+PUBLISHED = Path(__file__).resolve().parents[2] / "config" / "published_releases.yaml"
+# What a web host or git keeps in the output folder; anything else unknown stops the build.
+HOST_FILES = {".git", ".nojekyll", "CNAME"}
+
+
+def published_manifests() -> dict[str, str]:
+    """{version: sha256 of its MANIFEST.sha256} of every release that is public."""
+    data = yaml.safe_load(PUBLISHED.read_text()) if PUBLISHED.is_file() else {}
+    return {str(k): str(v) for k, v in (data or {}).items()}
 
 
 class ExplorerBuildError(RuntimeError):
@@ -89,20 +105,29 @@ def _published_hashes(release: Path) -> dict[str, str]:
     return {name.strip().lstrip("*"): digest for digest, name in pairs}
 
 
-def build(release: Path, out: Path) -> list[Path]:
+def build(release: Path, out: Path, draft: bool = False) -> list[Path]:
     """Copy the allowed parquet files and write index.html. Returns the paths
     written. Raises ExplorerBuildError if a file is missing or over the cap."""
     release, out = Path(release), Path(out)
-    # A dated release (vYYYY-MM-DD) must be the one CITATION.cff names, or the page
-    # would print one release beside another release's DOI. Update CITATION.cff
-    # after the Zenodo record exists, then build.
-    name = release.resolve().name
-    if re.match(r"v?\d{4}-", name):
+    if not draft:
+        # The page prints the DOI CITATION.cff names, so the files must be the ones behind it.
         cited = str(_citation()["version"])
-        if name != f"v{cited}":
+        if release.resolve().name != f"v{cited}":
             raise ExplorerBuildError(
-                f"release {name} is not the version CITATION.cff names ({cited}); "
-                "publish it on Zenodo and update CITATION.cff first")
+                f"release {release.resolve().name} is not the version CITATION.cff names ({cited}); "
+                "publish it on Zenodo and update CITATION.cff first, or build with --draft")
+        manifest = release / "MANIFEST.sha256"
+        if manifest.is_file() and hashlib.sha256(manifest.read_bytes()).hexdigest() != \
+                published_manifests().get(cited):
+            raise ExplorerBuildError(f"this folder is not the published {cited}: its MANIFEST.sha256 is not "
+                                     f"the one in {PUBLISHED.name}. Build with --draft to look at it")
+    foreign = sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()
+                     and p.relative_to(out).parts[0] not in {*HOST_FILES, "vendor", "index.html",
+                                                            "LICENCES.txt"}
+                     and p.name not in {f"{t}.parquet" for t in ALLOWED_TABLES})
+    if foreign:
+        raise ExplorerBuildError(f"{out} holds files this program did not write and that would go public "
+                                 f"with the page: {', '.join(foreign[:5])}. Use an empty folder")
     facts = release / "facts"
     sources, published = {}, _published_hashes(release)
     for name in ALLOWED_TABLES:
@@ -119,10 +144,6 @@ def build(release: Path, out: Path) -> list[Path]:
         sources[name] = src
     _check_directions(sources["proposal_decisions"])
     out.mkdir(parents=True, exist_ok=True)
-    # Remove stale parquet files from earlier builds so nothing unlisted ships.
-    for old in out.glob("*.parquet"):
-        if old.stem not in ALLOWED_TABLES:
-            old.unlink()
     written = []
     for name, src in sources.items():
         dst = out / f"{name}.parquet"
@@ -134,7 +155,7 @@ def build(release: Path, out: Path) -> list[Path]:
     written.append(licences)
     version = release.resolve().name
     page = out / "index.html"
-    page.write_text(render_index(version), encoding="utf-8")
+    page.write_text(render_index(version, draft), encoding="utf-8")
     written.append(page)
     return written
 
@@ -144,13 +165,19 @@ def _check_directions(proposals: Path) -> None:
     asking to undo their theme: a vote against them would read as opposition to the theme."""
     import pyarrow.parquet as pq
 
-    from .engine import is_rollback
-    have = set(pq.read_schema(proposals).names)
-    if not {"description", "themes", "oppositional"} <= have:
+    from .engine import ballot_to_judge, is_rollback, unclear_directions
+    cols = ("proposal_id", "institution_id", "adviser_key", "position", "themes", "description", "cusip",
+            "issuer_name", "meeting_date", "ballot_key", "oppositional")
+    if not set(cols) <= set(pq.read_schema(proposals).names):
         raise ExplorerBuildError(f"{proposals.name} does not say what each proposal asks for")
-    wrong = [d for d, t, o in zip(*pq.read_table(
-        proposals, columns=["description", "themes", "oppositional"]).to_pydict().values(), strict=True)
-        if (t or "").strip(",") and o != 1 and is_rollback(d)]
+    table = pq.read_table(proposals, columns=list(cols)).to_pydict()
+    rows = [r for r in zip(*(table[c] for c in cols), strict=True) if (r[4] or "").strip(",")]
+    wrong = [r[5] for r in rows if r[10] != 1 and is_rollback(r[5])]
+    unclear = unclear_directions([ballot_to_judge(r[0], (r[1], r[2]), *r[3:10]) for r in rows])
+    if unmarked := [r[5] for r in rows if r[0] in unclear and r[10] != 1]:
+        raise ExplorerBuildError(
+            f"{len(unmarked)} rows count a proposal as asking for its theme although almost none of the "
+            f"theme's usual supporters backed it, e.g. {unmarked[0]!r}. Build a new release first")
     if wrong:
         raise ExplorerBuildError(
             f"{len(wrong)} rows count a proposal as asking for its theme although it asks to undo "
@@ -292,10 +319,17 @@ def _dataset_jsonld() -> tuple[str, str]:
     return text, _h.escape(description, quote=True)
 
 
-def render_index(release_version: str) -> str:
+def render_index(release_version: str, draft: bool = False) -> str:
     ld, meta = _dataset_jsonld()
-    html = _HTML.replace("@@JSONLD@@", ld).replace("@@META_DESCRIPTION@@", meta)
+    html = _HTML.replace("@@JSONLD@@", "{}" if draft else ld).replace("@@META_DESCRIPTION@@", meta)
+    if draft:
+        release_version = f"DRAFT {html_escape(release_version)}, not published"
+        html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="robots" content="noindex">')
     for key, val in {
+        "@@ISSUED@@": "no DOI" if draft else "DOI @@DOI@@",
+        "@@CITE@@": "<b>Do not cite or share this page.</b> It shows an unpublished draft." if draft else
+        '<b>Cite it:</b> Glasshouse evidence dataset, release @@RELEASE@@, DOI\n'
+        '<a href="https://doi.org/@@DOI@@">@@DOI@@</a>.',
         "@@WASM_VERSION@@": DUCKDB_WASM_VERSION,
         "@@DOI@@": current_doi(),
         "@@REPO@@": html_escape(str(_citation()["repository-code"]).rstrip("/"), quote=True),
@@ -308,11 +342,12 @@ def render_index(release_version: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="glasshouse.explorer", description=__doc__.splitlines()[0])
+    ap.add_argument("--draft", action="store_true", help="an unpublished release: marked so, without a DOI")
     ap.add_argument("--release", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args(argv)
     try:
-        written = build(args.release, args.out)
+        written = build(args.release, args.out, args.draft)
     except ExplorerBuildError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -416,11 +451,11 @@ footer{margin:3rem 0 2rem;color:var(--muted);font:400 .8rem var(--mono)}
 <body>
 <header><div class="wrap"><span class="wordmark">Glass<em>house</em> explorer</span></div></header>
 <main class="wrap">
-<div class="kicker">Release @@RELEASE@@ &middot; DOI @@DOI@@</div>
+<div class="kicker">Release @@RELEASE@@ &middot; @@ISSUED@@</div>
 <h1>What they voted, what they said</h1>
 <p class="lede">Pick a financial institution and the adviser that votes for its funds. See the
 archived voting policies, how its funds voted on shareholder proposals, and every ballot with a link to
-the SEC filing it came from. It runs entirely in your browser on the published dataset files.</p>
+the SEC filing it came from. It runs entirely in your browser on the dataset files shipped with this page.</p>
 
 <section class="card caveats" id="caveats" aria-label="Caveats">
 <span class="ribbon">Read first</span>
@@ -439,12 +474,13 @@ the two bases; they sit on separate rows.</li>
 items are counted beside the rate, never inside it. The count behind every rate is shown as n.</li>
 <li><b><a href="@@REPO@@/blob/main/docs/CORRECTIONS.md">Corrections</a></b> to earlier releases, and
 <a href="@@REPO@@/blob/main/docs/KNOWN-GAPS.md">known gaps</a>.</li>
-<li><b>Cite it:</b> Glasshouse evidence dataset, release @@RELEASE@@, DOI
-<a href="https://doi.org/@@DOI@@">@@DOI@@</a>.</li>
+<li>@@CITE@@</li>
 </ul>
 </section>
 
-<div id="status" role="status">Starting the query engine&hellip;</div>
+<div id="status" role="status">Starting the query engine&hellip; If this line stays for more than a minute,
+the page could not load its own program: reload it, or use the <a href="@@REPO@@">dataset files</a>. An old
+browser or a script blocker can cause this too.</div>
 
 <section class="card" id="picker" hidden>
 <div class="pick">
@@ -452,12 +488,14 @@ items are counted beside the rate, never inside it. The count behind every rate 
 <div><label for="adv">2. Voting adviser</label><select id="adv" disabled></select></div>
 </div>
 <div class="stats" id="scope"></div>
+<div class="secnote" id="notes"></div>
 </section>
 
 <div id="results" hidden>
 <div id="polsec"><h2>Policy versions</h2>
 <p class="secnote">Each archived version of the adviser's voting policy. <b>Authored</b> is the date written
-into the document by the manager's own software; <b>captured</b> is when it was archived. Authored is
+into the document by the manager's own software; <b>captured</b> is when a copy was archived, <b>filed</b>
+when the manager handed it to the SEC. Authored is
 the stronger evidence of when the policy existed.</p>
 <div class="card"><ol class="tl" id="timeline"></ol></div></div>
 <p class="card" id="novotes" hidden></p>
@@ -468,23 +506,23 @@ the stronger evidence of when the policy existed.</p>
 FOR / (FOR + AGAINST); n is that denominator. Below 20 votes no rate is shown.</p>
 <div class="pick"><div><label for="theme">Theme filter (applies to this table and the ballots)</label>
 <select id="theme"></select></div></div>
-<div class="card tablewrap"><table id="seasons"></table></div>
+<div class="card tablewrap" tabindex="0" role="region" aria-label="Shareholder proposals by season"><table id="seasons"></table></div>
 
 <h2>Shareholder proposals by theme</h2>
 <p class="secnote">A proposal can carry several theme tags, so rows overlap. Tags are matched on words.
 Read &ldquo;The proposal&rdquo; before the rate: voting for a proposal that asks to undo a goal is not
 support for that goal.</p>
-<div class="card tablewrap"><table id="themes"></table></div>
+<div class="card tablewrap" tabindex="0" role="region" aria-label="Shareholder proposals by theme"><table id="themes"></table></div>
 </div>
 
 <div id="paysec"><h2>Say-on-pay (management proposals)</h2>
 <p class="secnote">Approval items only; frequency votes are excluded. Same rate definition.</p>
-<div class="card tablewrap"><table id="pay"></table></div></div>
+<div class="card tablewrap" tabindex="0" role="region" aria-label="Say-on-pay"><table id="pay"></table></div></div>
 
 <div id="ballotsec"><h2>Individual ballots</h2>
 <p class="secnote">One row per decision on a shareholder proposal. The filing link goes to the SEC
 N-PX filing the vote came from. Newest first, filtered by the theme above.</p>
-<div class="card tablewrap"><table id="ballots"></table>
+<div class="card tablewrap" tabindex="0" role="region" aria-label="Individual ballots"><table id="ballots"></table>
 <p><button id="more" hidden>Show more</button> <span class="sub" id="ballotcount"></span></p></div></div>
 </div>
 
@@ -501,7 +539,7 @@ the address of every visitor</a>. Links lead to the SEC, the managers and the In
 <p><b>Licences.</b> Data: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Policy texts
 belong to the managers. Software on this page: <a href="LICENCES.txt">licences</a>.</p></section>
 
-<footer>Glasshouse &middot; release @@RELEASE@@ &middot; DOI @@DOI@@ &middot; CC-BY-4.0 &middot;
+<footer>Glasshouse &middot; release @@RELEASE@@ &middot; @@ISSUED@@ &middot; CC-BY-4.0 &middot;
 queries run locally with DuckDB-WASM @@WASM_VERSION@@</footer>
 </main>
 
@@ -518,6 +556,7 @@ const FILES = {
   fund_series: "fund_series.parquet",
   proposal_decisions: "proposal_decisions.parquet",
   pay_decisions: "pay_decisions.parquet",
+  voting_scope_notes: "voting_scope_notes.parquet",
 };
 const $ = (id) => document.getElementById(id);
 const NULLKEY = "__none__";
@@ -533,9 +572,23 @@ let db, conn;
 function status(msg, err = false) {
   const s = $("status"); s.textContent = msg; s.className = err ? "err" : ""; s.hidden = !msg;
 }
+// Every choice gets a number. An answer that arrives after a newer choice is thrown away, or one
+// manager's votes would stand under another manager's name.
+let turn = 0;
+const STALE = new Error("a newer choice was made");
+const on = (f) => async () => {
+  turn++;
+  try { await f(); } catch (e) {
+    if (e === STALE) return;
+    $("results").hidden = true;
+    status("Error: " + e.message, true); console.error(e);
+  }
+};
 const q = (v) => "'" + String(v).replace(/'/g, "''") + "'";
 async function rows(sql) {
+  const mine = turn;
   const t = await conn.query(sql);
+  if (mine !== turn) throw STALE;
   return t.toArray().map((r) => {
     const o = {};
     for (const f of t.schema.fields) {
@@ -563,7 +616,7 @@ function link(url, text) {
 function fill(table, head, body, numCols = []) {
   table.replaceChildren();
   const tr = el("tr");
-  head.forEach((h, i) => tr.append(el("th", { class: numCols.includes(i) ? "n" : "", text: h })));
+  head.forEach((h, i) => tr.append(el("th", { scope: "col", class: numCols.includes(i) ? "n" : "", text: h })));
   table.append(el("thead", {}, tr));
   const tb = el("tbody");
   if (!body.length) tb.append(el("tr", {}, el("td", { colspan: head.length, text: "No rows." })));
@@ -629,7 +682,7 @@ async function init() {
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
   conn = await db.connect();
   await conn.query("SET custom_extension_repository = " + q(v.replace(/\/$/, "")));
-  for (const n of ["institutions", "voting_advisers", "policy_versions", "commitments", "filings", "fund_series"])
+  for (const n of ["institutions", "voting_advisers", "policy_versions", "commitments", "filings", "fund_series", "voting_scope_notes"])
     await fetchFile(n, n);
   await loadBig();
   const list = await rows(`SELECT i.id, i.display_name FROM institutions i
@@ -643,15 +696,13 @@ async function init() {
   for (const r of list) sel.append(el("option", { value: r.id, text: r.display_name }));
   $("picker").hidden = false;
   status("");
-  sel.addEventListener("change", onInstitution);
-  $("adv").addEventListener("change", onAdviser);
-  $("theme").addEventListener("change", () => { shown = 0; renderThemedViews(); });
-  $("more").addEventListener("click", moreBallots);
+  sel.addEventListener("change", on(onInstitution));
+  $("adv").addEventListener("change", on(onAdviser));
+  $("theme").addEventListener("change", on(renderThemedViews));
+  $("more").addEventListener("click", on(moreBallots));
 }
 
-let bigLoaded = false;
 async function loadBig() {
-  if (bigLoaded) return;
   await fetchFile("proposal_decisions", "proposal_decisions (32 MB, once)");
   await fetchFile("pay_decisions", "pay_decisions (17 MB, once)");
   await conn.query(`CREATE OR REPLACE VIEW pd AS SELECT *,
@@ -669,7 +720,6 @@ async function loadBig() {
       ELSE (year(try_cast(meeting_date AS DATE)) - 1) || '-' || lpad((year(try_cast(meeting_date AS DATE)) % 100)::VARCHAR, 2, '0')
     END AS season
     FROM pay_decisions`);
-  bigLoaded = true;
 }
 
 let inst = "", adv = null, whole = false;      // whole: no vote of the institution names an adviser
@@ -677,91 +727,93 @@ async function onInstitution() {
   inst = $("inst").value;
   $("results").hidden = true; $("scope").replaceChildren();
   const a = $("adv"); a.replaceChildren(); a.disabled = true;
+  $("notes").replaceChildren();
+  status("");
   if (!inst) return;
-  try {
-    await loadBig();
-    status("");
-    // Where no vote carries an adviser key, the policies' keys are no separate choice.
-    const keys = await rows(`WITH votekeys AS (
-        SELECT DISTINCT adviser_key AS k FROM pd WHERE institution_id = ${q(inst)}
-        UNION SELECT DISTINCT adviser_key FROM pay WHERE institution_id = ${q(inst)})
-      SELECT k, sum(n) AS n FROM (
-        SELECT adviser_key AS k, count(*) AS n FROM pd WHERE institution_id = ${q(inst)} GROUP BY 1
-        UNION ALL SELECT adviser_key, 0 FROM pay WHERE institution_id = ${q(inst)} GROUP BY 1
-        UNION ALL SELECT adviser_key, 0 FROM policy_versions WHERE institution = ${q(inst)}
-          AND NOT (SELECT bool_and(k IS NULL) FROM votekeys)
-      ) GROUP BY k ORDER BY n DESC, k`);
-    const real = [], catchall = [];
-    for (const r of keys) (r.k != null && CATCH_ALL.includes(r.k) ? catchall : real).push(r);
-    a.append(el("option", { value: "", text: "Choose an adviser key" }));
-    for (const r of real) {
-      const label = r.k == null ? "(votes not split by adviser)" : r.k;
-      a.append(el("option", { value: r.k == null ? NULLKEY : r.k, text: label + "  -  " + fmt(r.n) + " proposal decisions" }));
-    }
-    if (catchall.length) {
-      a.append(el("option", { value: "", disabled: "", text: "---- catch-all keys (not a manager) ----" }));
-      for (const r of catchall)
-        a.append(el("option", { value: r.k, text: r.k + ": " + (CATCH_LABEL[r.k] || "catch-all") +
-          ", not comparable with any policy  -  " + fmt(r.n) + " proposal decisions" }));
-    }
-    a.disabled = false;
-    whole = keys.length === 1 && keys[0].k == null;
-    if (keys.length === 1) { a.selectedIndex = 1; onAdviser(); }
-  } catch (e) { status("Error: " + e.message, true); console.error(e); }
+  const notes = await rows(`SELECT note FROM voting_scope_notes WHERE institution = ${q(inst)}`);
+  if (notes.length) $("notes").append(el("details", { open: "" },
+    el("summary", { text: "Who votes these funds: " + notes.length + " note(s). Read before comparing" }),
+    el("ul", {}, ...notes.map((x) => el("li", { text: x.note })))));
+  // Where no vote carries an adviser key, the policies' keys are no separate choice.
+  const keys = await rows(`WITH votekeys AS (
+      SELECT DISTINCT adviser_key AS k FROM pd WHERE institution_id = ${q(inst)}
+      UNION SELECT DISTINCT adviser_key FROM pay WHERE institution_id = ${q(inst)})
+    SELECT k, sum(n) AS n FROM (
+      SELECT adviser_key AS k, count(*) AS n FROM pd WHERE institution_id = ${q(inst)} GROUP BY 1
+      UNION ALL SELECT adviser_key, 0 FROM pay WHERE institution_id = ${q(inst)} GROUP BY 1
+      UNION ALL SELECT adviser_key, 0 FROM policy_versions WHERE institution = ${q(inst)}
+        AND NOT (SELECT bool_and(k IS NULL) FROM votekeys)
+    ) GROUP BY k ORDER BY n DESC, k`);
+  const real = [], catchall = [];
+  for (const r of keys) (r.k != null && CATCH_ALL.includes(r.k) ? catchall : real).push(r);
+  a.append(el("option", { value: "", text: "Choose an adviser key" }));
+  for (const r of real) {
+    const label = r.k != null ? r.k : keys.length === 1 ? "(votes not split by adviser)" : "(policies that name no adviser)";
+    a.append(el("option", { value: r.k == null ? NULLKEY : r.k, text: label + "  -  " + fmt(r.n) + " proposal decisions" }));
+  }
+  if (catchall.length) {
+    a.append(el("option", { value: "", disabled: "", text: "---- catch-all keys (not a manager) ----" }));
+    for (const r of catchall)
+      a.append(el("option", { value: r.k, text: r.k + ": " + (CATCH_LABEL[r.k] || "catch-all") +
+        ", not comparable with any policy  -  " + fmt(r.n) + " proposal decisions" }));
+  }
+  a.disabled = false;
+  whole = keys.length === 1 && keys[0].k == null;
+  // The first entry is the prompt, a second one may be the heading of the catch-all keys.
+  if (keys.length === 1) { a.value = keys[0].k == null ? NULLKEY : keys[0].k; await onAdviser(); }
 }
 
 const advSql = (col) => (adv === null ? `${col} IS NULL` : `${col} = ${q(adv)}`);
 
 async function onAdviser() {
   const v = $("adv").value;
-  if (!v) { $("results").hidden = true; return; }
+  $("results").hidden = true;
+  status("");
+  if (!v) return;
   adv = v === NULLKEY ? null : v;
-  try {
-    status("Querying…");
-    const [s] = await rows(`SELECT
-      (SELECT count(DISTINCT fs.series_id) FROM fund_series fs JOIN filings f ON f.accession = fs.accession
-        WHERE f.institution_id = ${q(inst)}) AS funds,
-      (SELECT count(DISTINCT accession) FROM (SELECT accession FROM pd WHERE ${base()}
-        UNION ALL SELECT accession FROM pay WHERE ${base()})) AS npx,
-      (SELECT count(*) FROM pay WHERE ${base()}) AS pay,
-      (SELECT count(*) FROM pd WHERE institution_id = ${q(inst)}) AS elsewhere,
-      (SELECT count(*) FROM pd WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")}) AS decisions,
-      (SELECT min(meeting_date) FROM (SELECT meeting_date FROM pd WHERE ${base()} UNION ALL
-        SELECT meeting_date FROM pay WHERE ${base()}) WHERE try_cast(meeting_date AS DATE) IS NOT NULL) AS first,
-      (SELECT max(meeting_date) FROM (SELECT meeting_date FROM pd WHERE ${base()} UNION ALL
-        SELECT meeting_date FROM pay WHERE ${base()}) WHERE try_cast(meeting_date AS DATE) IS NOT NULL) AS last`);
-    const sc = $("scope"); sc.replaceChildren();
-    for (const [k, val] of [["fund series on file (all advisers)", s.funds], ["SEC filings with these votes", s.npx],
-      ["shareholder-proposal decisions", s.decisions], ["say-on-pay votes", s.pay], ["first meeting", s.first || "n/a"], ["last meeting", s.last || "n/a"]])
-      sc.append(el("span", {}, el("b", { text: typeof val === "number" ? fmt(val) : val }), " " + k));
-    const catchKey = adv !== null && CATCH_ALL.includes(adv);
-    $("propsec").hidden = $("ballotsec").hidden = !s.decisions;
-    $("paysec").hidden = !s.pay;
-    $("novotes").hidden = !!s.decisions;
-    $("novotes").textContent = noVotes(s);
-    if (catchKey) {
-      $("timeline").replaceChildren(el("li", { text: "For this key no policy applies: " + adv + " is a catch-all bucket (" +
-        (CATCH_LABEL[adv] || "not a manager") + "), so no archived policy can be compared with these votes." }));
-    } else await renderTimeline();
-    const th = await rows(`SELECT t AS theme, count(*) AS n FROM (
-        SELECT unnest(string_split(trim(themes, ','), ',')) AS t FROM pd
-        WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND themes <> '') GROUP BY 1 HAVING t <> ''
-        ORDER BY n DESC`);
-    const ts = $("theme"); ts.replaceChildren(el("option", { value: "", text: "All shareholder proposals" }));
-    for (const r of th) ts.append(el("option", { value: r.theme, text: r.theme + " (" + fmt(r.n) + ")" }));
-    shown = 0;
-    await renderThemedViews();
-    await renderThemes();
-    await renderPay();
-    $("results").hidden = false; status("");
-  } catch (e) { status("Error: " + e.message, true); console.error(e); }
+  status("Querying…");
+  const [s] = await rows(`SELECT
+    (SELECT count(DISTINCT fs.series_id) FROM fund_series fs JOIN filings f ON f.accession = fs.accession
+      WHERE f.institution_id = ${q(inst)}) AS funds,
+    (SELECT count(DISTINCT accession) FROM (SELECT accession FROM pd WHERE ${base()}
+      UNION ALL SELECT accession FROM pay WHERE ${base()})) AS npx,
+    (SELECT count(*) FROM pay WHERE ${base()} AND kind = 'approval') AS pay,
+    (SELECT count(*) FROM pd WHERE institution_id = ${q(inst)}) AS elsewhere,
+    (SELECT count(*) FROM pd WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")}) AS decisions,
+    (SELECT min(meeting_date) FROM (SELECT meeting_date FROM pd WHERE ${base()} UNION ALL
+      SELECT meeting_date FROM pay WHERE ${base()}) WHERE try_cast(meeting_date AS DATE) IS NOT NULL) AS first,
+    (SELECT max(meeting_date) FROM (SELECT meeting_date FROM pd WHERE ${base()} UNION ALL
+      SELECT meeting_date FROM pay WHERE ${base()}) WHERE try_cast(meeting_date AS DATE) IS NOT NULL) AS last`);
+  const sc = $("scope"); sc.replaceChildren();
+  for (const [k, val] of [["fund series on file (all advisers)", s.funds], ["SEC filings with these votes", s.npx],
+    ["shareholder-proposal decisions", s.decisions], ["say-on-pay votes", s.pay], ["first meeting", s.first || "n/a"], ["last meeting", s.last || "n/a"]])
+    sc.append(el("span", {}, el("b", { text: typeof val === "number" ? fmt(val) : val }), " " + k));
+  const catchKey = adv !== null && CATCH_ALL.includes(adv);
+  $("propsec").hidden = $("ballotsec").hidden = !s.decisions;
+  $("paysec").hidden = !s.pay;
+  $("novotes").hidden = !!s.decisions;
+  $("novotes").textContent = noVotes(s);
+  if (catchKey) {
+    $("timeline").replaceChildren(el("li", { text: "For this key no policy applies: " + adv + " is a catch-all bucket (" +
+      (CATCH_LABEL[adv] || "not a manager") + "), so no archived policy can be compared with these votes." }));
+  } else await renderTimeline();
+  const th = await rows(`SELECT t AS theme, count(*) AS n FROM (
+      SELECT unnest(string_split(trim(themes, ','), ',')) AS t FROM pd
+      WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND themes <> '') GROUP BY 1 HAVING t <> ''
+      ORDER BY n DESC`);
+  const ts = $("theme"); ts.replaceChildren(el("option", { value: "", text: "All shareholder proposals" }));
+  for (const r of th) ts.append(el("option", { value: r.theme, text: r.theme + " (" + fmt(r.n) + ")" }));
+  await renderThemedViews();
+  await renderThemes();
+  await renderPay();
+  $("results").hidden = false; status("");
 }
 
 // A filing at the SEC never changes; the manager's own page can, so it is no proof of this version.
 function policyLinks(x) {
   const url = x.orig || x.source_url;
   if (/^https:\/\/www\.sec\.gov\/Archives\//.test(url)) return [[url, "SEC filing it is printed in"]];
-  const now = [url, "the manager's page today (may differ)"];
+  const now = [url, "the page it came from, as it is today (may differ)"];
   return x.wayback_timestamp ? [["https://web.archive.org/web/" + x.wayback_timestamp + "/" + url,
     "archived copy, " + x.captured], now] : [now];
 }
@@ -786,14 +838,14 @@ async function renderTimeline() {
     const o = await rows(`SELECT DISTINCT adviser_key AS k FROM policy_versions WHERE institution = ${q(inst)} ORDER BY 1`);
     ol.append(el("li", { text: o.length ? "No archived policy version under this adviser key. The release has some under: " +
       o.map((x) => x.k == null ? "(no key)" : x.k).join(", ") + "." : "No archived policy version of this institution is in the release." }));
-  } else if (whole) ol.append(el("li", { text: "The release does not say which adviser cast these votes. " +
-    "Where several advise the funds, a policy below need not govern every vote." }));
+  } else if (whole) ol.append(el("li", { text: "These votes are not split by adviser. Where several advise the " +
+    "funds, a policy below need not govern every vote: see the notes above." }));
   for (const x of r) {
     const links = el("div", { class: "m" });
     for (const [url, text] of policyLinks(x)) { if (links.childNodes.length) links.append(" · "); links.append(link(url, text)); }
     ol.append(el("li", {},
       el("div", { class: "d", text: (x.authored ? "authored " + x.authored : "authored: not in file") +
-        "  |  captured " + (x.captured || "unknown") }),
+        "  |  " + (/^https:\/\/www\.sec\.gov\/Archives\//.test(x.orig || x.source_url) ? "filed with the SEC " : "captured ") + (x.captured || "unknown") }),
       el("div", { text: x.doc_label + (whole && x.k ? "  (policy of " + x.k + ")" : "") }), links,
       x.readable ? null : el("div", { class: "m", text: "text could not be read from this file" })));
   }
@@ -807,6 +859,7 @@ function themeSql() {
 const base = () => `institution_id = ${q(inst)} AND ${advSql("adviser_key")}`;
 
 async function renderThemedViews() {
+  $("more").hidden = true;
   const themed = $("theme").value !== "";      // without a theme a proposal has no direction
   const r = await rows(`SELECT season, weight_basis AS wb,
       ${themed ? "coalesce(oppositional, 1)" : "0"} AS undo, count(*) AS items,
@@ -817,7 +870,6 @@ async function renderThemedViews() {
   fill($("seasons"), ["Season", "Weighting", "The proposal", "Items", "FOR", "AGAINST", "ABSTAIN", "SPLIT", "NONE", "Voted for (n)"],
     r.map((x) => [x.season, BASIS[x.wb] || x.wb, themed ? ASKS(x.undo) : "any", fmt(x.items), fmt(x.f), fmt(x.a), fmt(x.ab), fmt(x.sp), fmt(x.no), rateCell(x.f, x.a)]),
     [3, 4, 5, 6, 7, 8, 9]);
-  shown = 0; $("ballots").replaceChildren();
   await moreBallots(true);
 }
 
@@ -850,7 +902,7 @@ async function moreBallots(reset) {
     t.replaceChildren();
     const tr = el("tr");
     ["Meeting", "Company", "Proposal", "Vote", "Lines", "Weighting", "Themes", "The proposal", "SEC filing"]
-      .forEach((h, i) => tr.append(el("th", { class: i === 4 ? "n" : "", text: h })));
+      .forEach((h, i) => tr.append(el("th", { scope: "col", class: i === 4 ? "n" : "", text: h })));
     t.append(el("thead", {}, tr), el("tbody"));
   }
   const r = await rows(`SELECT meeting_date, issuer_name, description, position, n_lines, weight_basis,
@@ -861,7 +913,7 @@ async function moreBallots(reset) {
     const d = (x.description || "");
     tb.append(el("tr", {},
       el("td", { class: "mono", text: x.meeting_date }), el("td", { text: x.issuer_name }),
-      el("td", { title: d, text: d.length > 160 ? d.slice(0, 157) + "..." : d }),
+      d.length > 160 ? el("td", {}, el("details", {}, el("summary", { text: d.slice(0, 157) + "..." }), d)) : el("td", { text: d }),
       el("td", { class: "pos-" + x.position, text: x.position }),
       el("td", { class: "n", text: fmt(x.n_lines) }),
       el("td", { text: x.weight_basis === "shares" ? "shares" : "lines" }),
