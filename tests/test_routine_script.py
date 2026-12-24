@@ -88,3 +88,30 @@ def test_a_stale_source_is_surfaced_but_documented_blocks_are_not(project: Path)
              "  [WRN] queue:review: 175 candidates pending human review")
     out = _run(project, doctor=known)
     assert out.returncode == 0, out.stdout
+
+
+def test_a_refused_edition_and_withdrawn_penalties_are_reported(project: Path) -> None:
+    out = _run(project, "[WRN] needs-review:x/sai: not recorded, needs a human look")
+    assert out.returncode == 1 and "needs-review" in out.stdout
+    fake = project / ".venv" / "bin" / "glasshouse"
+    fake.write_text(FAKE.replace("exit 0", 'case "$2" in enforcement) echo "  withdrawn by the source: 9";; esac'))
+    assert "withdrawn by the source: 9" in _run(project).stdout
+
+
+def test_a_job_that_never_ends_is_reported_after_two_days(project: Path) -> None:
+    ps = project / "bin"
+    ps.mkdir()
+    (ps / "ps").write_text("#!/bin/sh\necho glasshouse ingest npx\n")
+    (ps / "ps").chmod(0o755)
+    logs = project / "data" / "routine"
+    logs.mkdir(parents=True)
+    old = logs / "2026-01-01-000000.log"
+    old.touch()
+
+    def run():
+        return subprocess.run(["sh", str(project / "scripts" / "routine.sh")], capture_output=True, text=True,
+                              env={**os.environ, "PATH": f"{ps}:{os.environ['PATH']}"})
+    assert run().returncode == 3
+    os.utime(old, (time.time() - 3 * 86400,) * 2)
+    out = run()
+    assert out.returncode == 1 and "nothing has been captured" in out.stdout

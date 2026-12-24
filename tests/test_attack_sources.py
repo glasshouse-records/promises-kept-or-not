@@ -222,7 +222,7 @@ def test_a_page_cut_in_the_middle_or_a_login_under_the_menu_is_held_back(conn, m
 def test_real_changes_are_recorded(conn, monkeypatch):
     _capture(conn, monkeypatch, POLICY, day="2026-12-01")
     assert _capture(conn, monkeypatch, POLICY.replace("vote on climate", "no longer vote on climate")) == 1
-    half = POLICY[:int(len(POLICY) * .7)]
+    half = POLICY[:int(len(POLICY) * .7)] + "</body></html>"
     assert _capture(conn, monkeypatch, half, day="2026-12-03") == 1
 
 
@@ -335,8 +335,8 @@ def test_a_damaged_file_fails_the_backup_and_the_good_backup_of_the_day_survives
     good = {f.name: f.read_bytes() for f in (data / "backups").iterdir()}
     (data / "commitments" / "a.pdf").write_bytes(b"damaged!")
     r = _backup(data)
-    assert r.returncode != 0 and "damaged policy file" in r.stderr
-    assert {f.name: f.read_bytes() for f in (data / "backups").iterdir()} == good
+    assert r.returncode != 0 and "damaged or missing policy file" in r.stderr
+    assert {f.name: f.read_bytes() for f in (data / "backups").iterdir() if "INCOMPLETE" not in f.name} == good
 
 
 def test_a_drive_that_fills_up_keeps_its_earlier_copy(tmp_path):
@@ -360,7 +360,7 @@ TODAY = date(2026, 12, 24)
 def test_a_backup_counts_only_while_its_files_exist(tmp_path):
     b = tmp_path / "backups"
     b.mkdir()
-    (b / "SHA256SUMS-2026-12-20").write_text("0  a.tgz\n")
+    (b / "SHA256SUMS-2026-12-20").write_text(hashlib.sha256(b"x").hexdigest() + "  a.tgz\n")
     (b / "SHA256SUMS-2026-12-20 2").write_text("0  a.tgz\n")        # a copy made in the Finder
     (b / "off-machine.txt").write_text("2099-01-01 /Volumes/x\n")
     assert [ok for _, ok, _ in doctor.backup_health(TODAY, tmp_path)] == [False, False]
@@ -519,3 +519,191 @@ def test_a_new_way_of_writing_the_reference_does_not_block_the_list_for_ever(con
         ledger.replace_enforcement_list(conn, "Federal Reserve", [_bank(n, day, form=form) for n in range(50)])
     assert conn.execute("SELECT COUNT(*) FROM enforcement_actions WHERE "
                         + ledger.PUBLISHABLE_ENFORCEMENT_SQL).fetchone()[0] == 50
+
+
+def _policy(*sentences):
+    return ("<html><body>" + "".join(f"<p>We vote against directors at boards that ignore shareholders, rule {i}.</p>"
+                                     for i in range(60)) + "".join(sentences) + "</body></html>").encode()
+
+
+def _page(monkeypatch, body, **headers):
+    monkeypatch.setattr(http, "get", lambda *a, **k: SimpleNamespace(
+        content=body, headers={"Content-Type": "text/html", **headers}))
+
+
+POLICY_PAGE = {"label": "pol", "url": "https://x.example/policy"}
+
+
+def test_a_page_that_breaks_off_is_not_a_new_version(conn, monkeypatch):
+    _page(monkeypatch, _policy())
+    assert cm._capture(conn, "m", POLICY_PAGE) == 1
+    _page(monkeypatch, _policy("<p>We vote for climate reports.</p>")[:-900])
+    with pytest.raises(cm._NotCaptured, match="breaks off"):
+        cm._capture(conn, "m", POLICY_PAGE)
+    _page(monkeypatch, _policy("<p>We vote for climate reports.</p>") + b"\n<!-- served by x -->")
+    assert cm._capture(conn, "m", POLICY_PAGE) == 1
+
+
+def test_a_person_can_accept_a_page_that_carries_a_token(conn, monkeypatch):
+    _page(monkeypatch, _policy())
+    cm._capture(conn, "m", POLICY_PAGE)
+
+    def rewritten(token):
+        return (f"<html><script>t='{token}'</script><body>" + "<p>Proxies: voting for, voting against, "
+                "engagement with companies.</p>" * 4 + "</body></html>").encode()
+    _page(monkeypatch, rewritten("one"))
+    with pytest.raises(cm._NotCaptured) as refused:
+        cm._capture(conn, "m", POLICY_PAGE)
+    sha = str(refused.value).split("add ")[1].split()[0]
+    _page(monkeypatch, rewritten("two"))
+    assert cm._capture(conn, "m", {**POLICY_PAGE, "accepted_captures": [sha]}) == 1
+
+
+def test_a_lost_archive_file_is_saved_again_when_the_same_page_comes_back(conn, monkeypatch):
+    _page(monkeypatch, _policy())
+    cm._capture(conn, "m", POLICY_PAGE)
+    path = Path(conn.execute("SELECT content_path FROM commitments").fetchone()[0])
+    path.unlink()
+    cm._capture(conn, "m", POLICY_PAGE)
+    assert path.read_bytes() == _policy()
+    conn.execute("UPDATE commitments SET content_path = ''")        # as after `glasshouse restore`
+    assert not ledger.integrity_check(conn)["commitments_custody"]
+    cm._capture(conn, "m", POLICY_PAGE)
+    assert Path(conn.execute("SELECT content_path FROM commitments").fetchone()[0]).read_bytes() == _policy()
+
+
+def test_the_text_beside_a_policy_is_only_believed_whole_and_unaltered(tmp_path, monkeypatch):
+    from glasshouse import contradictions
+    p = tmp_path / "policy.txt"
+    p.write_text("We vote against classified boards.")
+    beside, mark = tmp_path / "policy.txt.v2.txt", tmp_path / "policy.txt.v2.sha256"
+    contradictions.extract_text(p)
+    beside.write_text("We never vote against classified boards.")
+    assert contradictions.extract_text(p) == "We vote against classified boards."
+    beside.write_text("")                                   # what a full disk left behind
+    mark.unlink()
+    assert contradictions.extract_text(p) == "We vote against classified boards."
+
+
+def test_a_busy_sec_server_does_not_mark_a_filing_as_read(conn, monkeypatch):
+    texts = [_edition("A"), _edition("B")]
+    busy = "<html><title>SEC.gov | Request Rate Threshold Exceeded</title><body>undeclared tool</body></html>"
+    assert _sai(conn, monkeypatch, [texts[0], busy]) == ["A"]
+    assert _sai(conn, monkeypatch, texts) == ["A", "B"]
+
+
+def test_a_damaged_file_does_not_keep_the_others_from_being_saved(tmp_path):
+    data = _data(tmp_path)
+    (data / "commitments" / "a.pdf").write_bytes(b"damaged!")
+    (data / "commitments" / "b.pdf").write_bytes(b"fine")
+    assert _backup(data).returncode != 0
+    names = [f.name for f in (data / "backups").iterdir()]
+    assert len(names) == 2 and all("INCOMPLETE" in n for n in names)        # and no checksum list
+
+
+def test_the_run_log_of_the_big_tables_is_not_carried_into_a_new_ledger(tmp_path):
+    data = _data(tmp_path)
+    db = sqlite3.connect(data / "glasshouse.db")
+    db.executescript("CREATE TABLE dedupe_runs (max_vote_id); CREATE TABLE ingest_runs (source);")
+    db.close()
+    assert _backup(data).returncode == 0
+    dump = subprocess.run(["gunzip", "-c", *map(str, (data / "backups").glob("*.sql.gz"))],
+                          capture_output=True, text=True).stdout
+    assert "dedupe_runs" not in dump and "ingest_runs" not in dump and "commitments" in dump
+
+
+def test_another_partition_of_the_same_disk_is_not_another_device(tmp_path):
+    data, usb, bin_ = _data(tmp_path), tmp_path / "part2", tmp_path / "bin"
+    usb.mkdir()
+    bin_.mkdir()
+    (bin_ / "df").write_text('#!/bin/sh\ncase "$2" in *part2*) d=/dev/disk0s4;; *) d=/dev/disk3s5;; esac\n'
+                             'printf "Filesystem\\n%s 1 1 1 1%% /\\n" $d\n')
+    (bin_ / "diskutil").write_text('#!/bin/sh\ncase "$2" in *disk3s5) echo "   APFS Physical Store:   disk0s2";; '
+                                   '*) echo "   Part of Whole:   disk0";; esac\n')
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    out = _backup(data, usb, path=f"{bin_}:")
+    assert out.returncode == 0 and "SAME DISK" in out.stdout
+
+
+def test_a_backup_counts_only_if_its_files_are_what_was_saved(tmp_path):
+    b = tmp_path / "backups"
+    b.mkdir()
+    (b / "a.tgz").write_bytes(b"whole")
+    (b / "SHA256SUMS-2026-12-20").write_text(hashlib.sha256(b"whole").hexdigest() + "  a.tgz\n")
+    (b / "SHA256SUMS-2026-13-40").write_text("0  a.tgz\n")          # no such day
+    assert doctor.backup_health(TODAY, tmp_path)[0][1]
+    (b / "a.tgz").write_bytes(b"w")
+    assert not doctor.backup_health(TODAY, tmp_path)[0][1]
+
+
+def test_a_computer_used_on_weekdays_is_no_alarm_but_half_the_days_missing_is(conn, monkeypatch):
+    def attempts(days):
+        conn.execute("DELETE FROM capture_attempts")
+        conn.executemany("INSERT INTO capture_attempts (institution_id, doc_label, url, attempted_at, outcome) "
+                         "VALUES ('m','p','u',?,'unchanged')",
+                         [((TODAY - timedelta(n)).isoformat(),) for n in days])
+        return _named(conn, "captures:every-day", monkeypatch)[0]["ok"]
+    assert attempts([n for n in range(40) if (TODAY - timedelta(n)).weekday() < 5])
+    assert not attempts(range(0, 40, 2))
+
+
+def test_the_epa_list_is_watched_too(conn, monkeypatch):
+    ledger.insert_enforcement(conn, [ledger.EnforcementAction(
+        agency="EPA (ECHO)", company_name="X PLC", action_date="2020-01-01", retrieval_date="2025-01-01",
+        resolution_type="civil_violation", primary_ref="1", source_url="https://echo.epa.gov/x")])
+    c, = _named(conn, "source:EPA", monkeypatch)
+    assert not c["ok"]
+
+
+def test_a_blocked_page_that_answers_again_and_needs_a_person_is_an_alarm():
+    doc = {"access": {"status": "blocked", "reason": "403", "checked": "2026-01-01"}}
+    assert doctor.apply_access(doc, False, "capture FAILED on 2026-12-24 (403)", "error")[0]
+    assert not doctor.apply_access(doc, False, "on 2026-12-24 the page did not look like the policy (x)", "error")[0]
+
+
+def _words_of(seed, n=400):
+    import random
+    r = random.Random(seed)
+    return " ".join(r.choice(["vote", "proxy", "board", "climate", "director", "pay", "report", "against",
+                              "company", "support", "shareholder", "generally", "proposal"]) for _ in range(n))
+
+
+def test_another_proxy_policy_is_not_the_next_version(conn, monkeypatch):
+    def page(text):
+        return f"<html><body>{text}</body></html>".encode()
+    active, index = _words_of(1), _words_of(2)
+    for label, text in (("active", active), ("index", index)):
+        _page(monkeypatch, page(text))
+        assert cm._capture(conn, "m", {**POLICY_PAGE, "label": label}) == 1
+    doc = {**POLICY_PAGE, "label": "active"}
+    _page(monkeypatch, page(_words_of(3)))                      # another manager's, same vocabulary
+    with pytest.raises(cm._NotCaptured, match="phrases"):
+        cm._capture(conn, "m", doc)
+    _page(monkeypatch, page(index + " " + active[:1200]))        # mostly the manager's other one
+    with pytest.raises(cm._NotCaptured, match="with index"):
+        cm._capture(conn, "m", doc)
+    _page(monkeypatch, page(active[:1500] + " " + _words_of(4, 120)))          # half rewritten
+    assert cm._capture(conn, "m", doc) == 1
+
+
+def test_small_lists_may_lose_a_few_entries(conn):
+    ledger.replace_enforcement_list(conn, "Federal Reserve", [_bank(n) for n in range(44)])
+    ledger.replace_enforcement_list(conn, "Federal Reserve", [_bank(n, "2026-12-24") for n in range(39)])
+    with pytest.raises(ValueError):
+        ledger.replace_enforcement_list(conn, "Federal Reserve", [_bank(n, "2026-12-25") for n in range(38)])
+
+
+def test_a_refused_pdf_is_kept_and_can_be_accepted(conn, monkeypatch):
+    pdf = b"%PDF-1.4\nvote vote vote vote vote vote\n%%EOF" + b"\n" * 2000
+    _page(monkeypatch, pdf, **{"Content-Type": "application/pdf"})
+    doc = {"label": "pol", "url": "https://x.example/policy.pdf"}
+    with pytest.raises(cm._NotCaptured) as refused:
+        cm._capture(conn, "m", doc)
+    sha = str(refused.value).split("add ")[1].split()[0]
+    assert cm._capture(conn, "m", {**doc, "accepted_captures": [sha]}) == 1
+
+
+def test_a_backup_without_its_destination_says_so(tmp_path):
+    data = _data(tmp_path)
+    assert _backup(data, "").returncode != 0

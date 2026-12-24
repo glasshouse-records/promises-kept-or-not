@@ -2,6 +2,7 @@
 """Apply the corrections of 2026-12-24 to a COPY of the ledger. The original is only read.
 
     .venv/bin/python scripts/correct_ledger.py            # data/glasshouse.db -> data/glasshouse.corrected.db
+    .venv/bin/python scripts/correct_ledger.py --use      # the copy takes the ledger's place, which is kept
 
 What it does, in order, printing each count (docs/CORRECTIONS.md explains them):
   1. legacy filings whose header names the wrong year get their true reporting period;
@@ -13,6 +14,7 @@ Penalties need no step here: publish.py leaves out every row that is not on an o
 
 from __future__ import annotations
 
+import sqlite3
 import subprocess
 import sys
 from datetime import date
@@ -66,14 +68,59 @@ def correct(copy: Path) -> dict:
     return out
 
 
+def grown_since(source: Path, copy: Path) -> list[str]:
+    """Tables whose newest row is not in the copy."""
+    def tops(path: Path) -> dict:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            return {t: db.execute(f'SELECT MAX(rowid) FROM "{t}"').fetchone()[0] or 0 for (t,) in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()}
+        finally:
+            db.close()
+    new = tops(copy)
+    return sorted(t for t, top in tops(source).items() if top > new.get(t, 0))
+
+
+def use(source: Path, copy: Path) -> int:
+    """The copy takes the ledger's place. The ledger keeps its -wal file, which can hold its
+    newest records, and that file must never end up beside the copy."""
+    if not copy.is_file():
+        print(f"no corrected copy at {copy}: run this script without --use first")
+        return 1
+    if grown := grown_since(source, copy):
+        print(f"the ledger has new rows since the copy was made ({', '.join(grown)}). "
+              f"Move {copy} away and make it anew")
+        return 1
+    files = [str(p) for s in ("", "-wal", "-shm") if (p := Path(f"{source}{s}")).exists()]
+    holders = subprocess.run(["lsof", "-t", *files], capture_output=True, text=True).stdout.split()
+    if holders:
+        print(f"the ledger is open in {len(holders)} program(s) (process {', '.join(holders)}): "
+              "close them, then run this again")
+        return 1
+    old = source.with_name("glasshouse.before-correction.db")
+    if old.exists():
+        print(f"{old} is already there: move it away first")
+        return 1
+    for f in files:
+        Path(f).rename(f.replace(str(source), str(old), 1))
+    copy.rename(source)
+    print(f"""{source} is the corrected ledger now; the one before it is {old}. Next:
+  .venv/bin/glasshouse ingest enforcement --source all
+  .venv/bin/glasshouse engine build""")
+    return 0
+
+
 def main(argv: list[str]) -> int:
+    swap, argv = "--use" in argv, [a for a in argv if a != "--use"]
     source = Path(argv[0]) if argv else ledger.DB_PATH
     if not source.is_file():
         print(f"no ledger at {source}")
         return 1
     copy, part = source.with_name("glasshouse.corrected.db"), source.with_name("glasshouse.part.db")
+    if swap:
+        return use(source, copy)
     if copy.exists():
-        print(f"{copy} is already there: use it, or move it away first")
+        print(f"{copy} is already there: move it away first, or put it in place with --use")
         return 1
     # A closed, complete copy, also while a routine is writing to the original.
     for leftover in source.parent.glob("glasshouse.part.db*"):
@@ -84,11 +131,8 @@ def main(argv: list[str]) -> int:
               + (f"  {', '.join(result[:12])}" if isinstance(result, list) and result else ""))
     part.rename(copy)
     print(f"""
-The corrected copy is {copy}. Nothing else was changed. To use it:
-  mv {source} {source}.before-correction
-  mv {copy} {source}
-  .venv/bin/glasshouse ingest enforcement --source all
-  .venv/bin/glasshouse engine build""")
+The corrected copy is {copy}. Nothing else was changed. To put it in place:
+  .venv/bin/python scripts/correct_ledger.py --use""")
     return 0
 
 

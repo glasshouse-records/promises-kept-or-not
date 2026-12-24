@@ -11,6 +11,9 @@ cd "$(dirname "$0")/.." || exit 2
 busy=$(ps -Aww -o command | grep -E "glasshouse (engine build|release|ingest)" | grep -v grep)
 if [ -n "$busy" ]; then
   echo "skipped: another Glasshouse job was running: $(echo "$busy" | head -1 | cut -c1-160)"
+  if [ -d data/routine ] && [ -z "$(find data/routine -name '*.log' -mtime -2)" ]; then
+    echo "nothing has been captured for two days: is that job stuck?"; exit 1
+  fi
   exit 3
 fi
 log=data/routine/$(date +%F-%H%M%S).log   # one log per run: a 2nd run the same day must not re-report the 1st run's news
@@ -27,7 +30,9 @@ step .venv/bin/glasshouse integrity
 doc=$(.venv/bin/glasshouse doctor 2>&1)
 echo "$doc" | grep -qE "\[(ok |ERR|WRN)\]" || echo "doctor produced no report (crashed?): $(echo "$doc" | tail -1)" >>"$log.errors"
 echo "$doc" | grep -E "\[ERR\]" >>"$log.errors"
-echo "$doc" | grep -E "\[WRN\] source:" >>"$log.errors"   # a source past its freshness budget
+# a source past its freshness budget; an edition a person has to look at
+echo "$doc" | grep -E "\[WRN\] (source|needs-review):" >>"$log.errors"
+grep -E "withdrawn by the source" "$log" >>"$log.errors"
 # A changed policy is news; a capture that failed today is a hole in the one
 # record that cannot be back-filled. Both are surfaced, each once.
 grep -E "^  .*NEW VERSION" "$log" | sort -u

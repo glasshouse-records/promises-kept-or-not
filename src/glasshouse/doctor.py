@@ -12,6 +12,7 @@ import json
 import re
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 
 from . import ledger
@@ -22,10 +23,11 @@ DOCTOR_DIR = DATA_DIR / "doctor"
 # Sources the pipeline expects to be able to refresh, with staleness budgets.
 _FRESHNESS_DAYS = {
     "Federal Reserve": 45,
+    "EPA (ECHO)": 200,          # read by hand with the yearly update, not every day
 }
 # doctor agency name -> `glasshouse ingest enforcement --source` name, so the
 # ingest_runs record can be found for it.
-_AGENCY_SOURCE = {"Federal Reserve": "fed"}
+_AGENCY_SOURCE = {"Federal Reserve": "fed", "EPA (ECHO)": "epa_echo"}
 # A tracked policy page must be confirmed live at least this often. Capture is
 # a daily chore, so a FAILED attempt is reported the same day regardless; this
 # budget catches the chore itself having stopped. It was 14 days until 2026-12, when 10 of
@@ -53,6 +55,8 @@ def apply_access(doc: dict, ok: bool, detail: str, severity: str) -> tuple[bool,
     """A failed live capture of a label configured `access: {status: blocked}` is
     a documented block (honest client refused; never evaded), reported as info."""
     acc = doc.get("access") or {}
+    if "did not look like the policy" in detail:
+        return ok, detail             # it answered: a person has to look
     if not ok and acc.get("status") == "blocked":
         return True, (f"blocked, documented ({acc.get('reason', '')}; checked "
                       f"{acc.get('checked', '')}): {detail}")
@@ -161,22 +165,29 @@ def missed_days(conn: sqlite3.Connection, today: date, window: int = 21) -> list
     return [d for d in days if d >= min(seen) and d not in seen]
 
 
-def _files_there(sums: Path) -> bool:
-    """Do the files a backup lists still exist, and not empty?"""
-    names = [ln.split(maxsplit=1)[1] for ln in sums.read_text().splitlines() if " " in ln]
-    return bool(names) and all((sums.parent / n).is_file() and (sums.parent / n).stat().st_size
-                               for n in names)
+def _files_whole(sums: Path) -> bool:
+    """Are the files a backup lists still there, and still what was saved?"""
+    rows = [ln.split(maxsplit=1) for ln in sums.read_text().splitlines() if " " in ln]
+    return bool(rows) and all((sums.parent / n).is_file() and sha256((sums.parent / n).read_bytes())
+                              .hexdigest() == sha for sha, n in rows)
+
+
+def _day(text: str) -> date | None:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
 
 
 def backup_health(today: date, data: Path = DATA_DIR) -> list[tuple[str, bool, str]]:
     """(name, ok, detail) for the newest backup on this disk and the newest off it."""
     def newest(days) -> date | None:
         # a clock that was wrong once must not vouch for a backup for ever
-        return max((d for d in days if d <= today), default=None)
-    here = newest(date.fromisoformat(p.name[-10:]) for p in (data / "backups").glob("SHA256SUMS-*")
-                  if re.fullmatch(r"SHA256SUMS-\d{4}-\d\d-\d\d", p.name) and _files_there(p))
+        return max((d for d in days if d and d <= today), default=None)
+    here = newest(_day(p.name[-10:]) for p in (data / "backups").glob("SHA256SUMS-*")
+                  if re.fullmatch(r"SHA256SUMS-\d{4}-\d\d-\d\d", p.name) and _files_whole(p))
     log = data / "backups" / "off-machine.txt"
-    away = newest(date.fromisoformat(ln[:10]) for ln in log.read_text().splitlines()
+    away = newest(_day(ln[:10]) for ln in log.read_text().splitlines()
                   if re.match(r"\d{4}-\d\d-\d\d ", ln)) if log.is_file() else None
     return [(name, d is not None and (today - d).days <= budget,
              f"{what}: {f'{d} ({(today - d).days}d ago)' if d else 'none'}; at least every "
@@ -286,7 +297,8 @@ def diagnose(conn: sqlite3.Connection) -> dict:
               f"blocked: {', '.join(blocked_labels)}")
 
     gaps = missed_days(conn, today)
-    check("captures:every-day", len(gaps) <= 2,
+    # A computer used on weekdays misses 6 of 21; the owner's missed 10 before this check.
+    check("captures:every-day", len(gaps) <= 7,
           f"{len(gaps)} of the last 21 days had no policy capture"
           + (f" ({', '.join(gaps)}): is the computer on at the scheduled time?" if gaps else ""),
           "error")

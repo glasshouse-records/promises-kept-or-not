@@ -3,7 +3,7 @@
 # this computer.
 #
 #   scripts/backup.sh                 # make + verify backups in data/backups/
-#   scripts/backup.sh /Volumes/USB    # ...and copy them to a drive or synced folder
+#   scripts/backup.sh /Volumes/USB    # ...and copy them to another drive
 #
 # What counts as irreplaceable:
 #   - data/commitments/  the captured policy documents. A policy page that has
@@ -21,6 +21,7 @@ set -euo pipefail
 
 DATA="${GLASSHOUSE_DATA:-$(cd "$(dirname "$0")/.." && pwd)/data}"
 DEST="${1:-}"
+[ $# -eq 0 ] || [ -n "$DEST" ] || { echo "FAIL: the destination is empty" >&2; exit 1; }
 DAY="$(date -u +%Y-%m-%d)"
 OUT="$DATA/backups"
 mkdir -p "$OUT"
@@ -30,7 +31,9 @@ DUMP="$OUT/ledger-irreplaceable-$DAY.sql.gz"
 # A cleanly closed ledger has no -wal file, and sqlite3 -readonly cannot open it then.
 DB="file:$DATA/glasshouse.db?mode=ro"
 [ -s "$DATA/glasshouse.db-wal" ] || DB="$DB&immutable=1"
-BIG="'votes','holdings','fund_series','filings','enforcement_actions'"
+# (and the two logs that describe them: beside re-downloaded votes they would vouch for
+# work that was never done on those)
+BIG="'votes','holdings','fund_series','filings','enforcement_actions','dedupe_runs','ingest_runs'"
 
 CHECK="$(mktemp -d)"; trap 'rm -rf "$CHECK" "$ARCH.part" "$DUMP.part"' EXIT
 
@@ -44,12 +47,8 @@ got=$(tar -tzf "$ARCH.part" | grep -vc '/$' || true)
 # unpacked again and compared by content. A count alone sees neither a lost nor a cut file.
 tar -xzf "$ARCH.part" -C "$CHECK"
 sqlite3 -separator '|' "$DB" "SELECT sha256, content_path FROM commitments WHERE content_path != ''" |
-while IFS='|' read -r sha f; do
-  [ -f "$CHECK/commitments/${f#*commitments/}" ] || { echo "FAIL: missing policy file $f" >&2; exit 1; }
-  echo "$sha  commitments/${f#*commitments/}"
-done > "$CHECK/sums"
+while IFS='|' read -r sha f; do echo "$sha  commitments/${f#*commitments/}"; done > "$CHECK/sums"
 (cd "$CHECK" && shasum -a 256 -c sums 2>/dev/null | grep -v ': OK$' > bad) || true
-[ ! -s "$CHECK/bad" ] || { echo "FAIL: damaged policy file: $(head -3 "$CHECK/bad")" >&2; exit 1; }
 rm -rf "$CHECK/commitments"
 
 # 2. Irreplaceable ledger tables, verified by restoring into a scratch db.
@@ -64,6 +63,12 @@ for t in $tables; do
   [ "$a" = "$b" ] || { echo "FAIL: $t restored $b rows, ledger has $a" >&2; exit 1; }
 done
 
+if [ -s "$CHECK/bad" ]; then      # save what can be saved, but never as a good backup
+  mv "$ARCH.part" "$OUT/INCOMPLETE-$(basename "$ARCH")"; mv "$DUMP.part" "$OUT/INCOMPLETE-$(basename "$DUMP")"
+  echo "FAIL: damaged or missing policy file: $(head -3 "$CHECK/bad"). The rest was saved as $OUT/INCOMPLETE-*;" \
+       "get the file back from an earlier backup" >&2
+  exit 1
+fi
 mv "$ARCH.part" "$ARCH"; mv "$DUMP.part" "$DUMP"
 (cd "$OUT" && shasum -a 256 "$(basename "$ARCH")" "$(basename "$DUMP")" > "SHA256SUMS-$DAY")
 echo "ok: $got policy files, $(echo "$tables" | wc -w | tr -d ' ') tables -> $OUT (SHA256SUMS-$DAY)"
@@ -80,8 +85,14 @@ if [ -n "$DEST" ]; then
     fi
   done
   for f in "$ARCH" "$DUMP" "$OUT/SHA256SUMS-$DAY"; do mv "$D/$(basename "$f").part" "$D/$(basename "$f")"; done
-  dev="$(df -P "$DEST" | awk 'NR==2{print $1}')"
-  if [ "$dev" = "$(df -P "$DATA" | awk 'NR==2{print $1}')" ] ||
+  device() { df -P "$1" | awk 'NR==2{print $1}'; }
+  whole() {      # the disk itself: another partition of it dies with it
+    info="$(diskutil info "$1" 2>/dev/null || true)"
+    echo "$info" | awk -F': *' '/APFS Physical Store/{print $2; f=1} END{exit !f}' | sed 's/s[0-9]*$//' ||
+      echo "$info" | awk -F': *' '/Part of Whole/{print $2}'
+  }
+  dev="$(device "$DEST")"; own="$(device "$DATA")"
+  if [ "$dev" = "$own" ] || { [ -n "$(whole "$own")" ] && [ "$(whole "$dev")" = "$(whole "$own")" ]; } ||
      { command -v hdiutil >/dev/null && hdiutil info | grep -q "^$dev[[:space:]]"; }; then
     echo "ok: copied and verified at $D, but this is the SAME DISK (or a disk image on it): it does not count as off-machine"
   else

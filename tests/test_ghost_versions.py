@@ -138,21 +138,3 @@ def test_extract_text_cache_follows_source_rewritten_in_place(tmp_path):
     st = p.stat()
     os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns - 10_000_000_000))  # mtime can't be the tell
     assert extract_text(p) == "We support climate resolutions."
-
-
-def test_extract_text_legacy_cache_without_marker(tmp_path):
-    """A pre-marker cache newer than its source is adopted (marker written);
-    one OLDER than its source is stale and re-extracted."""
-    import os
-
-    from glasshouse.contradictions import extract_text
-    p = tmp_path / "policy.txt"
-    p.write_text("new text")
-    c = tmp_path / "policy.txt.v2.txt"
-    c.write_text("legacy text")
-    os.utime(c, (p.stat().st_mtime + 5, p.stat().st_mtime + 5))
-    assert extract_text(p) == "legacy text"
-    assert (tmp_path / "policy.txt.v2.sha256").exists()
-    (tmp_path / "policy.txt.v2.sha256").unlink()
-    os.utime(c, (p.stat().st_mtime - 5, p.stat().st_mtime - 5))
-    assert extract_text(p) == "new text"

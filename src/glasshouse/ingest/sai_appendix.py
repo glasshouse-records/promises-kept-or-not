@@ -313,7 +313,11 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                     if url in have:
                         continue
                     try:
-                        raw = http.get(url, timeout=180).content.decode("utf-8", "replace")
+                        body = http.get(url, timeout=180).content
+                        raw = body.decode("utf-8", "replace")
+                        # "Request Rate Threshold Exceeded" also answers 200 OK
+                        if cm.looks_like_error_page(body, "text/html") or cm.breaks_off(body):
+                            raise ValueError("the answer is an error page or breaks off")
                     except Exception as exc:
                         logger.warning("%s/%s: fetch failed %s: %s", inst_id, label, url, exc)
                         unread += 1

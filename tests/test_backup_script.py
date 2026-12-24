@@ -71,7 +71,7 @@ def test_a_policy_file_the_ledger_names_but_nobody_has_fails_the_backup(tmp_path
     data = _fixture(tmp_path)
     (data / "commitments" / "blackrock" / "v0.pdf").unlink()
     r = _run(data)
-    assert r.returncode != 0 and "missing policy file" in r.stderr
+    assert r.returncode != 0 and "missing policy file" in r.stderr and "v0.pdf" in r.stderr
 
 
 def test_a_cleanly_closed_ledger_can_be_backed_up_and_restored(tmp_path):

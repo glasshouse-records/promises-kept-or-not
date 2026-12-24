@@ -1,5 +1,6 @@
 """The health check must say when the chores stop (audit 2026-12-23)."""
 
+import hashlib
 from datetime import date, timedelta
 
 import pytest
@@ -35,9 +36,10 @@ def test_old_or_missing_backups_are_an_error(tmp_path):
     b.mkdir()
     assert [ok for _, ok, _ in doctor.backup_health(TODAY, tmp_path)] == [False, False]
     (b / "a.tgz").write_text("x")
-    (b / "SHA256SUMS-2026-12-04").write_text("0  a.tgz\n")
+    sums = hashlib.sha256(b"x").hexdigest() + "  a.tgz\n"
+    (b / "SHA256SUMS-2026-12-04").write_text(sums)
     assert [ok for _, ok, _ in doctor.backup_health(TODAY, tmp_path)] == [False, False]
-    (b / "SHA256SUMS-2026-12-20").write_text("0  a.tgz\n")
+    (b / "SHA256SUMS-2026-12-20").write_text(sums)
     (b / "off-machine.txt").write_text("2026-12-01 /Volumes/x\n")
     assert [ok for _, ok, _ in doctor.backup_health(TODAY, tmp_path)] == [True, True]
 

@@ -193,3 +193,15 @@ def test_doctor_on_a_live_ledger_has_no_restore_line(tmp_path, monkeypatch):
     monkeypatch.setattr("glasshouse.registry.load", dict)
     names = [x["name"] for x in doctor.diagnose(c)["checks"]]
     assert "ledger:restored" not in names
+
+
+def test_a_ledger_that_holds_only_a_persons_decisions_is_not_overwritten(bundle, tmp_path):
+    d, _ = bundle
+    dest = tmp_path / "ledger.db"
+    c = ledger.connect(dest)
+    c.execute("INSERT INTO capture_attempts (institution_id, doc_label, url, attempted_at, outcome) "
+              "VALUES ('m','p','u','2026-01-01','unchanged')")
+    c.commit()
+    c.close()
+    with pytest.raises(restore.RestoreError, match="capture_attempts"):
+        restore.restore(d, dest)

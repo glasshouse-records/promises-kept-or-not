@@ -690,21 +690,26 @@ def insert_enforcement(conn: sqlite3.Connection, actions: list[EnforcementAction
 def replace_enforcement_list(conn: sqlite3.Connection, agency: str,
                              actions: list[EnforcementAction]) -> int:
     """Store a source's COMPLETE list of today: what it no longer lists is `withdrawn` (kept,
-    never published). A list that holds less than nine tenths of all cases it ever held is
+    never published). A list that lacks more than a tenth (or five) of all cases it ever held is
     refused: a cut-off answer, or one that shrinks a little every day, would silently take real
     penalties back. Returns the number of NEW rows."""
     had = conn.execute("SELECT COUNT(DISTINCT company_name || '|' || COALESCE(action_date, '')) FROM "
                        "enforcement_actions WHERE agency = ? AND source_kind IN ('live', 'withdrawn')",
                        (agency,)).fetchone()[0]
     now = len({(a.company_name, a.action_date) for a in actions})
-    if now < 0.9 * had or not actions:
+    if had - now > max(5, had // 10) or not actions:
         raise ValueError(f"{agency}: the list has {now} cases, {had} are on file. Nothing "
                          "was changed; if the source really withdrew them, look at it by hand")
     if {a.agency for a in actions} != {agency}:
         raise ValueError(f"the list is not {agency}'s")
-    conn.execute("UPDATE enforcement_actions SET source_kind = 'withdrawn' WHERE agency = ? AND "
-                 "source_kind = 'live'", (agency,))
-    return insert_enforcement(conn, actions)
+    listed = "agency = ? AND source_kind = 'live'"
+    before = conn.execute(f"SELECT COUNT(*) FROM enforcement_actions WHERE {listed}", (agency,)).fetchone()[0]
+    conn.execute(f"UPDATE enforcement_actions SET source_kind = 'withdrawn' WHERE {listed}", (agency,))
+    new = insert_enforcement(conn, actions)
+    after = conn.execute(f"SELECT COUNT(*) FROM enforcement_actions WHERE {listed}", (agency,)).fetchone()[0]
+    if gone := before + new - after:
+        print(f"  {agency}: withdrawn by the source: {gone}")       # news: routine.sh repeats it
+    return new
 
 
 LEGACY_ACCEPTED_REPORT_TYPES = ("LEGACY_PROXYEDGE", "LEGACY_ISS", "LEGACY_ISSHTML",
@@ -825,7 +830,7 @@ def integrity_check(conn: sqlite3.Connection) -> dict[str, list]:
     bad_custody = []
     for cid, inst, label, path_s, sha in conn.execute(
             "SELECT id, institution_id, doc_label, content_path, sha256 "
-            "FROM commitments").fetchall():
+            "FROM commitments WHERE content_path != ''").fetchall():   # '' = restored without files
         fp = Path(path_s)
         if not fp.exists():
             bad_custody.append((cid, inst, label, "missing"))

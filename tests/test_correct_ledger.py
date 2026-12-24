@@ -50,3 +50,44 @@ def test_the_copy_is_corrected_and_the_original_is_not_touched(tmp_path, capsys)
     assert "header period 2022-06-30 overridden" in new.execute(
         "SELECT notes FROM filings WHERE accession='WRONG-YEAR'").fetchone()[0]
     assert script.main([str(src)]) == 1                            # never overwrites a finished copy
+
+
+def _ready(tmp_path):
+    """A ledger whose last records are still in the -wal file, and its corrected copy."""
+    src = tmp_path / "glasshouse.db"
+    c = ledger.connect(src)
+    c.execute("INSERT INTO institutions (id, display_name) VALUES ('a','A')")
+    _filing(c, "F", "06/30/2024", "2024-08-01")
+    c.commit()
+    assert script.main([str(src)]) == 0
+    return src, c
+
+
+def test_the_swap_takes_the_write_ahead_file_along_and_keeps_both_ledgers_whole(tmp_path):
+    src, c = _ready(tmp_path)
+    saved = {n: (tmp_path / n).read_bytes() for n in ("glasshouse.db", "glasshouse.db-wal")}
+    c.close()
+    for n, data in saved.items():                 # as after a crash: records only in the -wal
+        (tmp_path / n).write_bytes(data)
+    assert script.main(["--use", str(src)]) == 0
+    assert ledger.connect(src).execute("SELECT COUNT(*) FROM dedupe_runs").fetchone()[0]   # the corrected one
+    old = ledger.connect(tmp_path / "glasshouse.before-correction.db")
+    assert not old.execute("SELECT COUNT(*) FROM dedupe_runs").fetchone()[0]
+    assert old.execute("SELECT COUNT(*) FROM filings").fetchone()[0] == 1
+
+
+def test_a_copy_that_is_older_than_the_ledger_is_not_used(tmp_path, capsys):
+    src, c = _ready(tmp_path)
+    _filing(c, "NEW", "06/30/2024", "2024-09-01")
+    c.commit()
+    c.close()
+    assert script.main(["--use", str(src)]) == 1 and "filings" in capsys.readouterr().out
+    assert script.main([str(src)]) == 1
+    assert not (tmp_path / "glasshouse.before-correction.db").exists()
+
+
+def test_no_swap_while_a_program_has_the_ledger_open(tmp_path, capsys):
+    src, c = _ready(tmp_path)
+    assert script.main(["--use", str(src)]) == 1 and "open" in capsys.readouterr().out
+    c.close()
+    assert script.main(["--use", str(src)]) == 0

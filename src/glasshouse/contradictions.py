@@ -18,6 +18,8 @@ import re
 import sqlite3
 from pathlib import Path
 
+from .http import write_whole
+
 logger = logging.getLogger(__name__)
 
 # Themes: commitment-side patterns (in policy language) and proposal-side
@@ -65,22 +67,6 @@ THEMES: dict[str, dict[str, list[str]]] = {
     },
 }
 
-def _cache_is_current(src: Path, txt: Path, sha: Path, src_sha: str) -> bool:
-    """The cached text belongs to the source's CURRENT bytes. The marker is the
-    source sha256 beside the cache. A cache with no marker (written before the
-    marker existed) is adopted, and marked, only if it is not older than its
-    source; re-extracting all of them would cost minutes of pypdf for nothing."""
-    try:
-        if sha.exists():
-            return sha.read_text().strip() == src_sha
-        if txt.stat().st_mtime >= src.stat().st_mtime:
-            sha.write_text(src_sha)
-            return True
-    except OSError:
-        return False
-    return False
-
-
 def extract_text(pdf_path: Path) -> str:
     """Plain text of a commitment PDF (best-effort; pypdf). Cached as a
     sibling .txt so policy diffs and quote lookups are cheap."""
@@ -90,8 +76,14 @@ def extract_text(pdf_path: Path) -> str:
     txt_path = pdf_path.with_suffix(pdf_path.suffix + ".v2.txt")
     sha_path = pdf_path.with_suffix(pdf_path.suffix + ".v2.sha256")
     src_sha = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
-    if txt_path.exists() and _cache_is_current(pdf_path, txt_path, sha_path, src_sha):
-        return txt_path.read_text(errors="replace")
+    # The marker names the source AND the text: a text cut by a full disk or altered since is
+    # made anew. (A marker without the second hash, from before 2026-12-24, does not vouch.)
+    try:
+        kept = txt_path.read_bytes()
+        if sha_path.read_text().split() == [src_sha, hashlib.sha256(kept).hexdigest()]:
+            return kept.decode()
+    except (OSError, UnicodeDecodeError):
+        pass
     if pdf_path.suffix.lower() in (".html", ".htm", ".xhtml"):
         from .ingest.commitments import html_to_text
         text = html_to_text(pdf_path.read_text(errors="replace"))
@@ -109,9 +101,9 @@ def extract_text(pdf_path: Path) -> str:
             # detector pass from ~26s past ten minutes.
             text = ""
     try:
-        sha_path.unlink(missing_ok=True)         # never a marker without its text
-        txt_path.write_text(text)
-        sha_path.write_text(src_sha)
+        data = text.encode(errors="replace")
+        write_whole(txt_path, data)
+        write_whole(sha_path, f"{src_sha} {hashlib.sha256(data).hexdigest()}".encode())
     except OSError as exc:                       # read-only archive: still usable
         logger.warning("could not cache extracted text for %s: %s", pdf_path.name, exc)
     return text

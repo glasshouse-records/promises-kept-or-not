@@ -41,10 +41,6 @@ RESTORE_SOURCE_PREFIX = "restore:"
 TABLES = ("institutions", "filings", "fund_series", "votes", "holdings",
           "enforcement_actions", "entities", "entity_cusips", "commitments")
 RELEASE_ONLY_COLS = {"votes": {"institution_id", "adviser_key"}}
-# Rows that decide whether an existing ledger is "non-empty". `institutions` is
-# excluded: `glasshouse init-db` seeds it and a seeded-only ledger holds no facts.
-FACT_TABLES = ("filings", "votes", "holdings", "enforcement_actions", "commitments",
-               "fund_series", "entities")
 BATCH = 50_000
 
 
@@ -94,7 +90,10 @@ def _check_destination(dest: Path) -> None:
         return
     conn = ledger.connect(dest)
     try:
-        for t in FACT_TABLES:
+        # Every table counts, also a person's decisions and the capture history. Only
+        # `institutions` does not: `glasshouse init-db` fills it.
+        for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN "
+                                 "('institutions') AND name NOT LIKE 'sqlite_%'").fetchall():
             if conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone():
                 raise RestoreError(f"{dest} already holds data ({t} is not empty); "
                                    "refusing to overwrite a ledger. Point "

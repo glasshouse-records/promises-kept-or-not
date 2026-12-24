@@ -60,6 +60,7 @@ def _ext_for(content_type: str, url: str) -> str:
 _ERROR_SIGNATURES = (
     "404 error", "page not found", "page cannot be found", "page isn't available",
     "404 - ", "error 404", "not found | ", "access denied", "forbidden",
+    "request rate threshold", "undeclared automated tool",
 )
 
 
@@ -102,6 +103,18 @@ def pdf_looks_truncated(content: bytes, declared_length: str | None = None) -> b
     except ValueError:
         pass
     return content.startswith(b"%PDF") and b"%%EOF" not in content[-1024:]
+
+
+def breaks_off(content: bytes, content_type: str = "", url: str = "",
+               declared_length: str | None = None) -> str:
+    """Why this download is not whole ('' = nothing says so). All 82 web pages in the
+    archive end with their closing tag."""
+    if content_is_pdf(content, content_type, url):
+        return (f"truncated PDF ({len(content)} bytes, declared {declared_length})"
+                if pdf_looks_truncated(content, declared_length) else "")
+    if b"<html" in content[:4000].lower() and b"</html" not in content.lower():
+        return f"the page breaks off after {len(content)} bytes"
+    return ""
 
 
 # --- Version identity -------------------------------------------------------
@@ -255,11 +268,43 @@ def dating_is_consistent(doc_created_at: str, wayback_timestamp: str) -> bool:
     return created <= captured
 
 
-MIN_KEPT_VOCABULARY = 0.25     # across 435 real successive versions the lowest was 0.34
+# Share of five-word phrases in common, measured 2026-12-24 on the archive: 429 of 434 real new
+# versions share 0.38 or more with another version of their document; of 15,228 pairs of two
+# managers' documents 16 share 0.3 or more. The five complete rewrites need a person's yes.
+MIN_SHARED_PHRASES = 0.3
+# Of 154 pairs of one manager's distinct documents none passed for the other's next version
+# with these two, and no real version was refused by them.
+OTHER_DOCUMENT_CLOSER, SAME_POLICY = 0.2, 0.6
 
 
-def _words(text: str) -> set[str]:
-    return set(re.findall(r"[a-z]{4,}", (text or "").lower()))
+def _phrases(text: str) -> set[tuple[str, ...]]:
+    words = re.findall(r"[a-z]+", (text or "").lower())
+    return set(zip(words, words[1:], words[2:], words[3:], words[4:], strict=False)) if len(words) > 4 else set()
+
+
+def _shared(a: set, b: set) -> float:
+    return len(a & b) / min(len(a), len(b)) if a and b else 0.0
+
+
+def _versions(conn: sqlite3.Connection, institution_id: str, doc_label: str) -> list[set]:
+    """The phrases of each version on file, newest first."""
+    return [_phrases(extract_text(Path(path))) for (path,) in conn.execute(
+        "SELECT content_path FROM commitments WHERE institution_id=? AND doc_label=? AND superseded=0 "
+        f"AND content_path != '' ORDER BY {_DAY_SQL} DESC, id DESC", (institution_id, doc_label))
+        if Path(path).is_file()]
+
+
+def _closest_other(conn: sqlite3.Connection, institution_id: str, doc_label: str,
+                   now: set) -> tuple[float, str]:
+    """The manager's other document that this page shares most with. The same policy printed
+    in two places (a web page and a fund's annual filing) is not another document."""
+    best, own = (0.0, ""), _versions(conn, institution_id, doc_label)
+    for (label,) in conn.execute("SELECT DISTINCT doc_label FROM commitments WHERE institution_id=? "
+                                 "AND doc_label != ?", (institution_id, doc_label)).fetchall():
+        theirs = _versions(conn, institution_id, label)
+        if theirs and max((_shared(a, b) for a in own for b in theirs), default=0) < SAME_POLICY:
+            best = max(best, (_shared(theirs[0], now), label))
+    return best
 
 
 # Every one of the 557 captures on file has 12 or more of these words; a sign-in page has none.
@@ -274,8 +319,9 @@ def not_the_policy(conn: sqlite3.Connection, institution_id: str, doc_label: str
 
     A captcha, sign-in, error or "back soon" page also answers "200 OK", and stored as a
     version it would read as if the manager had withdrawn its whole policy. A policy speaks of
-    voting; a new version keeps much of the vocabulary of some earlier one, and is not
-    suddenly half as long as the one nearest in time (`day`, YYYYMMDD; today if empty).
+    voting; a new version keeps many phrases of some earlier one, more than of the manager's
+    other documents, and is not suddenly half as long as the one nearest in time (`day`,
+    YYYYMMDD; today if empty).
     A refused page is kept, and a person can accept it."""
     if conn.execute("SELECT 1 FROM commitments WHERE institution_id=? AND doc_label=? AND sha256=? "
                     "AND superseded=0", (institution_id, doc_label,
@@ -289,7 +335,7 @@ def not_the_policy(conn: sqlite3.Connection, institution_id: str, doc_label: str
         text = bound_body(text, spec) or ""
         if not text:
             return "the markers of the policy's text are not on the page"
-    now = _words(text)
+    now = _phrases(text)
     if len(_SUBJECT.findall(text)) < MIN_SUBJECT_WORDS:
         return "it cannot be read or hardly speaks of voting"
     length, kept = 0, 0.0
@@ -300,13 +346,16 @@ def not_the_policy(conn: sqlite3.Connection, institution_id: str, doc_label: str
         old = extract_text(Path(path)) if path and Path(path).is_file() else ""
         if spec and old:
             old = bound_body(old, spec) or ""
-        if before := _words(old):
+        if before := _phrases(old):
             length = length or len(old)
-            kept = max(kept, len(before & now) / len(before))
+            kept = max(kept, _shared(before, now))
     if not length:
         return ""
-    if kept < MIN_KEPT_VOCABULARY:
-        return f"it keeps only {kept:.0%} of the words of any version on file"
+    if kept < MIN_SHARED_PHRASES:
+        return f"it shares only {kept:.0%} of its phrases with any version on file"
+    closer, label = _closest_other(conn, institution_id, doc_label, now)
+    if closer > kept + OTHER_DOCUMENT_CLOSER:
+        return f"it shares {closer:.0%} of its phrases with {label}, {kept:.0%} with this document"
     if len(text) < MIN_KEPT_LENGTH * length:
         return f"it has only {len(text) / length:.0%} of the length of the version before it"
     return ""
@@ -362,10 +411,11 @@ def record_snapshot(conn: sqlite3.Connection, institution_id: str, doc_label: st
             "SELECT 1 FROM commitments WHERE institution_id=? AND doc_label=? "
             "AND sha256=? AND wayback_timestamp=?",
             (institution_id, doc_label, sha, wayback_timestamp)).fetchone()
+    ext = _ext_for(content_type, url)
     if exists:
+        _save_lost_file(conn, institution_id, doc_label, sha, content, ext)
         return False
 
-    ext = _ext_for(content_type, url)
     stamp = wayback_timestamp or (retrieval_date or date.today().isoformat())
     dest = COMMITMENTS_DIR / institution_id / f"{doc_label}__{stamp}__{sha[:8]}{ext}"
     http.write_whole(dest, content)
@@ -389,6 +439,24 @@ def record_snapshot(conn: sqlite3.Connection, institution_id: str, doc_label: st
     )
     conn.commit()
     return True
+
+
+def _save_lost_file(conn: sqlite3.Connection, institution_id: str, doc_label: str,
+                    sha: str, content: bytes, ext: str) -> None:
+    """The same bytes came back: if a row's own copy is gone (a lost file, or a ledger
+    restored from a release, which carries no policy files), this is it."""
+    for rid, path, stamp in conn.execute(
+            "SELECT id, content_path, COALESCE(NULLIF(wayback_timestamp,''), retrieval_date) FROM "
+            "commitments WHERE institution_id=? AND doc_label=? AND sha256=?",
+            (institution_id, doc_label, sha)).fetchall():
+        dest = Path(path) if path else (COMMITMENTS_DIR / institution_id
+                                        / f"{doc_label}__{stamp}__{sha[:8]}{ext}")
+        if path and dest.is_file():
+            continue
+        http.write_whole(dest, content)
+        conn.execute("UPDATE commitments SET content_path=? WHERE id=?", (str(dest), rid))
+        conn.commit()
+        logger.info("%s/%s: a missing archive file was saved again", institution_id, doc_label)
 
 
 def _accession_of(url: str) -> str:
@@ -611,28 +679,27 @@ class _NotCaptured(Exception):
 def _capture(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
     """Fetch one document. 1 = new wording, 0 = the same as before; _NotCaptured says why not."""
     label, url = doc["label"], doc["url"]
-    for attempt in (1, 2):
+    for _ in range(2):
         try:
             resp = http.get(url, timeout=60)
         except Exception as exc:
             raise _NotCaptured(f"fetch failed: {exc}") from exc
         ctype = resp.headers.get("Content-Type", "")
-        whole = not (content_is_pdf(resp.content, ctype, url) and pdf_looks_truncated(
-            resp.content, resp.headers.get("Content-Length")))
-        if whole:
+        short = breaks_off(resp.content, ctype, url, resp.headers.get("Content-Length"))
+        if not short:                 # else one honest retry: usually it is transient
             break
-        if attempt == 2:          # one honest retry: a short read is usually transient
-            raise _NotCaptured(f"truncated PDF ({len(resp.content)} bytes, declared "
-                               f"{resp.headers.get('Content-Length')})")
     # Soft-404 guard: a .pdf URL answering with HTML is an error page with status 200
     # (observed live: Vanguard, 2026-06-11).
     if url.lower().split("?")[0].endswith(".pdf") and "html" in ctype.lower():
-        raise _NotCaptured(".pdf URL returned HTML (soft 404)")
-    why = not_the_policy(conn, inst_id, label, resp.content, ctype, url)
-    sha = hashlib.sha256(resp.content).hexdigest()
-    accepted = sha in (doc.get("accepted_captures") or [])
+        short = short or ".pdf URL returned HTML (soft 404)"
+    why = short or not_the_policy(conn, inst_id, label, resp.content, ctype, url)
+    # The text's own hash where there is text: a page with a new token in it every time
+    # never has the same bytes twice, and could not be accepted.
+    raw, text = version_identity(resp.content, ctype, url, quiet=True)
+    sha = text or raw
+    accepted = {raw, text} & set(doc.get("accepted_captures") or [])
     if why and not accepted:
-        bad = looks_like_error_page(resp.content, ctype)
+        bad = bool(short) or looks_like_error_page(resp.content, ctype)
         kept = hold_back(inst_id, label, resp.content, ctype, url)
         raise _NotCaptured(f"{why}; kept as {kept.name}; if it is the policy, add {sha} to "
                            "accepted_captures", "failed" if bad else "needs_review")
@@ -677,10 +744,9 @@ def _wayback_one(conn: sqlite3.Connection, inst_id: str, label: str, url: str,
         except Exception as exc:
             logger.warning("wayback %s@%s fetch failed: %s", label, ts, exc)
             continue
-        if content_is_pdf(resp.content, snap.get("mimetype", ""), url) and pdf_looks_truncated(resp.content):
-            # Wayback serves some large PDFs cut at 1 MiB; a stub is not a version of the policy.
-            logger.warning("wayback %s@%s: PDF capture truncated (%d bytes, no end marker) - skipped",
-                           label, ts, len(resp.content))
+        # Wayback serves some large PDFs cut at 1 MiB; a stub is not a version of the policy.
+        if short := breaks_off(resp.content, snap.get("mimetype", ""), url):
+            logger.warning("wayback %s@%s: %s - skipped", label, ts, short)
             continue
         why = not_the_policy(conn, inst_id, label, resp.content, snap.get("mimetype", ""), url,
                              ts[:8])
