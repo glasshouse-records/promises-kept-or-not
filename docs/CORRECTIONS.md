@@ -43,10 +43,61 @@ v2026-12-05) and EPA (44). Federal Reserve rows now carry a
 working link (1,532 did not) and say when an order was terminated (1,228 were when
 checked, and the table did not say so).
 
-**Not affected.** Votes, holdings and policy versions, and every figure computed from them.
+**Not affected by this.** Votes, holdings and policy versions; for those see the next entry.
 
 **Fix.** Publication is now by a closed list of sources (`PUBLISHABLE_ENFORCEMENT_SQL` in
 `src/glasshouse/ledger.py`), pinned by `tests/test_enforcement_boundary.py`.
+
+## 2026-12-24: votes, themes and holdings read wrongly
+
+Found by an audit of the whole project and counted in the files of v2026-12-05. Earlier releases
+come from the same code and carry the same kinds of error; they were not counted one by one.
+
+**`votes`: 14,769 lines counted twice.** They repeat a vote that another line
+already holds. 10,696 come from one Federated Hermes filing (0001623632-24-001418) that gives the
+record date where the meeting date belongs, so its votes also stand on the wrong day (609
+shareholder decisions). The others: Invesco 3,358, J.P. Morgan 299, WisdomTree 117, VanEck 82,
+Morgan Stanley 77, GQG 71, First Trust 69.
+
+**`proposal_decisions`: 6,445 decisions under the name of a manager whose votes they are not.**
+Funds of other firms share a trust with that manager's funds and are filed in one report. GQG
+5,266 (of its 5,787 decisions), Wellington 937, Parametric 242. The rows say `adviser_key` =
+`unlabelled`; whoever grouped by `institution_id` alone got a wrong record for these three.
+
+**WisdomTree: 7,582 shareholder decisions without a warning.** WisdomTree Asset Management casts none of these
+votes itself; its funds' sub-advisers do. The rows had an empty `adviser_key` and now say `EXTERNAL`.
+
+**Themes: 2,285 decisions counted on the wrong side or on an unclear one.** 439 are votes on
+proposals that ask to *undo* climate or human-rights commitments (433 of them AGAINST) and were
+counted as votes on proposals in favour. 1,846 are on proposals whose title does not show the direction
+(1,763 AGAINST). Both are now set apart (`oppositional`). In the other direction, 181
+decisions on "alternative emissions reporting" had been set apart and are counted again. With this and
+the removed votes of other firms, support rates moved by up to 19 percentage points, most where a manager
+has few such votes; 39 of 91 climate rates moved by more than 2 points,
+38 of them upwards: **the published files show most managers as less supportive than their votes were.**
+
+**Themes: 2,390 decisions did not belong to their theme**: 2,082 to `board-diversity`, 308 to
+`human-rights`. 422 were missing from `board-diversity`.
+
+**`position` of 405 decisions.** 57 abstentions were shown as something else, the others stood on the wrong
+side of the 5% rule.
+
+**`mgmt_rec` said MIXED in 5,157 decisions** although nearly all shares went one way: 4,133 were with
+management, 1,024 against it.
+
+**`pay_decisions`: votes on payments in a takeover** (about 10,800 rows) stood among the
+yearly votes on pay. They are now a kind of their own, `merger`.
+
+**`holdings`: 643 lines of one T. Rowe Price filing** (0001897612-26-000460) give the value in thousands
+of dollars, not dollars. The 827 lines of two N-PORT reports belong to single funds of Vanguard and BlackRock
+and include derivatives, and some filers mark convertible notes as shares: read
+`filings.form_type` and `title_class` before using an amount.
+
+**`filings`: 11 filings carry a period one year too early** (2022-06-30 instead of 2023-06-30): nine of
+American Century, one each of Allspring and J.P. Morgan, with 577,767 vote lines. The meeting dates are right.
+
+**Fix.** The rules are repaired and tested (`tests/test_attack_votes.py`, `tests/test_attack_round4.py`,
+`tests/test_attack_round5.py`). No corrected release has been published yet.
 
 ## 2026-12-05: a 5% minority was labelled FOR / AGAINST, not SPLIT
 
