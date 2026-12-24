@@ -31,7 +31,7 @@ THEMES: dict[str, dict[str, list[str]]] = {
     },
     "human-rights": {
         "commitment": [r"human rights"],
-        "proposal": [r"human rights", r"human capital", r"forced labou?r", r"child labou?r"],
+        "proposal": [r"human rights", r"forced labou?r", r"child labou?r"],
     },
     "climate": {
         "commitment": [r"climate", r"net.?zero", r"greenhouse gas", r"\bGHG\b"],
@@ -44,7 +44,11 @@ THEMES: dict[str, dict[str, list[str]]] = {
     },
     "board-diversity": {
         "commitment": [r"board diversity", r"diverse board", r"diversity.{0,40}board"],
-        "proposal": [r"board diversity", r"diversity report", r"\bDEI\b", r"civil rights audit"],
+        # Only what is about who sits on the board. Civil-rights audits and "DEI" reports are
+        # about the workforce or the business, and were most of this theme until 2026-12.
+        "proposal": [r"\bboard\s+(?:of\s+directors['’]?\s+)?(?:(?:skills?|gender|racial|ethnic|and|&)\s+)*diversity\b",
+                     r"\bboard\s+matrix\b", r"\bdiversity\s+(?:of|on)\s+(?:the\s+)?(?:company['’]s\s+)?board\b",
+                     r"\bdiversity\s+policy\s+for\s+(?:\w+\s+)?board\b"],
     },
     # Environmental beyond climate. Patterns are specific (no bare "water"/"nature"
     # that would match unrelated text) so an AGAINST vote is a real say-vs-do gap.
@@ -254,7 +258,7 @@ _ANTI_THEME = re.compile(
 # discrimination framing. Voting AGAINST these is consistent with a pro-theme
 # policy.
 _ANTI_GENRE = re.compile(
-    r"alternative\s+\w*\s*report|"
+    r"alternative\s+(?!emissions?\s+reporting\b)\w*\s*report|"      # Amazon 2024: emissions, counted fully
     r"\b(risks?|costs?|harms?|burden|impact)\b[^.]{0,40}\b((?<!asset\s)retirement|pension|"
     r"beneficiar|shareholder\s+returns?|fiduciary)\b|"
     # The anti-ESG "risks OF the program" genre: "risks of (maintaining) DEI",

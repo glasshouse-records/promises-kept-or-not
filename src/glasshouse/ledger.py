@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -422,6 +422,14 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+# Filings whose votes are kept but never counted, because what they say about them is wrong.
+# `engine.build` names new ones in its `shifted_filings`; add one only after reading it.
+UNUSABLE_FILINGS = {
+    "0001623632-24-001418": "Federated Hermes, 2024: gives the record date as the meeting date "
+                            "(Home Depot 2024-03-18; its sister filings and all others 2024-05-16)",
+}
+
+
 def dedupe_votes(conn: sqlite3.Connection, ciks: list[str] | None = None) -> int:
     """Flag every vote line that must not be counted: first the lines a later N-PX/A replaces
     (`_superseded_ids`), then exact repeats among what is left (same filer, period, security,
@@ -446,18 +454,26 @@ def dedupe_votes(conn: sqlite3.Connection, ciks: list[str] | None = None) -> int
     prev = conn.execute("SELECT COALESCE(MAX(max_vote_id), 0) FROM dedupe_runs").fetchone()[0]
     conn.execute("CREATE TEMP TABLE IF NOT EXISTS repeated (id INTEGER PRIMARY KEY)")
     conn.execute("DELETE FROM repeated")
-    for cik, period in conn.execute(
-            f"SELECT DISTINCT cik, {_PERIOD_ISO} FROM filings {scope}", args).fetchall():
-        conn.executemany("INSERT INTO repeated VALUES (?)", _superseded_ids(conn, cik, period))
+    for acc in UNUSABLE_FILINGS:
+        conn.execute("INSERT INTO repeated SELECT id FROM votes WHERE accession = ? "
+                     f"AND {NON_LEGACY_VOTE_SQL}", (acc,))
+    periods: dict[tuple, list[tuple]] = defaultdict(list)       # same day: the original comes first
+    for cik, period, acc, form in conn.execute(
+            f"SELECT cik, {_PERIOD_ISO}, accession, form_type FROM filings {scope} "
+            "ORDER BY filing_date, form_type, accession", args):
+        periods[cik, period].append((acc, form))
+    for filings in periods.values():
+        conn.executemany("INSERT OR IGNORE INTO repeated VALUES (?)", _superseded_ids(conn, filings))
+        # Read by accession: joined to `filings`, SQLite read all 100 million votes per period.
         conn.execute(
             f"""INSERT INTO repeated SELECT id FROM (
                  SELECT v.id, ROW_NUMBER() OVER (
                    PARTITION BY v.issuer_name, v.cusip, v.meeting_date, v.vote_description,
                                 v.vote_series, v.how_voted, v.shares_voted,
                                 COALESCE(v.proposal_number, '') ORDER BY v.id) AS nth
-                 FROM votes v JOIN filings f ON f.accession = v.accession
-                 WHERE f.cik = ? AND {_PERIOD_ISO.replace('period_of_report', 'f.period_of_report')} IS ?
-                   AND v.id NOT IN (SELECT id FROM repeated)) WHERE nth > 1""", (cik, period))
+                 FROM votes v WHERE v.accession IN ({",".join("?" * len(filings))})
+                   AND v.id NOT IN (SELECT id FROM repeated)) WHERE nth > 1""",
+            [acc for acc, _form in filings])
     marked = conn.execute("SELECT COUNT(*) FROM repeated").fetchone()[0]
     conn.execute("UPDATE votes SET is_duplicate = 1 WHERE is_duplicate = 0 "
                  "AND id IN (SELECT id FROM repeated)")
@@ -481,8 +497,9 @@ _PERIOD_ISO = iso_meeting_date("period_of_report")
 RESTATED_SHARE = 0.5    # an N-PX/A repeating more than this share of a filing's items restates it
 
 
-def _superseded_ids(conn: sqlite3.Connection, cik: str, period: str | None) -> list[tuple[int]]:
-    """Lines of one filer and period that a later N-PX/A replaces.
+def _superseded_ids(conn: sqlite3.Connection, filings: list[tuple[str, str]]) -> list[tuple[int]]:
+    """Lines of one filer and period that a later N-PX/A replaces. `filings`: (accession, form),
+    oldest first.
 
     An amendment always replaces the same ballot item (issuer, cusip, meeting, proposal,
     series). If it repeats more than RESTATED_SHARE of one fund's items of an earlier filing it
@@ -491,11 +508,7 @@ def _superseded_ids(conn: sqlite3.Connection, cik: str, period: str | None) -> l
     Exxon vote shipped under two CUSIPs). An amendment that only adds items leaves the others alone, and a line of a
     meeting the restatement does not contain stays. Two original N-PX of one period never
     replace each other."""
-    filings = conn.execute(
-        f"SELECT accession, form_type FROM filings WHERE cik = ? AND {_PERIOD_ISO} IS ? "
-        "AND form_type IN ('N-PX', 'N-PX/A') "
-        "ORDER BY filing_date, form_type, accession",      # same day: the original comes first
-        (cik, period)).fetchall()
+    filings = [f for f in filings if f[1] in ("N-PX", "N-PX/A")]
     if not any(f[1] == "N-PX/A" for f in filings):
         return []
     lines = {acc: conn.execute(

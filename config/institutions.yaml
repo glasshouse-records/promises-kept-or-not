@@ -2484,6 +2484,7 @@ institutions:
       # SAI says Wellington Management is its (sole) sub-adviser, under an SAI proxy-voting section that delegates all proxy voting to the sub-adviser, is
       # keyed WELLINGTON; every other series (Schroders-sub-advised, funds of funds voted by HFMC, multi-adviser) stays unlabelled, never guessed.
       - cik: "1053425"
+        shared_trust: true      # other firms' series are left out of this record (engine.build)
         adviser: "Hartford Funds Management Company, LLC (HFMC) is the investment manager; Wellington Management Company LLP is sub-adviser and votes the proxies of the series keyed WELLINGTON below; other series not attributed"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/1053425/000119312526154562/d947144d485bpos.htm"  # 485BPOS filed 2026-04-14; SAI PROXY VOTING POLICY AND PROCEDURES: HFMC delegated authority to vote all proxies to the sub-adviser
         adviser_verified: "2026-11-17"
@@ -2504,6 +2505,7 @@ institutions:
         name: "Hartford Series Fund, Inc."
         validated: "2026-11-17"   # entity name confirmed via data.sec.gov submissions API
       - cik: "1006415"
+        shared_trust: true      # other firms' series are left out of this record (engine.build)
         adviser: "Hartford Funds Management Company, LLC (HFMC) is the investment manager; Wellington Management Company LLP is sub-adviser and votes the proxies of the series keyed WELLINGTON below; other series not attributed"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/1006415/000119312526074898/d109173d485bpos.htm"  # 485BPOS filed 2026-02-26; SAI PROXY VOTING POLICY AND PROCEDURES: HFMC delegated authority to vote all proxies to the sub-adviser
         adviser_verified: "2026-11-17"
@@ -2543,6 +2545,7 @@ institutions:
         name: "Hartford Mutual Funds, Inc."
         validated: "2026-11-17"   # entity name confirmed via data.sec.gov submissions API
       - cik: "49905"
+        shared_trust: true      # other firms' series are left out of this record (engine.build)
         adviser: "Hartford Funds Management Company, LLC (HFMC) is the investment manager; Wellington Management Company LLP is sub-adviser and votes the proxies of the series keyed WELLINGTON below; other series not attributed"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/49905/000119312526074912/d107520d485bpos.htm"  # 485BPOS filed 2026-02-26; SAI PROXY VOTING POLICY AND PROCEDURES: HFMC delegated authority to vote all proxies to the sub-adviser
         adviser_verified: "2026-11-17"
@@ -2601,6 +2604,7 @@ institutions:
       # Commodity Strategy: SAI dated 2026-05-01 (0001133228-26-006989); Emerging Markets, International Equity, VRP-Defensive: SAIs dated 2026-06-01 (0001133228-26-008463).
       # Dividend Income (no 2026 SAI found) and Tax-Managed EM (SAI of 2025-11-01 prints Parametric's policy; the MSIM-policy SAI is dated 2026-11-01, after the votes) keep PARAMETRIC.
       - cik: "745463"
+        shared_trust: true      # other firms' series are left out of this record (engine.build)
         adviser: "Eaton Vance Management is the investment adviser; Parametric Portfolio Associates LLC is sub-adviser and votes the proxies of the series keyed PARAMETRIC below; other series not attributed"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/745463/000113322826008463/pvrpevmft-efp24766_485bpos.htm"  # 485BPOS filed 2026-05-28; SAIs of June 1, 2026
         adviser_verified: "2026-11-18"
@@ -2614,6 +2618,7 @@ institutions:
         name: "Eaton Vance Mutual Funds Trust"
         validated: "2026-11-18"   # entity name confirmed via data.sec.gov submissions API
       - cik: "74663"
+        shared_trust: true      # other firms' series are left out of this record (engine.build)
         adviser: "Eaton Vance Management is the investment adviser; Parametric Portfolio Associates LLC is sub-adviser and votes the proxies of the series keyed PARAMETRIC below; other series not attributed"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/74663/000094039424001024/evstii-20240630.htm"  # 485BPOS filed 2024-10-24; SAI dated 2024-11-01, reaffirmed 2025-10-27 and 2026-10-27
         adviser_verified: "2026-11-18"
@@ -7183,6 +7188,7 @@ institutions:
       # Added 2026-11-21. One registrant, series-keyed. Series with no rule belong to other advisers of the shared trust.
       # GQG series (N-PX 2025, accession 0001135428-25-000160, lists the first six; the 2026 N-PX, 0001135428-26-000212, adds the ETF): S000056013 GQG Partners Emerging Markets Equity Fund, S000063192 US Select Quality Equity Fund, S000065108 Global Quality Equity Fund, S000072427 Global Quality Value Fund, S000072428 International Quality Value Fund, S000072429 US Quality Value Fund (these three were named '... Quality Dividend Income Fund' in the 2021 SAI), S000093212 GQG US Equity ETF. Series names read from the series headings of the 485BPOS filed 2026-07-29 (0001398344-26-013063).
       - cik: "1593547"
+        shared_trust: true      # other firms' series are left out of GQG's record (engine.build)
         adviser: "GQG Partners LLC (the Adviser) votes under its own proxy voting policy; shared multi-adviser trust, so only GQG's series are keyed"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/1593547/000139834421022453/fp0070376_485bpos-ixbrl.htm"  # 485BPOS (SAI) filed 2021-11-24 (0001398344-21-022453), 'PROXY VOTING': Board delegated to the Adviser
         adviser_verified: "2026-11-21"
@@ -7199,7 +7205,7 @@ institutions:
         validated: "2026-11-21"   # entity name confirmed via data.sec.gov submissions API
     voting_scope_notes:
       - "Keyed GQG per SERIES from the EDGAR filing date of the earliest SAI read (2021 or later) that covers the series; earlier meetings stay unlabelled. The Advisors' Inner Circle Fund III is a shared trust: no registrant-wide key exists, and series of other advisers (Brown Advisory, ARGA, KBI, MetLife/PineBridge, Strategas and others) must never be labelled GQG."
-      - "Not ingested (left out): GQG Partners LLC's institutional-manager N-PX (1697233) and the GQG Global ETF (S000111353) until it files an N-PX; the legacy-text N-PX of 2021-2023 are not ingested without --legacy. The 2024-12-10 SAI (0001398344-24-023095) ends without a following heading, so it records nothing."
+      - "Not ingested (left out): GQG Partners LLC's institutional-manager N-PX (1697233) and the GQG Global ETF (S000111353) until it files an N-PX; of the legacy-text N-PX of 2021-2023 only those listed in `filings` are ingested. The 2024-12-10 SAI (0001398344-24-023095) ends without a following heading, so it records nothing."
       - "Policy text: only the SAI-printed Appendix B is archived. gqg.com and investors.gqg.com publish no standalone proxy voting policy (the ESG page links only a Form CRS and a privacy notice; the 2023 ESG Stewardship Report is a stewardship report, not the policy, and an 'ESG & Stewardship Policy' mentioned in GQG's UN PRI report was not found online), so there is no website commitment."
     commitments:
       # Appendix B as printed in the SAI (485BPOS), dated by EDGAR filing date. Editions expected: 2021-06-30 (Dividend Income funds SAI), 2021-11-24, 2022-07-29 ('May 18, 2022'), 2023-07-28, 2024-07-29, 2024-12-09 (Proxy Policy rewrite, Voting Agent), 2026-07-29, 2026-11-13 ('GQG Partners LLC Proxy Voting Policy', 'Revised: September 1, 2026'); about eight versions. The policy sits in several SAIs of the trust; the start heading is GQG-specific. Bullet glyphs differ between the Fund and ETF copies of one filing and are stripped; page furniture 'B- 3' is printed mid-text.

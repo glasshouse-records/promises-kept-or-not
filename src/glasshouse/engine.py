@@ -390,10 +390,50 @@ def is_rollback(description: str) -> bool:
 USUAL_SUPPORT = 0.6       # a "usual supporter" votes for at least this share of a theme's proposals
 USUAL_MIN = 20            # ... of at least so many (50 when all themes are taken together)
 UNCLEAR_BELOW = 0.2       # an item that fewer of them back than this is not counted as support
+SAME_ITEM = 0.75          # share of words in common that makes two titles of one meeting one item
 # Titles both sides have used for opposite requests: they count only if most usual supporters agreed.
-_TWO_SIDED = re.compile(r"^(?!.*racial\s+equity).*\bcivil\s+rights\s+audit"
-                        r"|\bfinancial\s+statement\s+assumptions?\b"
+_TWO_SIDED = re.compile(r"\bfinancial\s+statement\s+assumptions?\b"
                         r"|\bcongruen\w+\b.*\bhuman\s+rights\b", re.IGNORECASE | re.DOTALL)
+
+
+# Titles that say themselves that they ask for more. They count however few backed them:
+# leaving them out because they were unpopular would make every manager look better.
+_ASKS_FOR_MORE = re.compile(
+    r"\bin line with the paris agreement\b|\bparis agreement goals?\b|\bparis[- ]aligned\b"
+    r"|\bfinanced deforestation\b|\b(?:disclos\w+|report\w*|targets?)\b.{0,40}\bscope 3\b"
+    r"|\bscope 3\b.{0,40}\btargets?\b|\bclimate action plan:"
+    r"|\bjust transition\b|\babsolute (?:greenhouse gas|ghg)\b|\breduc\w+ (?:of )?(?:absolute )?(?:greenhouse gas|ghg) emissions\b"
+    r"|\bsay on climate\b|\bpaid sick\b|\bfreedom of association\b", re.IGNORECASE | re.DOTALL)
+_QUESTIONS = re.compile(r"\b(?:audit|costs?|risks?|benefits?|burdens?|impact|necessity|revenue)\b", re.IGNORECASE)
+
+
+def _one_item(group: list[dict]) -> list[list[dict]]:
+    """Ballots of one meeting and theme, parted into items: one title is spelled in many ways
+    ("AI-driven", misprinted "Al-driven"), and all of them must share one answer. Two titles
+    that one voter filed side by side are two items."""
+    by_key: dict[str, list[dict]] = defaultdict(list)
+    for b in group:
+        by_key[b["key"]].append(b)
+    out: list[tuple[set, set, list]] = []
+    for key, bs in sorted(by_key.items()):
+        words, voters = set(key.rsplit("|", 1)[-1].split()), {b["voter"] for b in bs}
+        for w, v, held in out:
+            if words and len(words & w) / len(words | w) >= SAME_ITEM and not voters & v:
+                held += bs
+                v |= voters
+                break
+        else:
+            out.append((words, voters, list(bs)))
+    return [held for _, _, held in out]
+
+
+def ballot_to_judge(pid, voter, position, themes, title, cusip, issuer, day, key) -> dict:
+    """One themed proposal decision, in the shape `unclear_directions` reads."""
+    title = title or ""
+    return {"id": pid, "voter": voter, "position": position, "themes": themes.strip(",").split(","),
+            "rollback": is_rollback(title), "two_sided": bool(_TWO_SIDED.search(title)),
+            "asks": bool(_ASKS_FOR_MORE.search(title) and not _QUESTIONS.search(title)),
+            "company": _issuer_code(cusip) or issuer, "date": day, "key": key}
 
 
 def unclear_directions(ballots: list[dict]) -> set:
@@ -406,9 +446,10 @@ def unclear_directions(ballots: list[dict]) -> set:
     where at least three of them voted and fewer than one in five was for, the direction is
     unclear. Another wording at the same meeting on the same theme that too few of them
     voted on is unclear too. The manager whose record is asked for gets the benefit: leaving
-    out a real request never counts against it.
+    out a real request never counts against it. A title that says plainly that it asks for more
+    is never unclear.
 
-    `ballots`: {id, voter, position, themes, rollback, two_sided, company, date, key}."""
+    `ballots`: {id, voter, position, themes, rollback, two_sided, asks, company, date, key}."""
     tally: dict[tuple, list[int]] = defaultdict(lambda: [0, 0])
     for b in ballots:
         if not b["rollback"] and b["position"] in ("FOR", "AGAINST"):
@@ -421,15 +462,17 @@ def unclear_directions(ballots: list[dict]) -> set:
     items: dict[tuple, list[dict]] = defaultdict(list)
     for b in ballots:
         for t in b["themes"]:
-            items[(b["company"], b["date"], t, b["key"])].append(b)
+            items[(b["company"], b["date"], t)].append(b)
     doubtful, unjudged = set(), []
     out = set()
-    for (company, day, t, _), group in items.items():
+    for company, day, t, group in ((*k, g) for k, bs in items.items() for g in _one_item(bs)):
         votes = [b["position"] == "FOR" for b in group if b["position"] in ("FOR", "AGAINST")
                  and ((t, b["voter"]) in usual or ("*", b["voter"]) in usual)]
         two_sided = any(b["two_sided"] for b in group)
         if group[0]["rollback"]:
             doubtful.add((company, day, t))
+        elif any(b["asks"] for b in group):
+            continue
         elif len(votes) < 3 and not two_sided:
             unjudged.append(((company, day, t), group))
         elif len(votes) < 3 or sum(votes) / len(votes) < (0.5 if two_sided else UNCLEAR_BELOW):
@@ -717,9 +760,56 @@ _FREQ_DESC = re.compile(r"frequen|how often|every\s+((one|1|two|2|three|3)\s*(\(
                         r"|every\s+(one|1)\s*,\s*(two|2)\s*,?\s*or\s+(three|3)", re.IGNORECASE)
 
 
+# Payments promised to managers when the company is sold: put to a vote together with the
+# merger, opposed twice as often as a year's pay.
+_MERGER_PAY = re.compile(r"golden\s+parachute|\bmergers?\b|change\s+(?:in|of)\s+control|\bacquisition\b",
+                         re.IGNORECASE)
+
+
+def shared_trusts(institutions: dict) -> dict[tuple[str, str], set[str]]:
+    """{(institution, CIK): the series that are its own} for trusts other firms' funds also file
+    under (`shared_trust` in the registry)."""
+    return {(iid, _norm_cik(e["cik"])): set(e.get("series_adviser") or {})
+            for iid, inst in institutions.items() for e in inst.get("npx_ciks") or []
+            if e.get("shared_trust") and e.get("cik")}
+
+
+def foreign_fund(shared: dict, iid: str, cik: str, series: str | None) -> bool:
+    """Whether a line of a shared trust is another firm's: 5,266 of the 5,787 decisions once
+    shown as GQG's were cast for funds of nine other managers."""
+    own = shared.get((iid, _norm_cik(cik)))
+    return own is not None and (series or "") not in own
+
+
+def _shifted_filings(ballots: list[tuple]) -> list[str]:
+    """Filings that give another date than the meeting's, as Federated Hermes did in 2024
+    (0001623632-24-001418 holds record dates, so 515 votes counted twice). Such a filing dates
+    the meetings of five or more companies, and most of its own, 10 to 95 days before the day
+    three or more other managers give, a day nobody else but its own manager names.
+    `ballots`: (accession, institution, issuer code, meeting date)."""
+    days: dict[str, dict[str, set]] = defaultdict(lambda: defaultdict(set))
+    filed: dict[str, set] = defaultdict(set)
+    for acc, iid, who, day in ballots:
+        if who and _valid_day(day):
+            days[who][day].add(iid)
+            filed[acc].add((iid, who, day))
+    out = []
+    for acc, meetings in filed.items():
+        wrong = known = 0
+        for iid, who, day in meetings:
+            others = {d: len(m - {iid}) for d, m in days[who].items()}
+            later = any(n >= 3 and 10 <= (_days_apart(d, day) or 0) <= 95 and d > day
+                        for d, n in others.items())
+            known += others.get(day, 0) > 0 or later
+            wrong += later and not others.get(day, 0)
+        if wrong >= 5 and wrong > known / 2:
+            out.append(acc)
+    return sorted(out)
+
+
 def _grouped(led: sqlite3.Connection, which: str,
-             resolvers: dict[str, dict[str, dict]] | None = None,
-             keep_lines: bool = False) -> dict[tuple, dict]:
+             resolvers: dict[str, dict[str, dict]] | None = None, keep_lines: bool = False,
+             shared: dict | None = None, left_out: list | None = None) -> dict[tuple, dict]:
     """Collapse fund ballot lines to one decision per (manager, company, meeting,
     item), carrying line and share tallies. `which` is a fixed SQL condition
     chosen by build(), never caller input.
@@ -753,6 +843,9 @@ def _grouped(led: sqlite3.Connection, which: str,
         if resolvers and v["iid"] in resolvers:
             adv = resolve_key(resolvers[v["iid"]].get(_norm_cik(v["fcik"])),
                               v["vseries"], v["md"]) or UNLABELLED
+        if shared and foreign_fund(shared, v["iid"], v["fcik"], v["vseries"]):
+            left_out.append(v["id"])
+            continue
         era = "legacy" if v["is_legacy"] else "xml"
         key = (v["iid"], adv, (v["cusip"] or "").strip().upper() or v["issuer_name"], v["md"],
                norm(v["d"]), era)
@@ -833,7 +926,7 @@ def _stable_ids(groups: dict[tuple, dict]) -> list[tuple[int, dict]]:
     return out
 
 
-def _multi_group(led: sqlite3.Connection, rules: dict, doc_rules: dict) -> dict[str, set]:
+def _multi_group(led: sqlite3.Connection, rules: dict, doc_rules: dict, shared: dict) -> dict[str, set]:
     """The institutions whose votes or policies fall into several adviser groups,
     each with every group key it has (plus UNLABELLED if some line resolves to
     none). Multi-group = vote lines resolve to 2+ distinct keys, OR its policy
@@ -857,12 +950,15 @@ def _multi_group(led: sqlite3.Connection, rules: dict, doc_rules: dict) -> dict[
                     FROM votes v JOIN filings f ON f.accession = v.accession
                     WHERE v.is_duplicate = 0 AND {NON_LEGACY_VOTE_SQL}
                       AND f.institution_id IN ({marks})""", keyed):
+            if foreign_fund(shared, v["iid"], v["cik"], v["s"]):
+                continue
             k = resolve_key(rules.get(v["iid"], {}).get(_norm_cik(v["cik"])), v["s"], v["md"])
             (line_keys[v["iid"]].add(k) if k else unresolved.add(v["iid"]))
     out = {}
     for iid in set(keyed) | set(doc_keys):
         reg_keys = set().union(*(rule_keys(r) for r in rules.get(iid, {}).values()))
         if (len(line_keys[iid]) >= 2 or len(doc_keys[iid]) >= 2
+                or line_keys[iid] & CATCH_ALL      # nobody's own votes must say so
                 or (reg_keys and doc_keys[iid] - reg_keys)
                 or (iid in unresolved and (reg_keys or doc_keys[iid]))):
             out[iid] = line_keys[iid] | doc_keys[iid] | ({UNLABELLED} if iid in unresolved else set())
@@ -950,7 +1046,9 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     tmp.parent.mkdir(parents=True, exist_ok=True)
     eng = sqlite3.connect(tmp)
     eng.executescript(SCHEMA)
-    split = _multi_group(led, rules, doc_rules)
+    shared = shared_trusts(institutions)
+    split = _multi_group(led, rules, doc_rules, shared)
+    left_out: list[int] = []
 
     theme_rx = {t: re.compile("|".join(spec["proposal"]), re.IGNORECASE)
                 for t, spec in THEMES.items()}
@@ -968,7 +1066,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     for iid, keys in split.items():
         eng.executemany("INSERT INTO adviser_scope VALUES (?,?)", [(iid, k) for k in sorted(keys)])
     resolvers = {iid: rules[iid] for iid in split}
-    groups = _grouped(led, "v.vote_source = 'SECURITY HOLDER'", resolvers, keep_lines=True)
+    groups = _grouped(led, "v.vote_source = 'SECURITY HOLDER'", resolvers, True, shared, left_out)
 
     rows, fts, bk_items, line_rows = [], [], [], []
     for pid, g in _stable_ids(groups):
@@ -999,8 +1097,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         g["lines"] = []
     canon = _merge_ballot_keys(bk_items)
     unclear = unclear_directions([
-        {"id": r[0], "voter": (r[1], r[20]), "position": r[9], "themes": r[14].strip(",").split(","),
-         "rollback": r[15], "two_sided": bool(_TWO_SIDED.search(r[6])), "company": _issuer_code(r[3]) or r[2], "date": r[4], "key": canon[r[16]]}
+        ballot_to_judge(r[0], (r[1], r[20]), r[9], r[14], r[6], r[3], r[2], r[4], canon[r[16]])
         for r in rows if r[14]])
     rows = [(*r[:15], int(r[15] or r[0] in unclear), canon[r[16]], *r[17:]) for r in rows]
     eng.executemany("INSERT INTO proposals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
@@ -1010,7 +1107,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
 
     # Management's director nominees: where board-composition policy is acted on.
     dgroups = _grouped(led, "v.vote_source = 'ISSUER' AND v.category_type = 'DIRECTOR ELECTIONS'",
-                       resolvers)
+                       resolvers, False, shared, left_out)
     drows = []
     for did, g in _ids(dgroups):
         v = g["row"]
@@ -1027,7 +1124,8 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
 
     # Management's say-on-pay items (N-PX category SECTION 14A SAY-ON-PAY VOTES), so
     # pay policy can be set beside pay votes. Frequency items are kept, marked.
-    pgroups = _grouped(led, "v.category_type = 'SECTION 14A SAY-ON-PAY VOTES'", resolvers)
+    pgroups = _grouped(led, "v.category_type = 'SECTION 14A SAY-ON-PAY VOTES'", resolvers, False,
+                       shared, left_out)
     prows = []
     for pid_, g in _ids(pgroups):
         v = g["row"]
@@ -1036,7 +1134,8 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         desc = v["d"] or ""
         prows.append((pid_, v["iid"], v["issuer_name"], cusip, md,
                       int(md[:4]) if md[:4].isdigit() else None, desc,
-                      "frequency" if g["freq"] or _FREQ_DESC.search(desc) else "approval",
+                      "frequency" if g["freq"] or _FREQ_DESC.search(desc) else
+                      "merger" if _MERGER_PAY.search(desc) else "approval",
                       _position(g), g["n"], g["for"], g["against"], g["abstain"] + g["other"],
                       f"{cusip}|{md}" if cusip and md else "",
                       v["accession"], v["source_url"] or "", v["id"],
@@ -1114,6 +1213,9 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         "director_items": len(drows),
         "pay_items": len(prows),
         "multi_adviser_institutions": ",".join(sorted(split)),
+        "shared_trust_lines_left_out": len(left_out),
+        "shifted_filings": ",".join(_shifted_filings(
+            [(r[17], r[1], _issuer_code(r[3]), r[4]) for r in rows])),
         "policy_versions": n_versions,
         "policy_sentences": sid,
         "ledger_max_vote_id": led.execute("SELECT MAX(id) FROM votes").fetchone()[0],
@@ -1180,9 +1282,9 @@ class Engine:
         """The rows of the one company `wanted` names; ValueError when it fits several."""
         if not self._companies:
             self._companies = [
-                (r[0] or "", _issuer_code(r[1])) for t in
+                (r[0] or "", _issuer_code(r[1]), r[2]) for t in
                 ("proposals", "director_votes", "pay_votes") if self._has(t) for r in
-                self.db.execute(f"SELECT DISTINCT issuer_name, cusip FROM {t}")]
+                self.db.execute(f"SELECT issuer_name, cusip, COUNT(*) FROM {t} GROUP BY 1, 2")]
         names, codes = _find_company(wanted, self._companies)
         marks = ",".join("?" * len(codes))
         return (f"({alias}.issuer_name IN ({','.join('?' * len(names))}) OR {alias}.cusip IN "
@@ -1258,7 +1360,7 @@ class Engine:
                 raise ValueError(f"{info['institution']} has no adviser {adviser!r}; "
                                  f"valid: {', '.join(valid)}")
             return adviser
-        if info["known"] == [adviser] and not info["unlabelled"]:
+        if adviser in info["known"]:
             return None
         raise ValueError(f"{info['institution']} has no adviser {adviser!r} on record; "
                          f"valid: {', '.join(info['known']) or 'none (no registrant carries one)'}")
@@ -1347,8 +1449,8 @@ class Engine:
         if _iso(since, "since"):
             w.append("p.meeting_date >= ?")
             p.append(since)
-        if _iso(until, "until"):
-            w.append("p.meeting_date <= ?")
+        if _iso(until, "until"):         # text order: an unreadable "00/22/2024" is no early date
+            w.append("p.meeting_date <= ? AND p.meeting_date GLOB '[12][0-9][0-9][0-9]-*'")
             p.append(until)
         if position:
             w.append("p.position = ?")
@@ -1366,7 +1468,8 @@ class Engine:
                 "fund_lines": {"total": r["n_lines"], "for": r["n_for"],
                                "against": r["n_against"], "other": r["n_other"]},
                 "themes": [t for t in r["themes"].split(",") if t],
-                "asks_to_roll_back_theme": bool(r["oppositional"]),
+                "asks_to_roll_back_theme": bool(r["oppositional"]) and is_rollback(r["description"]),
+                "direction_unclear": bool(r["oppositional"]) and not is_rollback(r["description"]),
                 "accession": r["accession"], "source_url": r["source_url"]}
 
     @staticmethod
@@ -1785,11 +1888,20 @@ class Engine:
         decided = [b for b in ballots if b["position"] in ("FOR", "AGAINST")]
         mr = {"agm": sum(1 for b in decided if b["mgmt_rec"] == "AGAINST"),
               "decided": len(decided)}
+        unclear = {}
+        if theme and not include_rollback:
+            join2, w2, p2 = self._where(institution=institution, theme=theme, query=query, company=company,
+                                        include_rollback=True, since=since, until=until, adviser=adviser)
+            left = collapse_ballots([r for r in self.db.execute(
+                f"SELECT p.* FROM proposals p {join2} WHERE {w2} AND p.oppositional = 1", p2)
+                if not is_rollback(r["description"])])
+            unclear = {"direction_unclear": {"items": len(left), **{
+                k.lower(): sum(b["position"] == k for b in left) for k in ("FOR", "AGAINST")}}}
         return _env("voting_record", _clean(institution=institution, theme=theme, query=query,
                                             company=company, since=since, until=until,
                                             include_rollback=include_rollback,
                                             adviser=adviser),
-                    {"overall": self._tally(rows, True),
+                    {"overall": self._tally(rows, True), **unclear,
                      "by_year": {y: self._tally(rs, True) for y, rs in sorted(years.items(),
                                  key=lambda kv: kv[0] or 0)},
                      "against_management": {
@@ -1810,7 +1922,9 @@ class Engine:
                      "Year-to-year change can reflect which proposals were filed, not a "
                      "change of stance. Use peers() to compare on identical proposals."]
                     + ([] if include_rollback or not theme else
-                       ["Proposals asking to roll the theme back are excluded."]))
+                       ["Proposals asking to roll the theme back are excluded, and so are those in "
+                        "`direction_unclear`: few of the theme's usual supporters backed them, so the "
+                        "title may hide the opposite request. Say so beside the rate."]))
 
     def peers(self, theme=None, query=None, year=None, min_managers: int = 3,
               since=None, until=None, institution=None, adviser=None) -> dict:
@@ -2041,7 +2155,7 @@ class Engine:
         ballots = collapse_ballots(rows)
         n_rows = len(rows)
         rows = [{**dict(b["row"]), "position": b["position"]} for b in ballots
-                if b["position"] in ("FOR", "AGAINST")
+                if b["position"] in ("FOR", "AGAINST") and _names_a_subject(b["row"]["description"])
                 and not _ELECTION.search(b["row"]["description"] or "")]
         # Titles drift a little year to year ("Report on Political Spending" /
         # "Political Contributions Disclosure"), so within one company a later
@@ -2106,7 +2220,7 @@ class Engine:
             w.append("d.meeting_date >= ?")
             p.append(since)
         if _iso(until, "until"):
-            w.append("d.meeting_date <= ?")
+            w.append("d.meeting_date <= ? AND d.meeting_date GLOB '[12][0-9][0-9][0-9]-*'")
             p.append(until)
         if position:
             w.append("d.position = ?")
@@ -2319,7 +2433,9 @@ class Engine:
         out = {"overall": tally(self._dtotal(wa, p, "pay_votes")),
                "by_year": {y: tally(t) for y, t in
                            sorted(years.items(), key=lambda kv: kv[0] or 0)},
-               "frequency_items": nfreq}
+               "frequency_items": nfreq,
+               "merger_items": self.db.execute(
+                   f"SELECT COUNT(*) FROM pay_votes d WHERE {w} AND d.kind = 'merger'", p).fetchone()[0]}
         caveats = [*self._pooled(institution, adviser), *self._PAY_CAVEATS,
                    *self._basis("pay_votes", "d", "", wa, p),
                    *self._coding_shift({y: (t["ABSTAIN"], t["AGAINST"] + t["ABSTAIN"])
@@ -3111,6 +3227,18 @@ _ELECTION = re.compile(r"\b(?:re-?)?(?:elect|appoint|recall|dismiss|discharge)(?
                        r"|\bnumber\s+of\s+(?:directors|board|supervis)", re.IGNORECASE)
 
 
+_FORMAL = {"amend", "approve", "adopt", "change", "changes", "articles", "association", "incorporation",
+           "bylaws", "bylaw", "charter", "statutes", "constitution", "company", "companys", "boards",
+           "board", "directors", "item", "vote", "resolution", "requested", "submitted", "shareholders",
+           "other", "business", "certain", "provisions", "corporate", "general", "meeting", "agenda",
+           "s", "regulations", "governing", "documents"}
+
+
+def _names_a_subject(title: str | None) -> bool:
+    """"Amend Articles of Association" or "Shareholder Proposal 1" can be any question."""
+    return any(t.isalpha() and t not in _FORMAL for t in _ballot_tokens(title or ""))
+
+
 def _same_subject(a, b) -> bool:
     """Do two proposals share a theme (or does neither have one)?"""
     ta, tb = ({t for t in r["themes"].split(",") if t} for r in (a, b))
@@ -3136,22 +3264,32 @@ def _issuer_code(cusip: str | None) -> str:
     return "" if not set(c) - set("0 -") else c[:6] if len(c) == 9 else c
 
 
-def _find_company(wanted: str, known: list[tuple[str, str]]) -> tuple[set[str], set[str]]:
+def _find_company(wanted: str, known: list[tuple[str, str, int]]) -> tuple[set[str], set[str]]:
     """({names as filed}, {first six CUSIP characters}) of the ONE company `wanted` names.
-    `known`: (name, cusip6) pairs. A name that fits several companies is refused: "Toyota"
-    is a car maker and a loom maker, and their votes must not be added up."""
+    `known`: (name, cusip6, how many rows). A name that fits several companies is refused:
+    "Toyota" is a car maker and a loom maker, and their votes must not be added up."""
     want = "".join(_company_words(wanted))
     if not want:
         raise ValueError("company is empty")
     code = wanted.strip().upper() if re.search(r"\d", wanted) else ""
     exact, within = [], []
-    for name, c6 in known:
+    for name, c6, _n in known:
         ws = _company_words(name)
         if "".join(ws) == want or c6 and c6 in (code, code[:6]):
             exact.append((name, c6))
         elif any("".join(ws[i:j]) == want for i in range(len(ws)) for j in range(i + 1, len(ws) + 1)):
             within.append((name, c6))
     found = exact or within
+    # One filing gave Linde the code of Swatch, and "Linde" answered with Swatch's votes: a code
+    # that stands beside other names in most rows (four of five) is not this company's if it has
+    # a code of its own. If it has none, it was renamed.
+    names, weight = {n for n, _ in found}, defaultdict(lambda: [0, 0])
+    for name, c6, n in known:
+        weight[c6][name in names] += n
+    share = {c6: w[1] / sum(w) for c6, w in weight.items() if c6 and w[1]}
+    foreign = {c6 for c6, s in share.items() if s < 0.2 and c6 != code[:6]}
+    if any(s > 0.5 for s in share.values()):
+        found = [(n, c6) for n, c6 in found if c6 not in foreign]
     firms: list[tuple[set, set]] = []              # (keys, cusips), joined where they overlap
     for name, c6 in found:
         keys, codes = {"".join(_company_words(name))}, {c6} - {""}

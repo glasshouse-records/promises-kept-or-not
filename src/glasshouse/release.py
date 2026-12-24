@@ -394,7 +394,8 @@ NEW_TABLES: dict[str, dict] = {
 VOTES_ADDED_COLS = ["institution_id", "adviser_key"]
 VOTES_ADDED: dict[str, str] = {
     "institution_id": "→ institutions.id: the institution of the filing (copied from "
-                      "filings.institution_id so a vote needs no join to name it)",
+                      "filings.institution_id so a vote needs no join to name it). Empty where "
+                      "another firm's fund cast the vote in a trust several firms share",
     "adviser_key": "voting adviser group of this line: engine.resolve_key over the registrant "
                    "CIK (filings.cik), vote_series and meeting date, so it equals the "
                    "adviser_key of proposal_decisions / director_decisions. Set only for "
@@ -416,9 +417,9 @@ def _http(u) -> bool:
     return isinstance(u, str) and u.strip().lower().startswith(("http://", "https://"))
 
 
-def adviser_context(conn: sqlite3.Connection, institutions: dict) -> tuple[dict, set]:
-    """(rules, split): the registry's key rules per institution and CIK, and the
-    institutions the engine splits by adviser. Built exactly as engine.build does, with
+def adviser_context(conn: sqlite3.Connection, institutions: dict) -> tuple[dict, set, dict]:
+    """(rules, split, shared): the registry's key rules per institution and CIK, the
+    institutions the engine splits by adviser, and the trusts other firms share. Built exactly as engine.build does, with
     the engine's own functions, so a shipped vote line resolves as the engine would."""
     from . import engine
     rules = {iid: {engine._norm_cik(e["cik"]): engine.normalize_rules(e)
@@ -426,11 +427,14 @@ def adviser_context(conn: sqlite3.Connection, institutions: dict) -> tuple[dict,
              for iid, inst in institutions.items()}
     doc_rules = {(iid, c["label"]): engine.normalize_rules(c) for iid, inst in institutions.items()
                  for c in (inst.get("commitments") or []) if c.get("label")}
-    return rules, set(engine._multi_group(conn, rules, doc_rules))
+    shared = engine.shared_trusts(institutions)
+    return rules, set(engine._multi_group(conn, rules, doc_rules, shared)), shared
 
 
-def votes_rows(conn: sqlite3.Connection, cols: list[str], where: str, rules: dict, split: set):
+def votes_rows(conn: sqlite3.Connection, cols: list[str], where: str, rules: dict, split: set,
+               shared: dict):
     """A function yielding the shipped votes (`cols`) plus institution_id and adviser_key.
+    A line another firm's fund cast in a shared trust carries neither.
     adviser_key is engine.resolve_key per line for institutions the engine splits by
     adviser ('unlabelled' where a line resolves to none), NULL for all others."""
     from . import engine
@@ -444,6 +448,8 @@ def votes_rows(conn: sqlite3.Connection, cols: list[str], where: str, rules: dic
                 f"FROM votes v LEFT JOIN filings f ON f.accession = v.accession {where}"):
             iid = r["_iid"]
             adv = None
+            if shared and engine.foreign_fund(shared, iid, r["_cik"], r["vote_series"]):
+                iid = None
             if iid in split:
                 k = (iid, r["_cik"], r["vote_series"], r["_md"])
                 if k not in cache:
@@ -618,7 +624,9 @@ whose policy a document is). Real keys (BIS, BAIS, VPM, TRPA, ...) are defined b
 - `votes.vote_series = fund_series.series_id AND votes.accession = fund_series.accession` names the
   fund series that cast the vote (series name and LEI). The pair is the key because
   `fund_series` has one row per series per filing. A line with an empty `vote_series` has no series.
-- `votes.institution_id` is `filings.institution_id`, copied onto the vote at release time.
+- `votes.institution_id` is `filings.institution_id`, copied onto the vote at release time. It is
+  empty for votes that another firm's fund cast in a trust several firms file under: joining
+  through `filings` would credit them to the wrong manager.
 - `votes.adviser_key` is computed at release time with the same function the engine uses for a
   line (`engine.resolve_key`): the registrant CIK (`filings.cik`, matched to
   `voting_advisers.registrant_cik` without leading zeros), `vote_series` and the meeting date;
@@ -754,17 +762,22 @@ def unknown_code() -> list[str]:
 
 
 # Nothing in the small tables is written by hand for the public, so none of this belongs there.
-_PRIVATE = re.compile(r"/Users/|/home/\w|[A-Z]:\\Users|file://|\b[\w.+-]+@[\w-]+\.[a-z]{2,}\b"
-                      r"|\+\d{2}[ \d]{9,}|\blocalhost\b|\b127\.0\.0\.1\b")
-_SCANNED_BELOW = 50_000_000
+_PRIVATE = re.compile(r"/Users/|/Volumes/|/private/|/var/folders/|/home/\w|~/\w|[A-Z]:\\+Users|file://"
+                      r"|\b[\w.+-]+@[\w-]+\.[a-z]{2,}\b|\b[\w-]+\.local\b|\blocalhost\b"
+                      r"|\b(?:127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3})\b"
+                      r"|(?:\+[1-9]\d|\b00[1-9]\d[ ()./-])(?:[ ()./-]?\d){8,}(?!\d)|\(\d{3}\) ?\d{3}-\d{4}\b"
+                      r"|\btel\.? ?:? ?\+?\d[\d /-]{7,}|\b0\d{2} \d{3} \d{2} \d{2}\b", re.IGNORECASE)
 
 
 def private_text(d: Path) -> list[str]:
     """Local paths, mail addresses or phone numbers in the files about to be published."""
     out = []
     for f in sorted(d.rglob("*")):
-        if f.suffix in (".csv", ".md", ".json") and f.stat().st_size < _SCANNED_BELOW:
-            for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        if not f.name.endswith((".csv", ".csv.gz", ".md", ".json")):
+            continue                    # the parquet files hold the same rows as the csv files
+        opened = gzip.open if f.suffix == ".gz" else open
+        with opened(f, "rt", encoding="utf-8") as fh:
+            for n, line in enumerate(fh, 1):
                 if m := _PRIVATE.search(line):
                     out.append(f"{f.relative_to(d)}:{n} {m[0]!r}")
                     break
@@ -796,6 +809,10 @@ def _build_release(conn: sqlite3.Connection, root: Path | str | None = None,
     if version in (".", "..") or any(c in version for c in "/\\"):
         raise ValueError(f"invalid release version: {version!r}")
     root = Path(root) if root else RELEASES_DIR
+    from .explorer import published_manifests
+    if version in published_manifests():
+        raise UnfitDataError(f"{version} is published: people cite it by its DOI, so it cannot be built "
+                             "again. Give the corrected release a new version")
     # Everything that can refuse does so BEFORE the old bundle dir is removed.
     # Duplicate flags first: they concern the facts themselves, need no engine.
     wrong = unlocked_packages()
@@ -823,6 +840,10 @@ def _build_release(conn: sqlite3.Connection, root: Path | str | None = None,
         va_rows, omitted = voting_advisers_rows(institutions)
         sn_rows = scope_notes_rows(institutions)
         eng_meta = {r[0]: r[1] for r in eng.execute("SELECT key, value FROM meta")}
+        if not no_derived and eng_meta.get("shifted_filings"):
+            raise UnfitDataError(
+                f"these filings give another date than the meeting's: {eng_meta['shifted_filings']}. "
+                "Read them; if so, add them to ledger.UNUSABLE_FILINGS and run `glasshouse dedupe`")
         adv_ctx = adviser_context(conn, institutions)
         return _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived,
                       max_vote_id, eng_meta, pv_rows, va_rows, omitted, sn_rows, adv_ctx)
@@ -1004,8 +1025,7 @@ def _readme(pkg: dict, tables: dict, version: str, with_sqlite: bool = False) ->
         "the linked primary source before publishing a claim.",
         "",
         "## Corrections",
-        "Spotted an error? Open an issue at the project repository (or email the "
-        "maintainer) with the table, the row, and the primary-source link.", "",
+        "Spotted an error? Open an issue at the project repository with the table, the row, and the primary-source link.", "",
         "## Provenance guarantees",
         *[f"- {g}" for g in pkg["provenance_guarantees"]], "",
         "## What is NOT here (by construction)",

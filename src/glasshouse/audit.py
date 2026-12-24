@@ -136,7 +136,7 @@ def sample_labels(conn, n: int, seed: int, institutions: dict | None = None,
     with engine.resolve_key exactly as the release does; catch-all keys are rejected."""
     from . import engine, registry, release
     institutions = registry.load() if institutions is None else institutions
-    rules, split = release.adviser_context(conn, institutions)
+    rules, split, _shared = release.adviser_context(conn, institutions)
     if not split:
         return [], 0
     lo, hi = conn.execute("SELECT MIN(id), MAX(id) FROM votes").fetchone()   # rowid bounds, instant

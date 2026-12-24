@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from glasshouse import engine, http, ledger
+from glasshouse import engine, http, ledger, release
 from glasshouse.ingest import npx
 from glasshouse.ingest.edgar import Filing
 
@@ -148,7 +148,7 @@ def test_an_error_nobody_can_confirm_blocks_the_release(w):
 
 # ---------------------------------------------------------------- which way a proposal points
 
-def _meetings(w, hidden="Shareholder Proposal Regarding Civil Rights Audit"):
+def _meetings(w, hidden="Audit of the Board Diversity Policy"):
     """Four usual supporters and one firm under test. 25 clear requests, then one item whose
     title sounds friendly although no supporter backed it."""
     for i, who in enumerate(("a", "b", "c", "d", "tested")):
@@ -160,7 +160,7 @@ def _meetings(w, hidden="Shareholder Proposal Regarding Civil Rights Audit"):
 
 
 @pytest.mark.parametrize("hidden", [
-    "Shareholder Proposal Regarding Civil Rights Audit", "Report on Diversity Report Assumptions"])
+    "Audit of the Board Diversity Policy", "Financial Statement Assumptions and Board Diversity"])
 def test_an_item_its_usual_supporters_rejected_is_not_a_vote_against_the_cause(w, hidden):
     _meetings(w, hidden)
     t = w.engine().voting_record("tested", theme="board-diversity")["result"]["overall"]
@@ -175,14 +175,6 @@ def test_an_unpopular_but_real_request_still_counts(w):
     w.vote("Nc", "AGAINST", cusip="999999AA1", name="Small", text="Report on board diversity targets")
     t = w.engine().voting_record("tested", theme="board-diversity")["result"]["overall"]
     assert t["against"] == 56
-
-
-def test_a_title_both_sides_use_counts_only_when_supporters_agreed(w):
-    w.filing("Nx", inst="x")
-    w.vote("Nx", "AGAINST", text="Civil Rights Audit")
-    w.vote("Nx", "AGAINST", text="Racial Equity and Civil Rights Audit", cusip="22222AAA2")
-    t = w.engine().voting_record("x", theme="board-diversity")["result"]["overall"]
-    assert t["against"] == 1
 
 
 # ---------------------------------------------------------------- change of mind, company names
@@ -233,3 +225,182 @@ def test_a_shortened_list_says_so(w):
         w.vote("O", "FOR", text=f"Item number {'abcde'[i]}x")
     r = w.engine().company("Exxon", limit=2)["result"]
     assert (r["matching"], r["shown"], r["truncated"]) == (5, 2, True)
+
+
+# ---------------------------------------------------------------- found by the second attack
+
+@pytest.mark.parametrize("title, theme", [
+    ("Slate Submitted by Banca Monte Dei Paschi di Siena SpA", ""),
+    ("Report on Third-Party Civil Rights Audit", ""),
+    ("Report on LGBTQ+ inclusion in human capital management", ""),
+    ("Report on Effectiveness of Diversity, Equity and Inclusion Efforts", ""),
+    ("Disclose Board Skills and Diversity Matrix", ",board-diversity,"),
+    ("Requesting a Board of Directors Skills and Diversity Matrix", ",board-diversity,"),
+    ("Report on racial and gender board diversity", ",board-diversity,"),
+    ("A proposal entitled \"Board Matrix\" requesting a chart", ",board-diversity,"),
+    ("Disclosure of a Board Diversity and Skills Matrix", ",board-diversity,"),
+    ("Report to the board on workplace diversity", ""),
+    ("Report on human rights policy", ",human-rights,")])
+def test_a_theme_holds_what_its_name_says(w, title, theme):
+    w.filing("O")
+    w.vote("O", "AGAINST", text=title)
+    p, = w.engine().proposals("m")["result"]["shown"]
+    assert p["themes"] == [t for t in theme.split(",") if t]
+
+
+def test_emissions_reporting_under_another_method_is_no_counter_report():
+    assert not engine.is_rollback("Shareholder proposal requesting alternative emissions reporting")
+    assert engine.is_rollback("Alternative Lobbying Report")
+
+
+def test_a_request_whose_title_says_what_it_asks_counts_however_few_backed_it(w):
+    asks = "Approve Business Activities in Line with the Paris Agreement"
+    for i, who in enumerate(("a", "b", "c", "d", "tested")):
+        w.filing(f"N{who}", inst=who, cik=str(i + 1))
+        for n in range(25):
+            w.vote(f"N{who}", "FOR", cusip=f"{n:06d}AA1", name=f"Company {n}")
+        w.vote(f"N{who}", "AGAINST", cusip="999999AA1", name="Bank", text=asks)
+        w.vote(f"N{who}", "AGAINST", cusip="888888AA1", name="Other", text="Audit of climate transition policies")
+    t = w.engine().voting_record("tested", theme="climate")["result"]
+    assert (t["overall"]["for"], t["overall"]["against"]) == (25, 1)
+    assert t["direction_unclear"] == {"items": 1, "for": 0, "against": 1}
+    listed = {p["proposal"]: p for p in w.engine().proposals("tested", include_rollback=True)["result"]["shown"]}
+    hidden = listed["Audit of climate transition policies"]
+    assert hidden["direction_unclear"] and not hidden["asks_to_roll_back_theme"]
+
+
+def test_one_item_is_left_out_for_all_managers_or_for_none(w):
+    """Alphabet 2025: 'AI-driven' was dropped, the misprint 'Al-driven' counted."""
+    for i, who in enumerate(("a", "b", "c", "d", "tested")):
+        w.filing(f"N{who}", inst=who, cik=str(i + 1))
+        for n in range(25):
+            w.vote(f"N{who}", "FOR", cusip=f"{n:06d}AA1", name=f"Company {n}")
+        word = "Al" if who == "tested" else "AI"
+        w.vote(f"N{who}", "AGAINST", cusip="999999AA1", name="Alphabet",
+               text=f"Report on {word}-driven climate advertising impact on small customers")
+    assert w.engine().voting_record("tested", theme="climate")["result"]["overall"]["against"] == 0
+
+
+def _registry(**entry):
+    return {"m": {"display_name": "M", "npx_ciks": [{"cik": "1", "name": "Trust", **entry}]}}
+
+
+def _built(w, registry):
+    w.c.commit()
+    engine.build(w.folder / "l.db", w.folder / "e.db", registry)
+    return engine.Engine(w.folder / "e.db", w.folder / "l.db")
+
+
+def test_other_firms_funds_in_a_shared_trust_are_not_the_managers_record(w):
+    w.filing("O")
+    w.vote("O", "FOR", fund="S000000001")
+    w.vote("O", "AGAINST", fund="S000000002", cusip="22222AAA2", name="Other")
+    rules = {"series_adviser": {"S000000001": [{"key": "M", "from": "2020-01-01"}]}}
+    e = _built(w, _registry(**rules, shared_trust=True))
+    t = e.voting_record("m")["result"]["overall"]
+    assert (t["for"], t["against"]) == (1, 0)
+    assert e.db.execute("SELECT value FROM meta WHERE key='shared_trust_lines_left_out'").fetchone()[0] == "1"
+    rows = release.votes_rows(w.c, ["accession", "vote_series"], "", *release.adviser_context(
+        w.c, _registry(**rules, shared_trust=True)))
+    assert sorted((r[1], r[-2]) for r in rows()) == [("S000000001", "m"), ("S000000002", None)]
+    t = _built(w, _registry(**rules)).voting_record("m")["result"]["overall"]
+    assert (t["for"], t["against"]) == (1, 1)              # an ordinary trust: kept, with a warning
+
+
+def test_votes_cast_only_by_outside_managers_say_so(w):
+    w.filing("O")
+    w.vote("O", "AGAINST")
+    e = _built(w, _registry(adviser_key_history=[{"key": "EXTERNAL", "from": "2020-01-01"}]))
+    r = e.voting_record("m")
+    assert e.db.execute("SELECT adviser FROM proposals").fetchone()[0] == "EXTERNAL"
+    assert any("EXTERNAL" in c for c in r["caveats"])
+
+
+def _record_dates(w, meetings=6):
+    for i, who in enumerate(("a", "b", "c", "d")):
+        w.filing(f"N{who}", inst=who, cik=str(i + 1))
+        for n in range(meetings):
+            w.vote(f"N{who}", "FOR", cusip=f"{n:06d}AA1", name=f"Company {n}",
+                   day="05/27/2026" if who != "d" else "03/29/2026")
+
+
+def test_a_filing_that_gives_record_dates_as_meeting_dates_is_noticed(w):
+    _record_dates(w)
+    e = w.engine()
+    assert e.db.execute("SELECT value FROM meta WHERE key='shifted_filings'").fetchone()[0] == "Nd"
+
+
+def test_two_real_meetings_of_a_few_companies_are_no_shift(w):
+    _record_dates(w, 2)
+    assert w.engine().db.execute("SELECT value FROM meta WHERE key='shifted_filings'").fetchone()[0] == ""
+
+
+def test_a_known_unusable_filing_is_never_counted(w, monkeypatch):
+    _record_dates(w)
+    monkeypatch.setattr(ledger, "UNUSABLE_FILINGS", {"Nd": "gives the record date"})
+    assert "Nd" not in {v[0] for v in w.counted()}
+    assert w.c.execute("SELECT COUNT(*) FROM votes WHERE accession='Nd'").fetchone()[0] == 6     # kept
+
+
+def test_one_wrong_code_does_not_join_two_companies(w):
+    w.filing("O")
+    w.filing("P", inst="n", cik="2")
+    for n in range(8):
+        w.vote("O", "AGAINST", name="Swatch Group AG", cusip="H83949141", text=f"Question {n} on pay")
+        w.vote("O", "FOR", name="Linde plc", cusip="G54950103", text=f"Question {n} on pay")
+    w.vote("P", "FOR", name="LINDE PLC", cusip="H83949141")
+    for n in range(4):
+        w.vote("P", "FOR", name="Facebook Inc", cusip="30303M102", text=f"Question {n} on pay")
+    w.vote("P", "FOR", name="Meta Platforms Inc", cusip="30303M102", day="05/27/2025")
+    e = w.engine()
+    r = e.voting_record("m", company="Linde")["result"]["overall"]
+    assert (r["for"], r["against"]) == (8, 0)
+    assert e.company("Meta Platforms")["result"]["matching"] == 5           # a renamed firm stays one
+
+
+def test_an_unreadable_date_is_in_no_period(w):
+    w.filing("O")
+    w.vote("O", "FOR", day="00/22/2024")
+    w.vote("O", "FOR", day="05/27/2021", cusip="22222AAA2")
+    e = w.engine()
+    assert e.voting_record("m", until="2022-01-01")["result"]["overall"]["proposals"] == 1
+    assert e.voting_record("m", since="2020-01-01")["result"]["overall"]["proposals"] == 1
+
+
+def test_a_merger_payment_vote_is_no_annual_say_on_pay(w):
+    w.filing("O")
+    for text, how in (("Advisory Vote to Ratify Named Executive Officers' Compensation", "FOR"),
+                      ("Advisory Vote on Golden Parachutes", "AGAINST"),
+                      ("Approve merger-related compensation", "AGAINST")):
+        w.c.execute("INSERT INTO votes (accession, issuer_name, cusip, meeting_date, vote_description, "
+                    "how_voted, shares_voted, vote_source, category_type) VALUES ('O','X','30231G102',"
+                    "'05/27/2026',?,?,9,'ISSUER','SECTION 14A SAY-ON-PAY VOTES')", (text, how))
+    r = w.engine().pay_record("m")["result"]
+    assert r["overall"]["opposed"] == 0 and r["merger_items"] == 2
+
+
+def test_a_title_without_a_subject_is_no_change_of_mind(w):
+    w.filing("O")
+    for text in ("Amend Articles of Association", "Approve Changes in the Boards of the Company",
+                 "Shareholder Proposal 1", ASK):
+        w.vote("O", "AGAINST", text=text, day="05/27/2025")
+        w.vote("O", "FOR", text=text, day="05/27/2026")
+    pairs = w.engine().reversals("m")["result"]["pairs"]
+    assert [p["to"]["proposal"] for p in pairs] == [ASK]
+
+
+def test_the_duplicate_check_never_reads_all_votes_for_one_filing(w):
+    """It read all 103 million lines once per filer and period: on the real ledger it would have
+    run for months, and with it the correction the owner is asked to run."""
+    for i, form in enumerate(("N-PX", "N-PX/A")):
+        w.filing(f"F{i}", form=form, day=f"2026-08-0{i + 1}")
+        w.vote(f"F{i}", "FOR")
+    seen = []
+    w.c.set_trace_callback(seen.append)
+    ledger.dedupe_votes(w.c)
+    w.c.set_trace_callback(None)
+    asked = [q for q in seen if "votes" in q and "MAX(id)" not in q and q.split()[0] in ("SELECT", "INSERT")]
+    assert len(asked) >= 4
+    for q in asked:
+        plan = [r[3] for r in w.c.execute("EXPLAIN QUERY PLAN " + q)]
+        assert not [step for step in plan if step.startswith(("SCAN v", "SCAN votes"))], q
