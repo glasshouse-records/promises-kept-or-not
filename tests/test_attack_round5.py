@@ -202,9 +202,11 @@ def test_lost_answers_are_reported_and_no_archive_is_ever_replaced(tmp_path, los
         if loss == "emptied in the Finder":
             (vault / ".DS_Store").write_text("x")
     (data / "desk/new.txt").write_text("new")
+    (data / "outbox/letter.md").unlink()                             # named beside any other fault
     for _ in range(2):                                               # it says so until it is put right
         r = _backup(data, str(drive))
         assert r.returncode != 0 and "FAIL" in r.stderr and "ok" not in r.stdout, r.stdout + r.stderr
+        assert "outbox/letter.md" in r.stderr
     assert all(p.read_bytes() == b for p, b in before.items())
     assert any("desk/new.txt" in held for held in _answers(away).values())       # the rest is saved, here and there
     sums, = (data / "backups").glob("SHA256SUMS-*")
@@ -385,6 +387,18 @@ def test_an_archive_copy_put_in_later_does_not_change_what_was_seen(conn, monkey
     held, = cm.held_back("m", "p")
     _saw(conn, monkeypatch, tmp_path, "2025-12-07", archive.A, accepted_captures=[held.stem.rsplit("__", 1)[1]])
     assert "".join(_in_force(conn, f"2025-12-0{d}") for d in range(1, 7)) == "BAAXAA"
+
+
+def test_an_archive_copy_of_the_same_day_was_not_what_the_address_showed(conn, monkeypatch, tmp_path):
+    """`--wayback` runs after the live capture: its copies were not on file when "unchanged" was noted."""
+    archive._snap(conn, archive.B, "2025-12-01")
+    _saw(conn, monkeypatch, tmp_path, "2025-12-02", PAGES["X"])
+    _saw(conn, monkeypatch, tmp_path, "2025-12-04", archive.B)
+    cm.record_snapshot(conn, "m", "p", "https://m.example/p", archive._page(archive.A), "text/html",
+                       wayback_timestamp="20251201120000", retrieval_date="2025-12-04")
+    held, = cm.held_back("m", "p")
+    _saw(conn, monkeypatch, tmp_path, "2025-12-05", archive.B, accepted_captures=[held.stem.rsplit("__", 1)[1]])
+    assert _in_force(conn, "2025-12-02") == "X" and _in_force(conn, "2025-12-04") == "B"
 
 
 def test_a_locked_ledger_loses_no_accepted_page(conn, monkeypatch, tmp_path):

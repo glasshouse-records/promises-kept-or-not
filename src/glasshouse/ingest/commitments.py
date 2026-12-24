@@ -424,7 +424,7 @@ def record_accepted(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
     # in a run that broke off).
     on_file = [r for r in conn.execute(
         f"SELECT {_DAY_SQL}, url, content_path, content_type, replace(substr(retrieval_date,1,10),'-',''), "
-        "substr(COALESCE(NULLIF(text_sha256,''), sha256),1,12) FROM commitments WHERE institution_id=? "
+        "substr(COALESCE(NULLIF(text_sha256,''), sha256),1,12), wayback_timestamp != '' FROM commitments WHERE institution_id=? "
         "AND doc_label=? AND superseded=0 ORDER BY 1 DESC, id DESC", (inst_id, label)) if r[5] not in now or r[0] in stored]
     n, last = 0, None
     for day, sha in sorted((s for s in seen if s[0] >= first), key=lambda s: s[0]):
@@ -432,7 +432,8 @@ def record_accepted(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
             url, path = doc["url"], pages[sha]
             kind = {".pdf": "application/pdf", ".html": "text/html", ".txt": "text/plain"}.get(path.suffix, "")
         else:
-            row = next((r for r in on_file if max(r[0], r[4]) <= day.replace("-", "")), None)
+            row = next((r for r in on_file if r[0] <= (d := day.replace("-", "")) and (r[4] < d if r[6] else r[4] <= d)),
+                       None)
             if row is None or not Path(row[2]).is_file():
                 continue
             url, path, kind = row[1], Path(row[2]), row[3]

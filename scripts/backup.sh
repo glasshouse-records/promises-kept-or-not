@@ -91,10 +91,10 @@ for old in $(for f in "$OUT"/private-and-stories-*.tgz "${DEST:-$OUT}"/glasshous
   done
 done
 LC_ALL=C comm -13 "$CHECK/now" "$CHECK/before" > "$CHECK/lost"
-if [ -s "$CHECK/lost" ] && [ -n "$removed" ]; then
+if [ -s "$CHECK/lost" ] && [ -n "$removed" ] && [ -z "$wrong" ]; then
   echo "noted as removed: $(tr '\n' ' ' < "$CHECK/lost")"
-elif [ -s "$CHECK/lost" ] && [ -z "$wrong" ]; then
-  wrong=" $(wc -l < "$CHECK/lost" | tr -d ' ') file(s) of the last backup are gone: $(head -20 "$CHECK/lost" | tr '\n' ' ');"
+elif [ -s "$CHECK/lost" ]; then
+  wrong="$wrong $(wc -l < "$CHECK/lost" | tr -d ' ') file(s) of the last backup are not in this one: $(head -20 "$CHECK/lost" | tr '\n' ' ');"
 fi
 if [ -n "$wrong" ]; then
   echo "FAIL: answers and stories:$wrong Is a disk full or not connected? Earlier archives stay as they are. If you" \
@@ -108,7 +108,7 @@ else rm -f "$MINE.part"; MINE=""; fi
 
 # 2. Policy archive.
 for f in commitments glasshouse.db; do
-  [ -e "$DATA/$f" ] || { echo "FAIL: $DATA/$f is not there. Answers and stories were saved; the policies and the ledger were not" >&2; exit 1; }
+  [ -e "$DATA/$f" ] || { echo "FAIL: $DATA/$f is not there: the policies and the ledger were not saved" >&2; exit 1; }
 done
 tar -chzf "$ARCH.part" -C "$DATA" commitments
 want=$(find -L "$DATA/commitments" -type f | wc -l | tr -d ' ')
