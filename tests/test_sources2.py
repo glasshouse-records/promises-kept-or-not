@@ -23,8 +23,8 @@ NPORT_FIXTURE = """<?xml version="1.0"?>
 </edgarSubmission>"""
 
 FED_CSV = (
-    '"Effective Date","Termination Date","Banking Organization","Action","URL","Note"\n'
-    '"01/15/2025","","Examplebank Corp","Written Agreement",'
+    '"Effective Date","Termination Date","Individual","Banking Organization","Action","URL","Note"\n'
+    '"01/15/2025","","","Examplebank Corp","Written Agreement",'
     '"https://www.federalreserve.gov/x.pdf","Capital plan deficiencies"\n'
 )
 

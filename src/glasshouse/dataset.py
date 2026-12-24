@@ -122,22 +122,28 @@ DATA_DICTIONARY: dict[str, dict] = {
         "voting_shared": "as filed in 13-F votingAuthority field Shared: shares with shared "
                          "voting authority",
         "voting_none": "as filed in 13-F votingAuthority field None: shares with no voting authority"},
-    "enforcement_actions": {"_": "Enforcement universe. resolution_type is "
-        "legally material; is_duplicate excludes curated/live overlaps.",
+    "enforcement_actions": {"_": "Concluded actions against ORGANISATIONS from two official "
+        "lists that link each case: the Federal Reserve's enforcement actions, and EPA cases "
+        "(ECHO) whose defendant's name equals one of a short list of oil, gas and coal "
+        "companies. Not a record of all penalties, and not joined to managers or voted "
+        "companies: the same name can be a different company.",
         "id": "row id in the Glasshouse ledger (not an agency identifier)",
-        "agency": "issuing body",
-        "company_name": "respondent, as named by the agency",
-        "action_date": "date of the action",
-        "resolution_type": "guilty_plea/dpa/npa/… (closed enum in ledger.py; allegation = pending "
-                           "docket, unverified = not yet checked by a human)",
-        "penalty_usd": "penalty in US dollars, where the source states one",
-        "primary_ref": "agency reference number",
-        "description": "description of the action, from the source",
-        "source_url": "primary source of the row (provenance)",
-        "retrieval_date": "date Glasshouse fetched the source",
-        "source_kind": "live | curated_snapshot",
-        "is_allegation": "1 = a pending docket, never to be reported as a finding",
-        "is_duplicate": "1 = overlaps another row; always 0 in the release"},
+        "agency": "Federal Reserve | EPA (ECHO)",
+        "company_name": "organisation, as the agency's list names it",
+        "action_date": "effective date (Federal Reserve) or case status date (EPA)",
+        "resolution_type": "administrative_action | civil_violation (neither is a criminal "
+                           "conviction)",
+        "penalty_usd": "penalty in US dollars where the EPA list states one; for cases with "
+                       "several defendants it is the case total, as `description` says; 0 = "
+                       "not stated here",
+        "primary_ref": "EPA case number; for the Federal Reserve, action type and date",
+        "description": "wording from the source; says when a Federal Reserve order was "
+                       "terminated",
+        "source_url": "the case's page, or the agency's list where the agency has no page",
+        "retrieval_date": "last day the agency's list still held this row",
+        "source_kind": "always live in the release",
+        "is_allegation": "always 0 in the release: pending matters are not shipped",
+        "is_duplicate": "always 0 in the release"},
     "commitments": {"_": "Versioned, content-addressed policy snapshots (live + Wayback).",
         "id": "row id in the Glasshouse ledger; policy_versions.commitment_id points here",
         "institution_id": "→ institutions.id", "doc_label": "label of the policy document",
@@ -403,9 +409,10 @@ def build_datapackage(conn: sqlite3.Connection) -> dict:
             "retrieval_date; `commitments` rows carry url + retrieval_date. `votes`, `holdings` "
             "and `fund_series` rows carry neither: each links by accession to its `filings` row "
             "(votes.accession = filings.accession), which does.",
-            "votes/enforcement de-duplicated; filter is_duplicate = 0.",
-            "Enforcement resolution_type is from a closed legal enum; "
-            "dockets are allegations; ambiguous rows are 'unverified'.",
+            "votes are de-duplicated: every shipped row has is_duplicate = 0.",
+            "enforcement_actions holds only rows of two official lists that name the penalised "
+            "organisation and link the case: no individuals, no pending cases, nothing typed "
+            "by hand.",
         ],
         "resources": resources,
     }

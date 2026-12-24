@@ -21,8 +21,8 @@ def conn(tmp_path):
                   "how_voted, shares_voted, is_duplicate) VALUES "
                   "('A1','AMAZON','C','05/21/2025','AGAINST',1000,?)", (dup,))
     ledger.insert_enforcement(c, [EnforcementAction(
-        agency="SEC", company_name="Oracle", action_date="2020-01-01",
-        resolution_type="civil_settlement", primary_ref="LR-1", source_url="https://s")])
+        agency="Federal Reserve", company_name="Example Bank", action_date="2020-01-01",
+        resolution_type="administrative_action", primary_ref="FRB-1", source_url="https://s")])
     c.commit()
     return c
 

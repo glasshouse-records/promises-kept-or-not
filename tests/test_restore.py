@@ -46,8 +46,8 @@ def bundle(tmp_path):
                 "('vanguard','policy','https://v/p.pdf','2026-06-12','bb',?,"
                 "'uu','20250101000000')", (str(archive / "q.html"),))
     ledger.insert_enforcement(src, [EnforcementAction(
-        agency="SEC", company_name="Oracle", action_date="2020-01-01",
-        resolution_type="civil_settlement", primary_ref="LR-1", source_url="https://s")])
+        agency="Federal Reserve", company_name="Example Bank", action_date="2020-01-01",
+        resolution_type="administrative_action", primary_ref="FRB-1", source_url="https://s")])
     src.commit()
     ledger.dedupe_votes(src)
     eng = tmp_path / "eng.db"
@@ -181,10 +181,10 @@ def test_doctor_says_a_restored_ledger_is_not_live(bundle, tmp_path, monkeypatch
             assert "restored, not live" in ch["detail"]
             assert "last successful ingest" not in ch["detail"]
     # a live ingest after the restore is judged live again
-    c.execute("INSERT INTO ingest_runs (source, run_at, fetched, inserted, ok) VALUES ('ofac','2026-11-16T00:00:00',0,0,1)")
+    c.execute("INSERT INTO ingest_runs (source, run_at, fetched, inserted, ok) VALUES ('fed','2026-11-16T00:00:00',0,0,1)")
     c.commit()
-    ofac = next(x for x in doctor.diagnose(c)["checks"] if x["name"] == "source:OFAC (SDN)")
-    assert "last successful ingest 2026-11-16" in ofac["detail"]
+    fed = next(x for x in doctor.diagnose(c)["checks"] if x["name"] == "source:Federal Reserve")
+    assert "last successful ingest 2026-11-16" in fed["detail"]
 
 
 def test_doctor_on_a_live_ledger_has_no_restore_line(tmp_path, monkeypatch):

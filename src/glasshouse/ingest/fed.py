@@ -41,15 +41,20 @@ def fetch() -> list[EnforcementAction]:
         logger.warning("Fed enforcement CSV fetch failed: %s", exc)
         return []
     actions: list[EnforcementAction] = []
-    for row in csv.DictReader(io.StringIO(text)):
-        name = _col(row, "Banking Organization", "Individual/Banking Organization",
-                    "Entity", "Name")
-        if not name:
-            continue
+    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    if not {"Banking Organization", "Individual"} <= set(reader.fieldnames or []):
+        # The two columns keep organisations and private people apart. Without them, stop.
+        raise ValueError(f"Federal Reserve list changed its columns: {reader.fieldnames}")
+    for row in reader:
+        name = _col(row, "Banking Organization")
+        if not name or _col(row, "Individual"):
+            continue            # people are not recorded, only organisations
         action_type = _col(row, "Action", "Action Type")
         effective = _col(row, "Effective Date", "Date")
-        url = _col(row, "URL", "Action URL") or PUBLIC_URL
         note = _col(row, "Note", "Description")
+        ended = _iso(_col(row, "Termination Date"))
+        if ended:
+            note = f"{note} Terminated {ended} according to the same list.".strip()
         actions.append(EnforcementAction(
             agency="Federal Reserve",
             company_name=name,
@@ -57,11 +62,23 @@ def fetch() -> list[EnforcementAction]:
             resolution_type="administrative_action",
             primary_ref=f"FRB {action_type} {_iso(effective)}".strip(),
             description=(f"{action_type}. {note}".strip(". ") + ".")[:500],
-            source_url=url,
+            source_url=_link(_col(row, "URL", "Action URL")),
             retrieval_date=today,
         ))
     logger.info("Federal Reserve: %d enforcement actions", len(actions))
     return actions
+
+
+def _link(url: str) -> str:
+    """The case's own page. The list writes older links as bare paths, and 'DNE' where no
+    page exists: those rows link to the list itself, which does show them."""
+    if url.startswith("https://"):
+        return url
+    if url.startswith("http://"):
+        return "https://" + url.removeprefix("http://")
+    if url and url != "DNE":
+        return "https://www.federalreserve.gov/" + url.lstrip("/")
+    return PUBLIC_URL
 
 
 def _iso(d: str) -> str:

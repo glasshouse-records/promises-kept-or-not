@@ -2732,35 +2732,8 @@ class Engine:
             f"SELECT p.* FROM proposals p WHERE {w} "
             "ORDER BY p.meeting_date DESC, p.ballot_key, p.institution_id LIMIT ?",
             p + [limit]).fetchall()
-        enf = [dict(r) for r in self.ledger.execute(
-            """SELECT id, agency, company_name, action_date, resolution_type, penalty_usd,
-                      primary_ref, source_url FROM enforcement_actions
-               WHERE company_name LIKE ? AND is_duplicate=0
-                 AND resolution_type NOT IN ('sanction_designation','unverified','allegation')
-               ORDER BY action_date DESC LIMIT 15""", (f"%{name}%",))]
         return _env("company", {"name": name, "year": year},
-                    {"proposals": [self._prop(r) for r in rows],
-                     "enforcement_name_matches": enf},
-                    ["Enforcement rows are matched to the company BY NAME ONLY. A name "
-                     "match is a lead to check against the primary document, never a fact "
-                     "about this company."])
-
-    def enforcement(self, institution: str) -> dict:
-        """Concluded enforcement actions naming the manager itself."""
-        iid = self._inst(institution)
-        name = self._names[iid]
-        stem = re.split(r"[ ,(]", name)[0]
-        rows = [dict(r) for r in self.ledger.execute(
-            """SELECT id, agency, company_name, action_date, resolution_type, penalty_usd,
-                      primary_ref, description, source_url, retrieval_date
-               FROM enforcement_actions WHERE company_name LIKE ? AND is_duplicate=0
-                 AND resolution_type NOT IN ('sanction_designation','unverified','allegation')
-               ORDER BY action_date DESC LIMIT 60""", (f"%{stem}%",))]
-        return _env("enforcement", {"institution": iid}, rows,
-                    [f"Matched on the name stem {stem!r}: confirm each row names this "
-                     "group and not an unrelated company before using it.",
-                     "Resolution types are legally distinct. A settlement or DPA is not a "
-                     "conviction; say exactly what the row says."])
+                    {"proposals": [self._prop(r) for r in rows]}, [])
 
     def holdings(self, institution: str, company: str) -> dict:
         """A manager's reported 13-F position in a company, by filing."""
@@ -2821,8 +2794,7 @@ VOTE_TOOLS = ("proposals", "voting_record", "reversals", "say_vs_do", "director_
 TOOLS = ("coverage", "policy_versions", "policy_counts", "policy_search", "policy_diff", "policy_in_force",
          "proposals", "voting_record", "peers", "ballot", "fund_votes", "fund_record", "fund_split", "reversals", "say_vs_do", "filers",
          "director_record", "director_votes", "director_peers", "director_panel", "pay_record",
-         "company",
-         "enforcement", "holdings", "verify_quote", "sql")
+         "company", "holdings", "verify_quote", "sql")
 
 
 def proposal_key(r) -> tuple:

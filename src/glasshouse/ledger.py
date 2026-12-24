@@ -540,8 +540,8 @@ class EnforcementAction:
     def __post_init__(self) -> None:
         if self.resolution_type not in RESOLUTION_TYPES:
             raise ValueError(f"unknown resolution_type: {self.resolution_type!r}")
-        if not self.source_url:
-            raise ValueError("enforcement action requires source_url")
+        if not self.source_url.startswith("https://"):
+            raise ValueError(f"enforcement action requires a full source_url, got {self.source_url!r}")
         if not self.retrieval_date:
             self.retrieval_date = date.today().isoformat()
         if self.resolution_type == "allegation":
@@ -586,47 +586,42 @@ def backfill_filing_institutions(conn: sqlite3.Connection, institutions: dict | 
     return out
 
 
+# Penalty rows that may be published: a closed list of official lists whose rows name the
+# penalised ORGANISATION, and only rows the latest complete read of that list still held (an
+# entry the agency has withdrawn drops out). Add a source here only if both are true of it.
+# Hand-typed rows, dockets, case-title indexes and sanctions lists were published until
+# 2026-12 and are not: see docs/CORRECTIONS.md.
+PUBLISHABLE_ENFORCEMENT_SQL = (
+    "agency IN ('Federal Reserve', 'EPA (ECHO)') AND source_kind = 'live' "
+    "AND resolution_type IN ('administrative_action', 'civil_violation') "
+    "AND source_url LIKE 'https://%' AND retrieval_date = (SELECT MAX(latest.retrieval_date) "
+    "FROM enforcement_actions latest WHERE latest.agency = enforcement_actions.agency "
+    "AND latest.source_kind = 'live')")
+
+
 def insert_enforcement(conn: sqlite3.Connection, actions: list[EnforcementAction]) -> int:
-    n = 0
+    """Store what a source's complete list says today. A row already on file is refreshed
+    (link, wording, retrieval_date), so retrieval_date is the last day the source still
+    listed it. Returns the number of NEW rows."""
+    before = conn.execute("SELECT COUNT(*) FROM enforcement_actions").fetchone()[0]
     for a in actions:
-        cur = conn.execute(
-            """INSERT OR IGNORE INTO enforcement_actions
+        conn.execute(
+            """INSERT INTO enforcement_actions
                (agency, company_name, action_date, resolution_type, penalty_usd,
                 primary_ref, description, source_url, retrieval_date, source_kind,
                 is_allegation)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT (agency, company_name, action_date, primary_ref) DO UPDATE SET
+                 resolution_type = excluded.resolution_type, penalty_usd = excluded.penalty_usd,
+                 description = excluded.description, source_url = excluded.source_url,
+                 retrieval_date = excluded.retrieval_date, source_kind = excluded.source_kind,
+                 is_allegation = excluded.is_allegation""",
             (a.agency, a.company_name, a.action_date, a.resolution_type,
              a.penalty_usd, a.primary_ref, a.description, a.source_url,
              a.retrieval_date, a.source_kind, int(a.is_allegation)),
         )
-        n += cur.rowcount
     conn.commit()
-    return n
-
-
-def dedupe_enforcement(conn: sqlite3.Connection) -> int:
-    """Reconcile curated snapshots against live scrapes so counts never
-    double-dip (found 2026-06-11: 13 FCPA companies in both).
-
-    Where the same normalized company name appears in a curated row and a
-    live row for the same enforcement domain (FCPA), the LIVE row is marked
-    duplicate: the curated row carries the verified detail (date, penalty,
-    resolution type), the live index row carries none. Both stay in the
-    ledger; analytics count one.
-    """
-    from .entities import normalize_name
-    conn.create_function("gh_norm", 1, normalize_name)
-    conn.execute("UPDATE enforcement_actions SET is_duplicate = 0")
-    cur = conn.execute(
-        """UPDATE enforcement_actions SET is_duplicate = 1
-           WHERE source_kind = 'live' AND agency LIKE '%FCPA%'
-             AND EXISTS (SELECT 1 FROM enforcement_actions c
-                         WHERE c.source_kind = 'curated_snapshot'
-                           AND c.agency LIKE '%FCPA%'
-                           AND gh_norm(c.company_name) = gh_norm(
-                               enforcement_actions.company_name))""")
-    conn.commit()
-    return cur.rowcount
+    return conn.execute("SELECT COUNT(*) FROM enforcement_actions").fetchone()[0] - before
 
 
 LEGACY_ACCEPTED_REPORT_TYPES = ("LEGACY_PROXYEDGE", "LEGACY_ISS", "LEGACY_ISSHTML",

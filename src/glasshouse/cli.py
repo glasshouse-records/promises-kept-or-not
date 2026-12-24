@@ -268,8 +268,6 @@ def cmd_dedupe(_args) -> int:
     print(f"  marked {dup:,} duplicate vote rows of {total:,} "
           f"(kept in ledger as filed; excluded from analytics); "
           f"{n - dup:,} more among unpromoted legacy rows")
-    ne = ledger.dedupe_enforcement(conn)
-    print(f"  marked {ne:,} live enforcement rows superseded by curated records")
     return 0
 
 

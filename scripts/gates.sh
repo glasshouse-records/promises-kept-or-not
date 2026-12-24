@@ -3,6 +3,7 @@
 # Costs no model tokens to run and very few to read. `--full` adds doctor.
 cd "$(dirname "$0")/.." || exit 2
 fail=0
+PYTHONPATH="$PWD/src"; export PYTHONPATH   # test THIS checkout, not the installed one
 run() {
   name=$1; shift
   [ -x "$1" ] || { echo "FAIL  $name (missing $1)"; fail=1; return; }

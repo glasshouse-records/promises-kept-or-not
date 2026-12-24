@@ -1,7 +1,7 @@
 #!/bin/sh
 # The standing chores, with no model in the loop: capture every tracked policy
 # page (the one artefact that cannot be back-filled once a page changes),
-# refresh the enforcement sources that have a working endpoint, then ask the
+# refresh the Federal Reserve's enforcement list, then ask the
 # doctor what is wrong. Prints only what needs attention. Exit 0 = nothing to
 # do; exit 1 = a human or the source-medic agent should look at the output;
 # exit 3 = skipped because another Glasshouse job was writing.
@@ -19,8 +19,6 @@ mkdir -p data/routine
 step() { echo "== $*" >>"$log"; "$@" >>"$log" 2>&1 || echo "step failed: $*" >>"$log.errors"; }
 step .venv/bin/glasshouse ingest commitments
 step .venv/bin/glasshouse ingest enforcement --source fed
-step .venv/bin/glasshouse ingest enforcement --source doj_fcpa
-step .venv/bin/glasshouse ingest enforcement --source ofac
 step .venv/bin/glasshouse integrity
 # The doctor exits non-zero when it finds errors, so its exit code cannot tell
 # "found problems" from "crashed". A run that printed no verdict line crashed.

@@ -24,7 +24,6 @@ Check types (each re-executed against the engine, never taken on trust):
     {"type": "director", "director_id": 5512, "institution": "vanguard",
                          "position": "AGAINST", "company": "EXXON",
                          "meeting_date": "2024-05-29", "nominee": "Jane Roe"}
-    {"type": "enforcement", "id": 4410}
 
 `verify()` also lints the prose: every paragraph must cite a claim; every
 number in a paragraph must be one its cited claims establish (percentages are
@@ -248,15 +247,6 @@ def _check(eng: engine.Engine, check: dict) -> tuple[bool, str]:
               and engine.norm(check["nominee"]) in engine.norm(row["nominee_item"]))
         return ok, (f"{row['institution_id']} voted {row['position']} on "
                     f"{row['nominee_item']!r} at {row['issuer_name']} {row['meeting_date']}")
-    if kind == "enforcement":
-        row = eng.ledger.execute(
-            "SELECT resolution_type, company_name FROM enforcement_actions WHERE id=?",
-            (int(check["id"]),)).fetchone()
-        if not row:
-            return False, "no such enforcement action"
-        ok = row["resolution_type"] not in ("unverified", "allegation", "sanction_designation")
-        return ok, f"{row['company_name']}: {row['resolution_type']}" + (
-            "" if ok else " — quarantined class, may not be cited as fact")
     return False, f"unknown check type {kind!r}"
 
 

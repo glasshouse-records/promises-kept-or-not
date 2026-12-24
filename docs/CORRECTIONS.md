@@ -8,6 +8,44 @@ Found an error? Report it with the "Report a data error" form on the code
 repository's Issues page (github.com/glasshouse-records/promises-kept-or-not/issues/new/choose).
 Each confirmed report is recorded here.
 
+## 2026-12-24: most of the enforcement table is withdrawn
+
+**Do not use `enforcement_actions` from any release up to and including v2026-12-05.**
+The counts here are for v2026-12-05, which held 14,922 rows; earlier releases carry the same
+kinds of rows. 13,314 should not have been published, in four groups:
+
+- **236 rows typed by hand from memory-like notes, never checked** (`source_kind` =
+  `curated_snapshot`). They named companies as having paid penalties or settled bribery,
+  antitrust or securities cases, and linked only to general list pages. The project's own
+  notes said they were not to be published until checked; the code did not enforce it. Of 29
+  checked against outside sources on 2026-12-23, 2 were right, 17 were wrong in some detail,
+  6 could not be confirmed and 4 were contradicted by the sources. **All 236 are withdrawn.
+  The entries on Blue Owl Capital, Baxter International, Biogen and Uber are retracted as
+  contradicted by the sources**; the entries on Merck, Abbott, Leighton/CIMIC, Tyson and Coal
+  India are retracted because no evidence for them was found. No conclusion about any company
+  may be drawn from these rows.
+- **482 rows from the US Justice Department's index of FCPA cases** (`DOJ (FCPA)`). They were
+  labelled `unverified`, gave invented 1 January dates, and roughly 300 of them named private
+  individuals in the `company_name` column. All withdrawn; the project does not record
+  individuals.
+- **30 court cases** (`Federal docket ...`) listed as pending allegations against BlackRock,
+  State Street or Vanguard. They were text-search hits: the case papers mention the firm, which
+  in most of them is not a party. **All 30 are retracted.**
+- **12,566 copies of US sanctions-list entries** (`OFAC ...`), which included ships and
+  aircraft and kept names after the US Treasury removed them. Withdrawn: use the Treasury's own
+  current list.
+
+**What remains.** About 1,600 rows from two official lists that name the penalised organisation and
+link the case: the Federal Reserve (1,564 rows in
+v2026-12-05) and EPA (44). Federal Reserve rows now carry a
+working link (1,532 did not) and say when an order was terminated (1,228 were when
+checked, and the table did not say so).
+
+**Not affected.** Votes, holdings and policy versions, and every figure computed from them.
+
+**Fix.** Publication is now by a closed list of sources (`PUBLISHABLE_ENFORCEMENT_SQL` in
+`src/glasshouse/ledger.py`), pinned by `tests/test_enforcement_boundary.py`.
+
 ## 2026-12-05: a 5% minority was labelled FOR / AGAINST, not SPLIT
 
 **What was wrong.** METHODOLOGY.md says a manager's position on a proposal is SPLIT

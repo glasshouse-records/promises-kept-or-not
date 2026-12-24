@@ -71,21 +71,3 @@ def test_dedupe_votes_marks_within_and_across_exhibits(conn):
     assert ledger.dedupe_votes(conn) == 2
     clean = conn.execute("SELECT COUNT(*) FROM votes WHERE is_duplicate=0").fetchone()[0]
     assert clean == 1
-
-
-def test_dedupe_enforcement_prefers_curated_over_live_index(conn):
-    ledger.insert_enforcement(conn, [
-        EnforcementAction(agency="DOJ/SEC (FCPA)", company_name="BAE Systems plc",
-                          action_date="2010-03-01", resolution_type="guilty_plea",
-                          primary_ref="DOJ 10-209", source_url="https://j.gov/x",
-                          source_kind="curated_snapshot"),
-        EnforcementAction(agency="DOJ (FCPA)", company_name="BAE Systems plc",
-                          resolution_type="unverified", source_url="https://j.gov/y"),
-        EnforcementAction(agency="DOJ (FCPA)", company_name="Unrelated Corp",
-                          resolution_type="unverified", source_url="https://j.gov/z"),
-    ])
-    assert ledger.dedupe_enforcement(conn) == 1
-    kept = conn.execute("SELECT company_name, source_kind FROM enforcement_actions "
-                        "WHERE is_duplicate=0 ORDER BY id").fetchall()
-    assert [(r[0], r[1]) for r in kept] == [
-        ("BAE Systems plc", "curated_snapshot"), ("Unrelated Corp", "live")]

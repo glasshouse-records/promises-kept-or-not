@@ -19,14 +19,11 @@ DOCTOR_DIR = DATA_DIR / "doctor"
 
 # Sources the pipeline expects to be able to refresh, with staleness budgets.
 _FRESHNESS_DAYS = {
-    "OFAC (SDN)": 14,
-    "DOJ (FCPA)": 45,
     "Federal Reserve": 45,
 }
 # doctor agency name -> `glasshouse ingest enforcement --source` name, so the
 # ingest_runs record can be found for it.
-_AGENCY_SOURCE = {"OFAC (SDN)": "ofac", "DOJ (FCPA)": "doj_fcpa",
-                  "Federal Reserve": "fed"}
+_AGENCY_SOURCE = {"Federal Reserve": "fed"}
 # A tracked policy page must be confirmed live at least this often. Capture is
 # a daily chore, so a FAILED attempt is reported the same day regardless; this
 # budget only catches the chore itself having stopped. 14 days matches the
@@ -34,12 +31,6 @@ _AGENCY_SOURCE = {"OFAC (SDN)": "ofac", "DOJ (FCPA)": "doj_fcpa",
 # machine off, without letting a silent gap in the one record that cannot be
 # back-filled grow past two weeks.
 CAPTURE_BUDGET_DAYS = 14
-_KNOWN_BLOCKED = {
-    # Documented in METHODOLOGY source-access notes; listed so the report
-    # distinguishes "known blocked, awaiting new access path" from new rot.
-    "World Bank (debarment)": "API behind Cloudflare challenge (2026-06-11)",
-    "UN Global Compact": "participants.json now serves HTML (2026-06-11)",
-}
 
 
 def _today() -> date:
@@ -217,12 +208,6 @@ def diagnose(conn: sqlite3.Connection) -> dict:
         check(f"source:{agency}", age <= budget,
               f"last successful ingest {last} ({age}d ago; budget {budget}d)",
               "error" if age > 2 * budget else "warn")
-
-    # 2. Known-blocked sources (so the agent doesn't rediscover them).
-    for agency, why in _KNOWN_BLOCKED.items():
-        check(f"blocked:{agency}", False, f"KNOWN BLOCKED — {why}; needs a new "
-              f"sanctioned access path (bulk file or official API; no browser "
-              f"impersonation)", "warn")
 
     # 3. Commitments: is every tracked policy page actually being captured?
     from .registry import load

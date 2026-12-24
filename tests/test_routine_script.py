@@ -47,10 +47,7 @@ def test_routine_runs_every_step_when_nothing_else_is_writing(project: Path) -> 
     assert out.returncode == 0, out.stdout + out.stderr
     calls = (project / "calls.txt").read_text()
     assert "ingest commitments" in calls and "doctor" in calls
-    # Every enforcement source with a working endpoint is refreshed (OFAC went
-    # 21 days stale, past the doctor's 14-day budget, before it was added).
-    for source in ("fed", "doj_fcpa", "ofac"):
-        assert f"ingest enforcement --source {source}" in calls
+    assert "ingest enforcement --source fed" in calls
 
 
 def test_routine_refuses_to_run_beside_another_writing_job(project: Path) -> None:

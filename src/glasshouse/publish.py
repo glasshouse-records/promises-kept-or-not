@@ -11,7 +11,7 @@ import contextlib
 import sqlite3
 from pathlib import Path
 
-from .ledger import NON_LEGACY_VOTE_SQL
+from .ledger import NON_LEGACY_VOTE_SQL, PUBLISHABLE_ENFORCEMENT_SQL
 
 # Table → WHERE clause (empty = whole table). Anything NOT listed here is
 # operator-internal and never leaves the working ledger.
@@ -29,7 +29,7 @@ PUBLIC_TABLES: dict[str, str] = {
     "votes": f"WHERE is_duplicate = 0 AND {NON_LEGACY_VOTE_SQL} "
              "AND IFNULL(how_voted,'') != ''",
     "holdings": "",
-    "enforcement_actions": "WHERE is_duplicate = 0",
+    "enforcement_actions": f"WHERE {PUBLISHABLE_ENFORCEMENT_SQL}",
     "entities": "",
     "entity_cusips": "",
     "commitments": "WHERE superseded = 0",
