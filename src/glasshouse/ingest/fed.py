@@ -29,20 +29,42 @@ PUBLIC_URL = "https://www.federalreserve.gov/supervisionreg/enforcementactions.h
 
 COLUMNS = {"Effective Date", "Termination Date", "Individual", "Banking Organization", "Action",
            "URL"}
-# An organisation says what it is ("First Bank of X", "Higher One, Incorporated"). A name that
-# does not could be a person's, put in the wrong column: it is left out.
-_ORGANISATION = re.compile(r"banc|bank|corp|incorporated|inc\b|company|companies|trust|holding|group"
-                           r"|financial|limited|\bco\b|capital|credit|invest|branch|\bs\.?p\.?a\b|\bl\.?p\b|\bl\.?l\.?c|\bplc\b|\bltd|association|\bs\.?a\.?\b|\ba\.?g\.?\b"
-                           r"|\bn\.?[av]\.?\b|^BCCI$|^morgan stanley,", re.IGNORECASE)
+# An organisation says what it is, in whole words ("First Bank of X", "Higher One, Incorporated").
+# A name that does not, or that carries a personal title or office, could be a person's in the
+# wrong column: it is left out.
+_ORGANISATION = re.compile(
+    r"\b(?:\w*bank|banka|banking center|bankcentre|bank(?:ers|shares|corp|group)\w*|\w*banc|banc[ao]|banque"
+    r"|\w*bancorp\w*|\w*banc(?:shares?|group)|\w+corp|corp(?:oration)?|incorporated|inc|company|companies"
+    r"|trust|holdings|group|financial|limited|co|capital|credit|investments?|branch|s\.?p\.?a|l\.?p"
+    r"|l\.?l\.?c|plc|ltd|association|s\.?a|a\.?g|n\.?[av]|bcci)\b|^morgan stanley,", re.IGNORECASE)
+_BANK_NAME = re.compile(r"Bank[A-Z]|BANK[A-Z]+,|\bBanks(?: of |, [^,]+, [A-Z])")
+_PERSON = re.compile(r"\b(?:Jr|Sr|Mr|Mrs|Ms|Dr)\b\.?|,\s*(?:an? )?(?i:former|employee of|officer|director"
+                     r"|president|chairman|chief)\b")
+# The list's own action words. Anything else in that column can be a person's name.
+_ACTION = re.compile(
+    r"(?:Amendment (?:to|of) [\w/ ,]*?\d{4} (?:Office of Thrift Supervision )?)?"
+    r"(?:Order to Cease and Desist|Order to Terminate Activities|Cease and Desist(?: Order)?|Consent Order"
+    r"|Written Agreement|Prompt Corrective Action|Prohibition|Order)"
+    r"|Civil Money Penalty(?:,? *\$?[\d.,]*\d(?: million)?(?: & \$[\d,]*\d)*)?", re.IGNORECASE)
 
 
 def may_be_a_person(name: str) -> bool:
-    return not _ORGANISATION.search(name)
+    return bool(_PERSON.search(name)) or not (_ORGANISATION.search(name) or _BANK_NAME.search(name))
+
+
+def _action(text: str) -> str:
+    """The action in the list's words, without the asides that name people."""
+    found = [" ".join(m.split()) for m in _ACTION.findall(re.sub(r"\([^)]*\)", " ", text))]
+    return ", ".join(dict.fromkeys(found)) or "Enforcement action"
 
 
 def fetch() -> list[EnforcementAction]:
     """The Federal Reserve's whole list of today. Raises when it cannot be read whole."""
-    text = http.get(CSV_URL, timeout=60).text
+    today, body = date.today().isoformat(), http.get(CSV_URL, timeout=60).content
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        text = body.decode("cp1252")
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
     missing = COLUMNS - {(f or "").strip() for f in reader.fieldnames or []}
     if missing:
@@ -54,11 +76,10 @@ def fetch() -> list[EnforcementAction]:
             raise ValueError(f"Federal Reserve list is cut off in row {n}")
         row = {(k or "").strip(): (v or "").strip() for k, v in raw.items() if k}
         name, day = row["Banking Organization"], _iso(row["Effective Date"])
-        # The action in the list's words, without the asides that name people.
-        action = " ".join(re.sub(r"\([^)]*\)", " ", row["Action"]).split()).rstrip(".")
-        if (row["Individual"] or may_be_a_person(name) or not day or not action
-                or action.lower().startswith("notice")):       # a notice is an accusation
+        if (row["Individual"] or may_be_a_person(name) or not "" < day <= today or not row["Action"]
+                or row["Action"].lower().startswith("notice")):       # a notice is an accusation
             continue
+        action = _action(row["Action"])
         ended = _iso(row["Termination Date"])
         if row["Termination Date"] and not ended:
             raise ValueError(f"Federal Reserve list: unreadable termination date in row {n}")
@@ -69,7 +90,7 @@ def fetch() -> list[EnforcementAction]:
             agency=AGENCY, company_name=name, action_date=day,
             resolution_type="administrative_action", primary_ref=ref,
             description=(f"Terminated {ended} according to the same list. " if ended else "")
-            + action + ".", source_url=link, retrieval_date=date.today().isoformat())
+            + action + ".", source_url=link, retrieval_date=today)
     logger.info("Federal Reserve: %d enforcement actions", len(actions))
     return list(actions.values())
 

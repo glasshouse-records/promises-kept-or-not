@@ -42,7 +42,7 @@ def test_nport_streaming_parser(tmp_path):
 
 def test_fed_csv_mapping(monkeypatch):
     class Resp:
-        text = FED_CSV
+        content = FED_CSV.encode()
     monkeypatch.setattr(fed.http, "get", lambda *a, **k: Resp())
     actions = fed.fetch()
     assert len(actions) == 1

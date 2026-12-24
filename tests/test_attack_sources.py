@@ -42,7 +42,8 @@ HEAD = ("Effective Date,Termination Date,Individual,Individual Affiliation,Banki
 
 
 def _fed(monkeypatch, body, head=HEAD):
-    monkeypatch.setattr(fed.http, "get", lambda *a, **k: SimpleNamespace(text=head + body))
+    monkeypatch.setattr(fed.http, "get", lambda *a, **k: SimpleNamespace(
+        content=(head + body).encode()))
     return fed.fetch()
 
 
@@ -102,7 +103,7 @@ def test_the_banks_own_case_page_is_linked(monkeypatch, url):
 
 
 def _run_fed(conn, monkeypatch, body):
-    monkeypatch.setattr(fed.http, "get", lambda *a, **k: SimpleNamespace(text=HEAD + body))
+    monkeypatch.setattr(fed.http, "get", lambda *a, **k: SimpleNamespace(content=(HEAD + body).encode()))
     monkeypatch.setattr(cli, "_conn", lambda create=False: conn)
     cli.cmd_ingest_enforcement(SimpleNamespace(source="fed"))
 
@@ -431,3 +432,90 @@ def test_an_answer_larger_than_the_limit_is_refused(monkeypatch):
             http.get(url)
     finally:
         server.shutdown()
+
+
+# ---------------------------------------------------------------- found by the second attack
+
+@pytest.mark.parametrize("name", [
+    "Frank B. Holding, Jr.", "John Q. Banks", "Eleanor Bancroft", "Banks, John Q.",
+    "Maria Trusty, former employee of First Bank", "Peter Quarzmann, President, First Bank",
+    "Mr. Peter Trust", "Lee Holding"])
+def test_a_name_that_only_sounds_like_a_bank_is_left_out(monkeypatch, name):
+    assert not _fed(monkeypatch, f'01/02/2020,,,,"{name}",Prohibition,/x.htm,\n')
+
+
+@pytest.mark.parametrize("name", [
+    "BANKFIRST, Sioux Falls, SD", "BankEast, Knoxville, Tennessee", "First Banking Center, Burlington, WI",
+    "Brookline BankBrookline, Massachusetts", "Community Banks of Colorado, Greenwood Village, Colorado",
+    "Countricorp, White Sulphur Springs, Montana", "TransPecos Banks, Pecos, Texas",
+    "Ljubljanska Banka d.d., Ljubljana, Yugoslavia", "Banco Santander, Spain",
+    "Banca Nazionale del Lavoro, Rome, Italy", "U.S. BANCORPMinneapolis, Minnesota", "Midwest Bankcentre, St. Louis, MO",
+    "Oklahoma Capital Bank (formerly known as Freedom Bank of Oklahoma)", "Bank of Forest, Forest, MS",
+    "Greater Southwest Bancshares, Inc., Employee Stock Ownership Plan, Irving, TX", "UBS AG, Zurich"])
+def test_real_names_from_the_list_are_kept(monkeypatch, name):
+    a, = _fed(monkeypatch, f'01/02/2020,,,,"{name}",Order,/x.htm,\n')
+    assert a.company_name == name
+
+
+@pytest.mark.parametrize("action, says", [
+    ("Cease and Desist Order against Peter Quarzmann", "Cease and Desist Order."),
+    ("Civil Money Penalty (Peter (Pete) Quarzmann)", "Civil Money Penalty."),
+    ("Prohibition from Banking (Peter Quarzmann", "Prohibition."),
+    ("Peter Quarzmann", "Enforcement action."),
+    ("Civil Money Penalty,  $54.75 million", "Civil Money Penalty, $54.75 million."),
+    ("Amendment to 4/13/2011 Order to Cease and Desist", "Amendment to 4/13/2011 Order to Cease and Desist."),
+    ("Cease and Desist Order. <a href='/x.htm'>Modification</a> issued on 4/08/2020",
+     "Cease and Desist Order.")])
+def test_only_the_lists_own_action_words_are_repeated(monkeypatch, action, says):
+    a, = _fed(monkeypatch, f'01/02/2020,,,,First Bank,"{action}",/x.htm,\n')
+    assert a.description == says and "Quarz" not in a.primary_ref
+
+
+def test_a_list_read_over_midnight_carries_one_date_and_a_future_order_is_left_out(monkeypatch):
+    days = iter(date(2026, 12, 24) + timedelta(n) for n in range(99))
+
+    class Day(date):
+        today = classmethod(lambda cls: next(days))
+    monkeypatch.setattr(fed, "date", Day)
+    got = _fed(monkeypatch, "".join(f"01/0{n}/2020,,,,First Bank,Order,/x{n}.htm,\n" for n in range(1, 6))
+               + "12/01/2062,,,,First Bank,Order,/y.htm,\n")
+    assert len(got) == 5 and {a.retrieval_date for a in got} == {"2026-12-24"}
+
+
+def test_the_list_is_read_as_utf8(monkeypatch):
+    body = (HEAD + "01/02/2020,,,,Société Générale S.A.,Order,/x.htm,\n").encode()
+    monkeypatch.setattr(fed.http, "get", lambda *a, **k: SimpleNamespace(
+        content=body, text=body.decode("latin-1")))
+    assert fed.fetch()[0].company_name == "Société Générale S.A."
+
+
+def _bank(n, day="2026-06-11", agency="Federal Reserve", form="A"):
+    return ledger.EnforcementAction(
+        agency=agency, company_name=f"Bank {n}", action_date="2020-01-02", retrieval_date=day,
+        resolution_type="administrative_action", primary_ref=f"{form} {n}", description="Order.",
+        source_url="https://www.federalreserve.gov/x.htm")
+
+
+def test_the_guard_counts_every_live_row_not_only_the_newest(conn):
+    ledger.insert_enforcement(conn, [_bank(n) for n in range(100)])
+    ledger.insert_enforcement(conn, [_bank(n, "2026-11-17") for n in range(100, 105)])
+    with pytest.raises(ValueError, match="105 are on file"):
+        ledger.replace_enforcement_list(conn, "Federal Reserve", [_bank(n, "2026-12-24") for n in range(5)])
+
+
+def test_a_list_cannot_shrink_a_little_every_day(conn):
+    left = 100
+    ledger.replace_enforcement_list(conn, "Federal Reserve", [_bank(n) for n in range(left)])
+    with pytest.raises(ValueError, match="are on file"):
+        for day in range(12, 28):
+            left = int(left * 0.92)
+            ledger.replace_enforcement_list(conn, "Federal Reserve",
+                                            [_bank(n, f"2026-06-{day}") for n in range(left)])
+    assert left >= 80
+
+
+def test_a_new_way_of_writing_the_reference_does_not_block_the_list_for_ever(conn):
+    for day, form in (("2026-06-11", "A"), ("2026-06-12", "B"), ("2026-06-13", "B"), ("2026-06-14", "C")):
+        ledger.replace_enforcement_list(conn, "Federal Reserve", [_bank(n, day, form=form) for n in range(50)])
+    assert conn.execute("SELECT COUNT(*) FROM enforcement_actions WHERE "
+                        + ledger.PUBLISHABLE_ENFORCEMENT_SQL).fetchone()[0] == 50

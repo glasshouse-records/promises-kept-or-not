@@ -94,7 +94,7 @@ def _fed(monkeypatch, text):
     from types import SimpleNamespace
 
     from glasshouse.ingest import fed
-    monkeypatch.setattr(fed.http, "get", lambda *a, **k: SimpleNamespace(text=text))
+    monkeypatch.setattr(fed.http, "get", lambda *a, **k: SimpleNamespace(content=(text).encode()))
     return fed.fetch()
 
 

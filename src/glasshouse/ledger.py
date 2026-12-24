@@ -690,12 +690,15 @@ def insert_enforcement(conn: sqlite3.Connection, actions: list[EnforcementAction
 def replace_enforcement_list(conn: sqlite3.Connection, agency: str,
                              actions: list[EnforcementAction]) -> int:
     """Store a source's COMPLETE list of today: what it no longer lists is `withdrawn` (kept,
-    never published). A list that lost more than a tenth of its rows is refused: a cut-off
-    answer would silently take real penalties back. Returns the number of NEW rows."""
-    had = conn.execute("SELECT COUNT(*) FROM enforcement_actions WHERE agency = ? AND "
-                       + PUBLISHABLE_ENFORCEMENT_SQL, (agency,)).fetchone()[0]
-    if len(actions) < 0.9 * had or not actions:
-        raise ValueError(f"{agency}: the list has {len(actions)} rows, {had} are on file. Nothing "
+    never published). A list that holds less than nine tenths of all cases it ever held is
+    refused: a cut-off answer, or one that shrinks a little every day, would silently take real
+    penalties back. Returns the number of NEW rows."""
+    had = conn.execute("SELECT COUNT(DISTINCT company_name || '|' || COALESCE(action_date, '')) FROM "
+                       "enforcement_actions WHERE agency = ? AND source_kind IN ('live', 'withdrawn')",
+                       (agency,)).fetchone()[0]
+    now = len({(a.company_name, a.action_date) for a in actions})
+    if now < 0.9 * had or not actions:
+        raise ValueError(f"{agency}: the list has {now} cases, {had} are on file. Nothing "
                          "was changed; if the source really withdrew them, look at it by hand")
     if {a.agency for a in actions} != {agency}:
         raise ValueError(f"the list is not {agency}'s")
