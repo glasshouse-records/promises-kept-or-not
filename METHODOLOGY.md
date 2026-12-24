@@ -1,81 +1,42 @@
 # Glasshouse Methodology
 
-**Version:** 0.1 (DRAFT — prerequisite for any public claim; no finding may be
-published while this document is marked DRAFT)
-**Last updated:** 2026-06-11
+How the record is made, what counts as what, and where it is weak. Errors found in published
+versions are in [docs/CORRECTIONS.md](docs/CORRECTIONS.md), gaps in
+[docs/KNOWN-GAPS.md](docs/KNOWN-GAPS.md).
 
 ---
 
-## Purpose
+## What is recorded
 
-Glasshouse joins three classes of public primary-source records:
+1. **What managers say:** their published proxy-voting policies, archived in dated versions.
+2. **What their US funds do:** proxy votes (SEC Form N-PX) and holdings (13-F, N-PORT).
+3. **Penalties from two official lists**, see below.
 
-1. **SAY** — institutions' own published commitments (stewardship and proxy
-   voting policies, ESG reports, signatory statuses), snapshotted and
-   versioned.
-2. **DO** — institutions' observable choices: proxy votes (SEC Form N-PX),
-   holdings (13-F, N-PORT).
-3. **DONE** — the documented enforcement record of companies they hold and
-   vote on — and of the institutions themselves.
+Every record carries `source_url` (or `url`) and `retrieval_date`, or belongs to a filing that
+does. The record says what was written and how votes were cast. It cannot say why.
 
-Its output is findings of the form *commitment X (archived DATE) vs. act Y
-(primary ref. Z)*, each fully traceable.
+## Penalties
 
-## Evidence ledger invariants
+Only two lists are published, because they name the penalised organisation themselves and link
+to the case:
 
-Every record in the ledger carries:
+- **Federal Reserve enforcement actions** (the Board's own CSV). Rows that name a person, or
+  that may name one, are left out. A list with changed columns or a cut-off row is refused. An order
+  that has ended says so. Notices that only announce a proceeding are left out.
+- **EPA's enforcement database** (ECHO bulk file), for the companies in `fossil.py`: the
+  defendant's name must equal the company's, the case must be concluded with a penalty. Subsidiaries
+  are not matched to their parents, so this undercounts.
 
-- `source_url` — the public primary source it was retrieved from
-- `retrieval_date` — when it was retrieved
-- `primary_ref` — the agency's own reference number (DOJ press release no.,
-  SEC litigation release no., OFAC entity number, NLRB case no.) where one
-  exists; records without one are flagged by the integrity checker
-- `resolution_type` — the legal character of the action (see below)
+`resolution_type` is `administrative_action` or `civil_violation`. Neither is a criminal
+conviction. A list that suddenly loses more than a tenth of its rows is refused, and a row that
+the authority takes off its list is withdrawn. Until 2026-12 other sources were in the table
+too; they are withdrawn, see CORRECTIONS. Which sources may be published is one closed list in
+the code (`PUBLISHABLE_ENFORCEMENT_SQL`).
 
-Records originating from curated snapshots (hand-verified research imported
-from a predecessor project) are marked `source_kind = curated_snapshot` with
-the snapshot's extraction date, and are scheduled for re-verification against
-live sources before being used in any published claim.
-
-## Resolution types — the legal distinction table
-
-This table is reproduced in every output that references an enforcement
-action. The differences are legally material and are never collapsed.
-
-| Resolution type | Criminal conviction? | Admission of guilt? |
-|---|---|---|
-| **Guilty plea** | Yes | Yes |
-| **DPA** (Deferred Prosecution Agreement) | No — charges dismissed if compliant | No |
-| **NPA** (Non-Prosecution Agreement) | No — no charges filed | No |
-| **Civil settlement** (e.g. SEC) | No (civil only) | Typically no |
-| **Civil violation / board order** (NLRB, EPA, etc.) | No (administrative/civil) | N/A |
-| **Debarment** (World Bank) | No (administrative) | N/A |
-| **Sanction designation** (OFAC) | No (administrative) | N/A |
-| **Expulsion** (UN Global Compact) | No (membership action) | N/A |
-| **Docket / pending matter** | **Allegation only — never reported as a finding** | — |
-
-Records whose resolution type cannot be determined from the primary source
-are stored as `unverified` and quarantined: they cannot appear in any
-published output until a human verifies the primary source (see
-[PENDING_VERIFICATION.md](PENDING_VERIFICATION.md)).
-
-## Finding classes (strongest first)
-
-1. **Commitment ⟷ vote** — the flagship. A vote is an active choice; the
-   "passive index" defense does not apply.
-2. **Vote divergence within one manager** — the same manager's fund families
-   voting opposite ways on an identical proposal (e.g. ESG-branded funds vs.
-   flagship index funds). Validated as a real, recurring pattern (2026-06-10).
-3. **Commitment ⟷ the institution's own enforcement record.**
-4. **Commitment ⟷ silent policy edits** between snapshots.
-5. **Commitment ⟷ holding** — weakest (index alibi exists); still reported,
-   labeled as such.
-
-## The evidence engine (proposal-level; supersedes line-level rates)
+## The evidence engine
 
 `engine.py` builds a derived index (`data/engine.db`, rebuildable, never a
-source of truth) that every investigation now goes through. It differs from
-the say-vs-do analysis described below in three ways, each a correction:
+source of truth) that every question goes through:
 
 - **The unit is the proposal, not the ballot line.** N-PX reports one line per
   fund per ballot item. As of 2026-11-16 (three N-PX seasons, 2024–2026) the ledger's 280,687
@@ -130,9 +91,7 @@ the say-vs-do analysis described below in three ways, each a correction:
   whenever the abstain share of `not_supported` differs by more than 15 points
   between two of them (and one holds at least 30 abstain items): `opposed` is
   then not comparable across the periods. For comparisons over time use
-  non-support. The desk verifier refuses a draft paragraph that cites `opposed`
-  or `opposition_rate` from such a result without the matching `not_supported`
-  or `non_support_rate` claim. `peers` and `director_peers` accept
+  non-support. `peers` and `director_peers` accept
   `institution=` (and `adviser=`) to show one group's row without changing any figure.
   **Say-on-pay is a third indexed category.** `pay_record` covers management items filed under N-PX category SECTION 14A SAY-ON-PAY VOTES (one row per manager and adviser per ballot item, same grouping, `is_duplicate = 0`, `adviser=`, `country=` and `CODING SHIFT` rules as director votes); say-on-pay *frequency* items (1/2/3 years) are not for/against, so they are excluded from every count and reported only as `frequency_items`.
 - **Peer comparison is on identical proposals.** `peers` matches the same
@@ -144,18 +103,25 @@ the say-vs-do analysis described below in three ways, each a correction:
   by", so the true window opens earlier and votes just before a capture are
   attributed to the previous version.
 
-Figures produced by the older line-level modules (`investigate`, `systemic`,
-`detectors`, `casefile`) are NOT comparable to engine figures and should not
-be cited alongside them. The 175 rows in `findings` predate the temporal
-guard — 25 of them pair a vote with a policy version archived after it — and
-all remain `pending`; none is publishable.
+- **What a proposal asked for.** Themes are found by words in the title, and a title can hide its
+  direction. Two rules take items out of every rate: wording that asks to undo or attack the
+  theme ("cease", "rescind", "risks of DEI"), and unclear direction: where at least three
+  managers that usually support the theme voted and fewer than one in five of them voted
+  for it, or where a title both sides have used was not supported by most of them. The rule
+  can leave out a real request; it is meant to. Both cases read `is_rollback` in the engine and
+  `oppositional` in the published tables.
+- **A sentence that is gone from a policy** is looked for in every later archived version of the
+  same document, also reworded. The search compares words, not meaning, so it can miss a rule
+  that was rewritten completely. That is why a text built from it says that the sentence is in none
+  of the later archived versions, and that this does not show that the policy changed.
 
-**Drafts are machine-checked.** An investigating agent files a draft to
-`data/desk/` in which every factual sentence carries a claim (`quote`,
-`absent`, `stat`, `proposal`, `enforcement`). `glasshouse desk verify`
-re-executes each claim against the engine, rejects uncited figures and
-unbacked quotations, and rejects words asserting motive or wrongdoing. A
-verified draft is an unpublished lead; publication remains a human act.
+**Stories.** An AI agent may only pick records; `story.py` writes every sentence from them and
+states which innocent explanations it could rule out (other ballots, small numbers, abstentions,
+another adviser, a different policy in force). It refuses what the record does not carry. A second
+agent tries to refute the text. The firm is asked for its answer. Nothing counts as released
+without the owner's signature on that exact text. How often the program or an agent goes wrong is
+measured on `tests/known_cases.py`, an invented record with innocent cases that look guilty and
+with planted text.
 
 **Which adviser votes.** One institution can hold fund registrants whose
 shares are voted by different advisers under different published policies
@@ -170,8 +136,7 @@ list each as `institution/ADVISER`, every vote tool takes `adviser=` (an
 unknown adviser is refused), and an unscoped answer carries a POOLED ADVISERS
 caveat. Tools that pair policy text with votes (`say_vs_do`) refuse without
 `adviser=` and use only that adviser's documents; `policy_in_force` needs the
-adviser or document. The draft verifier rejects a vote claim about such an
-institution that does not carry the adviser. Registrants with no `adviser_key`
+adviser or document. Registrants with no `adviser_key`
 are "unknown", not assumed to share anyone's policy.
 
 The group is resolved per vote line, not per registrant: a registrant's
@@ -776,7 +741,7 @@ while every SAI says First Trust votes keeps the registrant key. ISS's own guide
 is copyrighted and not archived; the policy archive is First Trust's own text as printed in the ETF V SAI (6 versions in 3
 labels, one per era and one for Exhibit B). The 2026 N-PX/A of four trusts restate every vote with corrected shares, so
 56,909 original lines stay non-duplicate beside the amendment's lines (summing shares for those four filings double-counts;
-see ROADMAP). Ingested N-PX 2024-26: 674,170 non-duplicate votes (44,779 duplicates marked). Not ingested: the closed-end
+see KNOWN-GAPS). Ingested N-PX 2024-26: 674,170 non-duplicate votes (44,779 duplicates marked). Not ingested: the closed-end
 funds, the FT Vest series funds, First Trust's private-credit funds, First Trust Advisors' institutional-manager N-PX and the
 legacy-HTML N-PX before 2024.
 
@@ -788,7 +753,7 @@ the Glass Lewis guidelines and "generally follows" them, and "retains the right,
 Because the policy belongs to VanEck and Glass Lewis only executes it, the trusts are keyed `VANECK` (contrast First Trust,
 whose early SAIs say the adviser adopted ISS's guidelines and are keyed `FIRST_TRUST_ISS`), from the earliest 2021 SAI read.
 The SAI names a sub-adviser only for the China funds, and says only that it places orders, so no series exception is made
-(see ROADMAP). Policy text: Appendix A as printed in the VIP Trust SAI (1 version, unchanged 2021-2026); the Glass Lewis
+(see KNOWN-GAPS). Policy text: Appendix A as printed in the VIP Trust SAI (1 version, unchanged 2021-2026); the Glass Lewis
 guideline book that follows it in each SAI is copyrighted and not archived, and vaneck.com has no US policy page. Ingested
 N-PX 2024-26: 108,669 non-duplicate votes (32,808 duplicates marked, most of them the 2024 ETF Trust N-PX superseded by its
 N-PX/A). Not ingested: VanEck CLO Opportunities Fund, VanEck Associates' institutional-manager N-PX and the legacy-HTML N-PX
@@ -849,97 +814,26 @@ differences that are only typography are declared reprints) and the MacKay Shiel
 ISS's own guidelines are never archived as the manager's. Not ingested: the MacKay muni closed-end funds, NYLIM's and
 IndexIQ Advisors' institutional-manager N-PX and the legacy-HTML N-PX before 2024.
 
-## Say-vs-do analysis (legacy line-level engine)
-
-The engine connects each institution's **commitment (SAY)** to its **voting
-record (DO)** on a theme, as a quantified, cited result. It is an
-investigative *assist*, not an oracle — every output is a quarantined **lead**.
-Precision rules, each enforced in code and tested:
-
-- **Themes** (currently 7: climate, nature, board-diversity, labor-rights,
-  lobbying-disclosure, anti-corruption, human-rights) are matched **lexically**
-  against proposal text and policy text. Lexical matching means cross-theme
-  overlap is possible (a "lobbying alignment with climate goals" proposal hits
-  both) — the proposal text is always shown so a human judges. Researchers can
-  also test **custom keyword** hypotheses.
-- **Binding-commitment guard.** A policy sentence may anchor a claim only if it
-  is real prose (not a PDF table-of-contents / title-case list), the manager is
-  binding *itself* (first-person / fund agent), and it contains an actual
-  commitment verb — not a description of an issue or an expectation of
-  *companies*.
-- **Polarity guard.** Voting AGAINST a proposal is a gap only if the proposal
-  *advances* the theme. Anti-ESG / anti-DEI proposals ("cease/revisit/reconsider
-  DEI", "report on the risks **of** DEI", counter-reports, "risks to
-  beneficiaries" framings) are excluded — voting them down is consistent, not
-  hypocritical.
-- **Temporal alignment.** A vote is compared only to the policy version in force
-  **at or before** the vote date — never a later commitment.
-- **AUM = managed / voting AUM.** Coverage weighting uses the assets a manager
-  actually votes, never balance-sheet, custody, or divested-arm assets.
-- **OFAC SDN name-joins are excluded** from enforcement leads: a sanctions
-  *designation* names who is sanctioned; matching a tracked manager or a held
-  issuer to one by name alone is the documented [Aldar] false-positive class.
-
-## Entity resolution
-
-Join keys in strict priority order:
-
-1. **CUSIP** (exact)
-2. **LEI** (exact; fund-side LEIs from N-PX covers, GLEIF free API)
-3. **CIK** (exact)
-4. **Normalized-name fuzzy match** — token-set similarity with legal-suffix
-   stripping and a length-ratio guard. Threshold 0.85 for any join used in a
-   finding. **Every fuzzy match is logged** (query, candidate, score,
-   accepted/rejected) in the `match_log` table.
-
-Precision is preferred over recall throughout: a false accusation is fatal;
-a missed match is acceptable.
-
-## Data sources (Phase 1)
+## Data sources
 
 | Source | What | Access |
 |---|---|---|
-| SEC EDGAR N-PX | Proxy voting records (vote-level XML exhibits) | Free API, User-Agent required |
-| SEC EDGAR 13-F | Quarterly institutional holdings | Free API |
-| DOJ FCPA related-enforcement pages (a–z) | FCPA corporate resolutions | Free, HTML |
-| OFAC SDN + consolidated list | Sanctions designations | Free bulk CSV |
-| World Bank debarred firms | Procurement debarments | Free API |
-| UN Global Compact | Expelled participants | Free API |
-| SEC EDGAR N-PORT | Monthly mutual-fund portfolios (extends beyond 13-F filers) | Free API |
-| Federal Reserve enforcement actions | The banks' own records (administrative actions, bulk CSV) | Free CSV |
-| EPA ECHO (`case_downloads.zip`) | Environmental enforcement cases (weekly bulk CSV dump) | Free bulk zip |
-| CourtListener / RECAP | Federal dockets — **allegations only, never findings; score zero** | Free API |
-| Curated snapshots (predecessor project, extracted 2026-05-26) | FCPA, SEC fraud, DOJ antitrust, World Bank, NLRB, UNGC | Hand-verified; re-verification required |
+| SEC EDGAR N-PX | Proxy votes | free, contact in the User-Agent |
+| SEC EDGAR 13-F, N-PORT | Holdings | free |
+| SEC EDGAR 485BPOS, N-CEN | Who votes for which fund; policies printed in SAIs | free |
+| Managers' websites, Wayback Machine | Voting policies | free |
+| Federal Reserve, EPA ECHO | Penalties, see above | free |
 
-All sources are free and public. No paid APIs are used anywhere.
+Glasshouse does not imitate a browser or get round a block. Where a site refuses, the record
+says so and stays incomplete.
 
-Source-access notes (probed 2026-06-11): the World Bank debarment API and
-CFPB enforcement pages reject non-browser clients at the CDN; the UNGC
-participants JSON endpoint and the SEC litigation-release RSS URL both moved
-or now serve HTML. Glasshouse does not impersonate browsers to evade CDN
-rules — blocked sources stay on curated snapshots until a sanctioned access
-path (bulk download, official API) is found.
+A captured page is stored as a policy version only if it still looks like that policy. A page
+that shares too little with the archived versions, or an error page, is kept apart for a person
+to look at, because storing it would read as "the policy was withdrawn".
 
-### EPA ECHO parsing notes (added 2026-07-16)
+## Reading the filings
 
-Scope is deliberately narrow, precision-first:
-
-- Only defendants whose **normalized name exactly equals** a company on the
-  hand-verified fossil-fuel list (`fossil.py`). Subsidiaries (e.g. "BP
-  Products North America") do **not** match parents ("BP plc") — parent
-  attribution is a human judgment, so the ingest undercounts rather than
-  guesses.
-- Only **concluded** cases: assessed penalty > 0, a case-status date, and the
-  defendant named in the settlement. This excludes open matters and multi-PRP
-  Superfund pileups where a major appears among dozens of parties with no
-  penalty of its own.
-- Judicial → `civil_violation`; administrative → `administrative_action`;
-  criminal cases are **skipped** (outcome semantics are ambiguous in bulk).
-- `company_name` is the defendant **as filed**; every row carries the ECHO
-  case-report URL and case number. The bulk file is EPA's own weekly dump —
-  no scraping, no keys.
-
-### N-PX parsing notes (validated 2026-06-10)
+### N-PX parsing notes
 
 - Vote tables are separate XML exhibits in the filing directory (65–124 MB),
   namespace `http://www.sec.gov/edgar/document/npxproxy/informationtable`;
@@ -964,7 +858,7 @@ Scope is deliberately narrow, precision-first:
   leans on the management recommendation must first be verified against the
   issuer's proxy statement.
 
-### Legacy N-PX, July 2022 – June 2023 (quarantined; added 2026-11-22)
+### Legacy N-PX, July 2022 – June 2023
 
 Before the XML form (votes from July 2023), N-PX was free text. The 2022-23 year is
 being read from three filer layouts: Broadridge ProxyEdge text, ISS "FORM N-Px REPORT"
@@ -1168,35 +1062,8 @@ both parsers read it.
 - **`retrieval_date`** is the day the filing was parsed into the ledger. The documents
   may have been downloaded earlier into the local cache. The bytes are SEC's, unchanged,
   at the filing's `source_url`.
-- **Quarantine.** Legacy rows are in the ledger but excluded from releases and every
-  analytic read (`ledger.NON_LEGACY_VOTE_SQL`) until a reviewer pass and a hand sample
-  against the source filings support promoting them.
-
-## Scoring — the Concern Index (v0)
-
-For a company's set of resolved enforcement actions:
-
-```
-concern_raw = recidivism × Σ severity(resolution_type) × 0.5^(age_years / 5)
-score       = 100 × (1 − e^(−concern_raw / 20))
-```
-
-- **Severity** (fixed table, anchored to legal weight): guilty plea 10,
-  sanction designation 9, DPA 7, NPA 6, debarment 6, civil settlement 5,
-  civil violation / board order 4, administrative 3, expulsion 2.
-  **Allegations and unverified records score zero** — quarantined data
-  never moves a score.
-- **Recency**: 5-year half-life; undated actions are discounted as if 10
-  years old.
-- **Recidivism**: × (1 + 0.15 × (n − 1)), capped at 2.0.
-- Duplicate-marked rows are excluded before scoring.
-
-Every score is reproducible from the public ledger
-(`glasshouse report concern --company X` prints the full per-action
-breakdown). The index is an analytical summary of public records, not a
-legal finding. **v0 limitation:** no confidence intervals on gapped data
-yet; scores on companies with sparse coverage understate, never overstate,
-because absent records contribute nothing.
+- **What is published.** Lines on which two parsers agree. Lines read by one parser only stay in the
+  working ledger.
 
 ## Limitations
 
@@ -1204,37 +1071,7 @@ because absent records contribute nothing.
   shorts, derivatives, fixed income, and non-US positions are excluded.
 - N-PX reporting periods are annual (July–June), filed by end of August;
   vote data lags the meeting by up to 14 months.
-- Curated snapshot data may be stale; entries are marked and re-verified
-  before use in claims.
-- Fuzzy name matches below threshold are never used in findings.
-- GLEIF's ISIN→LEI mapping is opt-in for LEI issuers and therefore partial
-  (strong for US/EU issuers, sparse elsewhere — e.g. Aldar Properties PJSC's
-  UAE ISIN is unmapped as of 2026-06-11). Issuers without an LEI stay
-  name-only leads.
-- **Even exact normalized-name matches are only leads.** Validated on the
-  first live run (2026-06-11): OFAC's "ALDAR PROPERTIES" (Sudan, SDGT
-  program) normalizes identically to Aldar Properties PJSC (Abu Dhabi-listed
-  developer) — two different companies. A vote×enforcement join becomes
-  finding-grade only with identifier corroboration (CUSIP/LEI/CIK) or human
-  verification of the primary source.
-- An enforcement action against a held company is not evidence that the
-  holder knew of, endorsed, or profited from the conduct. Glasshouse reports
-  the conjunction of documented facts; it does not characterize motive.
-
-## Roadmap
-
-1. **Phase 1 (current):** N-PX ingestion, entity resolution, evidence ledger,
-   first enforcement sources. Public repo.
-2. **Phase 2:** Commitments ledger (scrape + version + Wayback history).
-3. **Phase 3:** Contradiction + diff engines → first 10 vote-contradiction
-   findings published manually. **Demand test:** audience response reviewed
-   before Phase 4 and allowed to re-rank everything after.
-4. **Phase 4:** Interfaces — static site, Datasette, RSS, email digest, MCP.
-5. **Phase 5:** Daily enforcement/news event trigger + alert path.
-6. **Phase 6:** Publicist agent (human-gated approval queue), non-response
-   ledger, fiduciary-channel and coalition drafts.
-7. **Phase 7:** 13-F/N-PORT expansion + first annual awards cycle.
-
-At each phase boundary: ship publicly, post what's new, record the response,
-re-prioritize on distribution evidence — audience signal is a first-class
-input, not vanity metrics.
+- Adviser labels rest on fund documents that AI agents read and cite in `voting_advisers`;
+  see [docs/ACCURACY.md](docs/ACCURACY.md) for what was checked.
+- The title and theme of a proposal are not its full text. Read the proxy statement before drawing
+  a conclusion.

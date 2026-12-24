@@ -1,7 +1,7 @@
 """Engine rate and identity functions, hardened from `scripts/mutate.sh engine-rates`.
 
 Each test pins a rule METHODOLOGY.md or the function's docstring states; the
-surviving mutants they kill are listed in docs/WORKFLOW.md (mutation testing)."""
+surviving mutants they kill are found by scripts/mutate.sh."""
 
 from __future__ import annotations
 

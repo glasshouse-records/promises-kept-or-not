@@ -10,7 +10,7 @@
 # some functions (mutant names look like glasshouse.ledger.x_dedupe_votes__mutmut_7).
 # Prints a summary and the surviving mutants. Local only, never in CI: the
 # targets are the code that decides what a vote/holding is and whether it is
-# counted once (docs/WORKFLOW.md lists them and the triage of the last run).
+# counted once.
 #
 # Why a runner: mutmut 3 copies src/ into mutants/ and must import that
 # mutated copy. This runs it from a dedicated venv (.venv-mutate) holding the
@@ -29,9 +29,8 @@ case "$MOD" in
   dedupe)
     MOD=ledger
     [ "${1:-}" = "--show" ] || set -- 'glasshouse.ledger.x_dedupe_votes*' \
-      'glasshouse.ledger.x__supersede_amended*' 'glasshouse.ledger.x_duplicate_flags_stale*' \
-      'glasshouse.ledger.x_dedupe_enforcement*' "$@"
-    : "${MUTATE_TESTS:=$(grep -lE 'dedupe_votes|_supersede_amended|duplicate_flags_stale|dedupe_enforcement' tests/test_*.py | tr '\n' ' ')}"
+      'glasshouse.ledger.x__supersede_amended*' 'glasshouse.ledger.x_duplicate_flags_stale*' "$@"
+    : "${MUTATE_TESTS:=$(grep -lE 'dedupe_votes|_supersede_amended|duplicate_flags_stale' tests/test_*.py | tr '\n' ' ')}"
     : "${MUTATE_DIR:=${TMPDIR:-/tmp}/glasshouse-mutate/dedupe}" ;;
   engine-rates)
     MOD=engine

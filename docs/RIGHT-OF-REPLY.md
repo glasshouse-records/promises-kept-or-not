@@ -3,7 +3,7 @@
 **Status:** draft written 2026-11-30 for the owner. Nothing here is in force until the
 owner adopts it. Items marked **[OWNER DECIDES]** are open choices, not settled policy.
 
-This policy covers any use of a draft (`data/desk/`) or a finding that names a
+This policy covers any use of a story (`glasshouse story`) that names a
 financial institution. It does not cover the dataset itself. The dataset is a factual
 compilation from public filings and makes no claim about anyone; errors in it go
 through the public "Report a data error" form and [CORRECTIONS.md](CORRECTIONS.md).
@@ -12,15 +12,16 @@ through the public "Report a data error" form and [CORRECTIONS.md](CORRECTIONS.m
 
 Before any finding that names an institution is published, sent to a journalist or
 partner, or used in any way outside this project, that institution is offered the
-chance to respond. A draft that verifies (`glasshouse desk verify`) is still a lead.
-Verification proves that the record says what the draft says. It does not prove that
-the draft has understood the record.
+chance to respond. `glasshouse story request <slug>` prepares the request; the program will not
+finish a story before the answer, or the end of the time allowed, is on file. That a story
+passed its checks proves that the record says what the text says, not that the text has
+understood the record.
 
 ## What is sent
 
 - The specific factual statements about the institution, each with its primary source:
   the SEC filing, the archived policy version and its date, and the quoted sentence.
-  The draft's prose and framing are not sent.
+  The full text is not sent.
 - A plain question: are these facts accurate and complete, and is there context we
   are missing? Examples: a policy exception, a sub-adviser, a vote later corrected by
   an amended filing, or a proposal whose wording we read wrongly.

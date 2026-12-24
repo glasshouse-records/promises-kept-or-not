@@ -12,7 +12,7 @@ cheap guards from silently disappearing:
    irreplaceable stores (the ledger, the captured policy archive, its backups).
 
 The deny rules are a speed bump, not a guarantee — the real protection is an
-off-machine backup (docs/HANDOVER.md). They exist to stop the accidental case.
+off-machine backup (HANDOVER.md). They exist to stop the accidental case.
 """
 
 import json

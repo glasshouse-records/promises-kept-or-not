@@ -40,7 +40,7 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-q"
 
-# Mutation testing: `scripts/mutate.sh <module|preset>` (see docs/WORKFLOW.md).
+# Mutation testing: `scripts/mutate.sh <module|preset>`.
 # It runs mutmut from its own venv (.venv-mutate): mutmut 3.6 crashes under
 # pytest 9 (it reads a private pytest attribute), and leaving glasshouse
 # uninstalled there guarantees the tests import the mutated copy, not the

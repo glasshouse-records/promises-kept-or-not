@@ -82,11 +82,12 @@ Then, if you want each tagged release archived to Zenodo automatically:
 
 ## What stays private regardless
 
-- The operator working ledger (triage, llm_log, outreach drafts, signals).
-- Any finding a human has **not** approved (`findings` ships approved-only).
-- Legacy/unvalidated parsed votes (quarantined out of releases by construction).
+- Withdrawn penalty rows and every source outside the two official lists.
+- Votes read by one parser only.
+- Policy documents (copyright): only dates, links and hashes are published.
+- Stories, drafts and everything in `data/desk/`.
 
-These boundaries are enforced in code (`publish.PUBLIC_TABLES`) and pinned by
+These boundaries are enforced in code (`publish.PUBLIC_TABLES`, `PUBLISHABLE_ENFORCEMENT_SQL`) and pinned by
 tests (`tests/test_release.py`, `tests/test_publish.py`) — not left to this
 checklist.
 

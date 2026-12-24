@@ -22,7 +22,6 @@ DATE=$(date +%F)
 VERSION=$DATE
 OUT=data/annual/$DATE
 LOG=/dev/null
-FAILED_DRAFTS=""
 
 # Print (dry) or execute (run) one command; in run mode its output goes to the step log.
 do_cmd() {
@@ -68,35 +67,6 @@ dedupe_integrity() {
 
 engine() { do_cmd $GH engine build; }
 
-current_drafts() {  # highest -vN per slug in data/desk/*.json, minus *.report.json and superseded/
-  $PY - <<'PY'
-import glob, os, re
-best = {}
-for p in glob.glob("data/desk/*.json"):
-    b = os.path.basename(p)[:-5]
-    if b.endswith(".report"):
-        continue
-    m = re.match(r"(.+)-v(\d+)$", b)
-    slug, n = (m.group(1), int(m.group(2))) if m else (b, 1)
-    if slug not in best or n > best[slug][0]:
-        best[slug] = (n, p)
-for slug in sorted(best):
-    print(best[slug][1])
-PY
-}
-
-desk() {
-  local d drafts
-  drafts=$(current_drafts)
-  if [ -z "$drafts" ]; then echo "  + $GH desk verify: no drafts in data/desk, nothing to verify"; return 0; fi
-  for d in $drafts; do
-    if [ "$MODE" = dry ]; then echo "  + $GH desk verify $d   (failure is listed, run continues)"; continue; fi
-    if ! do_cmd $GH desk verify "$d"; then FAILED_DRAFTS="$FAILED_DRAFTS $d"; echo "DRAFT FAILED: $d" >>"$LOG"; fi
-  done
-  if [ -n "$FAILED_DRAFTS" ]; then echo "drafts failing verification (re-cite later):"; for d in $FAILED_DRAFTS; do echo "  $d"; done; fi
-  return 0
-}
-
 screens() {
   do_cmd $GH screen all --save || return 1
   do_cmd $GH screen diff
@@ -129,9 +99,8 @@ OWNER'S CHECKLIST (nothing below runs by itself)
     Upload those 6 files; remove the previous version's imported files from the draft.
  3. Update the description from .zenodo.json (version $VERSION, new coverage figures).
  4. After the new DOI exists, update DOI references in: README.md, .zenodo.json,
-    docs/PUBLISHING.md, docs/GO-LIVE.md, docs/HANDOVER.md, docs/DATA-PAPER.md,
-    docs/CORRECTIONS.md (grep -rn 'zenodo' README.md docs .zenodo.json).
- 5. Review the screen diff and any failing desk drafts before telling anyone.
+    CITATION.cff, docs/CORRECTIONS.md (grep -rn 'zenodo' README.md docs .zenodo.json).
+ 5. Work through QA_BEFORE_RELEASE.md before you publish anything.
 TXT
 }
 
@@ -140,11 +109,10 @@ step 01 preflight preflight
 step 02 ingest-npx ingest
 step 03 dedupe-integrity dedupe_integrity
 step 04 engine-build engine
-step 05 desk-verify desk
-step 06 screens screens
-step 07 audit audit
-step 08 release release
-[ "$MODE" = dry ] && echo "[09 checklist]"
+step 05 screens screens
+step 06 audit audit
+step 07 release release
+[ "$MODE" = dry ] && echo "[08 checklist]"
 checklist
-[ "$MODE" = run ] && echo "09 checklist: ok"
+[ "$MODE" = run ] && echo "08 checklist: ok"
 exit 0

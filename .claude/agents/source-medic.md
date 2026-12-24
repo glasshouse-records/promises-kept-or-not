@@ -51,8 +51,8 @@ it in your report as a finding and carry on with your actual task.
 
 ## Project conventions you must respect
 
-- Resolution types are legally distinct and validated in code; anything
-  uncertain is `unverified` (quarantined), pending dockets are `allegation`.
+- Penalties come only from the two official lists in `PUBLISHABLE_ENFORCEMENT_SQL`, and never
+  name a person.
 - HTTP goes through `glasshouse.http` (rate-limited, honest User-Agent).
 - Failures degrade gracefully: a broken source must never crash the
   pipeline run, and zero-result runs must log loudly.

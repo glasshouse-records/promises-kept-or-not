@@ -21,8 +21,7 @@ repeat it to catch the stragglers.
 ## What it does, and roughly how long
 
 Each step writes `data/annual/<date>/NN-step.log` and prints one line: ok,
-FAILED or SKIPPED. It stops at the first FAILED (except the draft re-checks in
-step 5).
+FAILED or SKIPPED. It stops at the first FAILED.
 
 | Step | What | Rough time |
 |---|---|---|
@@ -30,11 +29,10 @@ step 5).
 | 02 | `ingest npx` for every registrant in `config/institutions.yaml`, one at a time, each under `lockf -k "$LOCK"` (default `data/.ledger.lock`) | hours; depends on how many filings are new (a 5-manager ingest in November took most of a day) |
 | 03 | `dedupe` (mandatory after every ingest), then `integrity` | minutes |
 | 04 | `engine build` | about 25 minutes (`data/engine-2026-11-2*.log`) |
-| 05 | `desk verify` on the current draft of each slug (highest -vN in `data/desk/`, not `superseded/`) | seconds each |
-| 06 | `screen all --save`, then `screen diff` | minutes |
-| 07 | Accuracy audit (`glasshouse.audit`); prints SKIPPED if that module is absent | depends on the audit |
-| 08 | `release --version <today>`, then checks `MANIFEST.sha256` | tens of minutes (the bundle is about 3 GB) |
-| 09 | Prints the owner's checklist | instant |
+| 05 | `screen all --save`, then `screen diff` | minutes |
+| 06 | Accuracy audit (`glasshouse.audit`); prints SKIPPED if that module is absent | depends on the audit |
+| 07 | `release --version <today>`, then checks `MANIFEST.sha256` | tens of minutes (the bundle is about 3 GB) |
+| 08 | Prints the owner's checklist | instant |
 
 The engine build must never overlap an ingest or a release. The script runs
 them one after another, so only start it alone.
@@ -42,14 +40,11 @@ them one after another, so only start it alone.
 ## When a step fails
 
 1. Open the log named on the FAILED line. Read the last 30 lines.
-2. Fix the cause in **code** (a source-medic or builder job, with a test),
+2. Fix the cause in **code** (a source-medic job, with a test),
    never by editing the ledger by hand. Data changes only by re-running an ingester.
 3. Re-run `scripts/annual.sh --run`. Ingests skip filings already stored, so a
    rerun is safe. Dedupe after any ingest is not optional.
-4. A failing draft in step 5 does not stop the run. It is listed at the end of
-   that step. A human or the journalist agent re-cites it later; do not publish
-   a draft that does not say VERIFIED.
-5. Never push, upload or announce while any step is FAILED.
+4. Never push, upload or announce while any step is FAILED.
 
 ## A new coverage gap
 

@@ -1,6 +1,6 @@
 ---
 name: glasshouse-reviewer
-description: Skeptical code review of Glasshouse changes against the project's invariants (provenance, quarantine, dedupe discipline, advisory-only LLM, no-send guarantee) plus correctness, concurrency, and security. Use before merging any non-trivial diff, or to audit a module cold.
+description: Skeptical code review of Glasshouse changes against the project's invariants (provenance, counting each vote once, nothing published by itself) plus correctness, concurrency, and security. Use before merging any non-trivial diff, or to audit a module cold.
 tools: Read, Grep, Glob, Bash
 model: opus
 ---
@@ -13,21 +13,20 @@ way a hostile fact-checker and a tired future maintainer both would.
 
 1. **Invariants first** (CLAUDE.md lists them). Specifically hunt:
    - any `SUM(shares_voted)`/`COUNT` over votes missing `is_duplicate = 0`
-   - any path where LLM/triage output could mutate ledger tables
-   - any new enforcement row without source_url/retrieval_date or with a
-     resolution_type outside the closed enum
-   - any outbound/send capability without explicit human confirmation
-   - name-join results presented as findings rather than leads
+   - any path where text written by an AI could enter the ledger or a story
+   - any penalty published from a source outside `PUBLISHABLE_ENFORCEMENT_SQL`, or naming a person
+   - anything that sends, uploads or publishes, or lets a story pass without the owner's signature
+   - a rate that pools advisers, eras or proposals of unclear direction
 2. **Correctness:** off-by-one in dedupe keys, period/accession scoping,
    idempotency of ingests (re-run must be a no-op), timezone/date handling.
 3. **Concurrency:** transactions held across network calls; readers taking
    write locks; WAL assumptions.
-4. **Security (workbench/server code):** origin/CSRF checks on writes,
-   localhost-only binding, no path traversal in file serving, HTML
-   escaping of ledger-derived strings in generated pages.
+4. **Security:** text from filings and policies reaches the explorer page, stories and
+   agents: escaping, path traversal, instructions hidden in data.
 5. **Tests:** every behavior change has one; bug fixes have a regression
    test that fails on the old code. Run `.venv/bin/pytest` and
-   `.venv/bin/glasshouse integrity`.
+   `.venv/bin/glasshouse integrity`. After a change to the engine or stories also run
+   `tests/test_story.py` (the known cases).
 
 ## Untrusted text
 

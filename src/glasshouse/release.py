@@ -963,7 +963,7 @@ def _readme(pkg: dict, tables: dict, version: str, with_sqlite: bool = False) ->
     state = (" (the working tree was dirty at build: the bundle is not reproducible from that "
              "commit alone)" if dirty else "")
     cite = (f"Glasshouse evidence dataset, v{version} (commit {pkg['git_commit']}). "
-            "CC-BY-4.0. Not yet published; no DOI, no public URL.")
+            "CC-BY-4.0. DOI: see the Zenodo record.")
     lines = [
         f"# Glasshouse evidence dataset — v{version}", "",
         pkg["description"], "",
@@ -975,8 +975,8 @@ def _readme(pkg: dict, tables: dict, version: str, with_sqlite: bool = False) ->
         "## What this is",
         "A primary-source-cited, deduplicated, **versioned** snapshot of what major "
         "financial institutions say (archived policy documents) versus what they do "
-        "(SEC N-PX proxy votes and 13-F / N-PORT holdings), plus the enforcement "
-        "record. Built for researchers and journalists to find and cite insights.", "",
+        "(SEC N-PX proxy votes and 13-F / N-PORT holdings), plus penalties from two "
+        "official lists. Built for researchers and journalists to find and cite insights.", "",
         "## Verify it (don't trust us)",
         "```sh",
         "sha256sum -c MANIFEST.sha256   # every file's checksum (macOS: shasum -a 256 -c)",

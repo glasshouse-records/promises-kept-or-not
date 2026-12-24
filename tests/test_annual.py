@@ -23,7 +23,7 @@ def _first(lines, needle):
 def test_step_order():
     L = _dry()
     order = [_first(L, n) for n in (
-        "ingest npx", "glasshouse dedupe", "engine build", "desk verify",
+        "ingest npx", "glasshouse dedupe", "engine build",
         "screen all --save", "screen diff", "glasshouse.audit", "release --version")]
     assert order == sorted(order)
     assert _first(L, "glasshouse integrity") > _first(L, "glasshouse dedupe")
@@ -69,5 +69,3 @@ def test_dry_run_lists_every_registrant_without_a_venv(tmp_path):
     keys = yaml.safe_load((ROOT / "config" / "institutions.yaml").read_text())["institutions"]
     assert r.returncode == 0, r.stderr
     assert sum("ingest npx --institution" in x for x in r.stdout.splitlines()) == len(keys)
-    # No drafts here (CI has none): the step must still say what it would do.
-    assert any("desk verify" in x for x in r.stdout.splitlines())

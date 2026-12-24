@@ -1,4 +1,4 @@
-"""Screens over the evidence engine (roadmap 3b-b; spec docs/research/insight-rubric.md).
+"""Screens over the evidence engine .
 
 A screen turns the engine's proposal-level index into ranked LEADS. Nothing here is a
 finding: every candidate goes to the investigative-journalist, the story-reviewer and the owner.
