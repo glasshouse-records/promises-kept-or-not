@@ -36,6 +36,7 @@ import logging
 import re
 import sqlite3
 import statistics
+import time
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -230,6 +231,7 @@ def diff_key(sentence: str) -> str:
 
 READABLE_MIN = 5      # sentences; below this a capture is an empty shell, not a policy
 GAP_DAYS = 450        # managers revise annually; longer than this is a hole in the archive
+SQL_SECONDS, SQL_MAX_BYTES = 20, 2_000_000      # one question by `sql` cannot take the machine
 
 
 def _ballot_key(cusip: str, issuer: str, date: str, desc: str) -> str:
@@ -2811,7 +2813,15 @@ class Engine:
         policy_versions, policy_sentences). For questions no tool covers."""
         if not query.lstrip().lower().startswith(("select", "with")):
             raise ValueError("read-only: SELECT / WITH only")
-        rows = [dict(r) for r in self.db.execute(query).fetchmany(limit)]
+        deadline = time.monotonic() + SQL_SECONDS
+        self.db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, SQL_MAX_BYTES)
+        self.db.set_progress_handler(lambda: time.monotonic() > deadline, 100_000)
+        try:
+            rows = [dict(r) for r in self.db.execute(query).fetchmany(min(max(int(limit), 1), 1000))]
+        except sqlite3.OperationalError as exc:
+            raise ValueError(f"{exc} (a query may run {SQL_SECONDS} seconds)") from exc
+        finally:
+            self.db.set_progress_handler(None, 0)
         return _env("sql", {"query": query}, rows,
                     ["Hand-written SQL bypasses the tools' guards. `proposals` is already "
                      "one row per manager per proposal; do not re-weight by n_lines."])

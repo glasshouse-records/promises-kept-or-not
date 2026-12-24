@@ -417,8 +417,8 @@ def cmd_story(args) -> int:
             steps = story.status(args.slug)
             for name, ok, why in steps:
                 print(f"  [{'ok ' if ok else '...'}] {name:<11} {why}")
-            for flag in story.flags(args.slug):
-                print(f"  look: {flag}")
+            for passage in story.outside_text(args.slug):
+                print(f"  written by others, read it: “{passage}”")
             return 0 if all(s[1] for s in steps) else 1
         elif args.step == "request":
             print(story.request(args.slug))

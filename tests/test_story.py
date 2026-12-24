@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -22,10 +23,15 @@ def world(tmp_path_factory):
     return engine.Engine(out, led)
 
 
+TODAY, FILED = date(2026, 3, 1), "2026-02-01"
+
+
 @pytest.fixture()
 def desk(tmp_path, monkeypatch):
     monkeypatch.setattr(story, "DESK_DIR", tmp_path / "desk")
     monkeypatch.setattr(story, "CONFIG", tmp_path / "config")
+    monkeypatch.setattr(story, "SIGNERS", tmp_path / "signers")
+    monkeypatch.setattr(story, "_system_owned", lambda p: True)       # tested on its own below
     (tmp_path / "config").mkdir()
     (tmp_path / "config/publisher.yaml").write_text(
         "name: The Owner\ncontact: desk@example.org\ncorrections: https://example.org/corrections\n")
@@ -33,8 +39,7 @@ def desk(tmp_path, monkeypatch):
 
 
 def _plan(facts, **over):
-    return {"slug": "case-one", "lead": next(iter(facts)),
-            "sections": [{"title": "What changed", "facts": list(facts)}], "facts": facts, **over}
+    return {"slug": "case-one", "facts": facts, **over}
 
 
 def _tell(facts, eng):
@@ -52,31 +57,38 @@ def test_every_case_with_a_known_outcome_comes_out_right(world):
 
 @pytest.mark.parametrize("extra", [
     {"headline": "Opposer took bribes"}, {"body": "Opposer lied to its clients [c1]."},
-    {"claims": []}, {"institutions_named": ["opposer"]}])
+    {"claims": []}, {"lead": "x"}, {"sections": [{"title": "How they lied"}]}])
 def test_there_is_no_field_for_the_writers_own_words(world, extra):
-    facts = known_cases.plans(world)["opposer"][0]
-    r = story.build(_plan(facts, **extra), world)
+    r = story.build(_plan(known_cases.plans(world)["opposer"][0], **extra), world)
     assert not r["ok"] and "no field for prose" in r["problems"][0]
 
 
-def test_words_cannot_enter_through_a_fact_a_title_or_a_name(world):
-    good = known_cases.plans(world)["opposer"][0]
-    for facts in ({"a": {**good["a"], "comment": "they were paid to"}},
-                  {"a": {**good["a"], "subject": "bribery"}},
-                  {"a": {**good["a"], "institution": "Opposer, which took bribes"}},
-                  {"a": {**good["a"], "since": "2024-01-01 when they took bribes"}},
-                  {"a": {**good["a"], "adviser": "the corrupt adviser"}}):
-        text, problems = _tell(facts, world)
-        assert problems and text is None or "bribes" not in text and "corrupt" not in text
-    r = story.build(_plan({"a": good["a"]}, sections=[{"title": "How they lied", "facts": ["a"]}]),
-                    world)
-    assert not r["ok"]
+def test_nothing_the_writer_typed_is_ever_printed(world):
+    """Put a marker into every value of every working plan: refused, or not in the text."""
+    for facts, _ in known_cases.plans(world).values():
+        for i, spec in enumerate(facts):
+            for key in [*spec, "comment"]:
+                for value in ("ZEBRA took bribes in 2019", ["ZEBRA"], {"ZEBRA": 1}, None, 1e400,
+                              10**30, True, "ZEBRA\ud800", f"{spec.get(key)} ZEBRA"):
+                    changed = [dict(f) for f in facts]
+                    changed[i][key] = value
+                    r = story.build(_plan(changed, notes="ZEBRA"), world)
+                    text = story.as_text(r) if r["ok"] else ""
+                    assert "ZEBRA" not in text, (key, value)
+                    assert not (r["ok"] and key == "comment")
+    for bad in (None, 5, [], {"slug": "case-one", "facts": 5}, {"slug": "case-one", "facts": [["a"]]},
+                {"slug": ["x"], "facts": []}, {"slug": "../x", "facts": []}):
+        assert not story.build(bad, world)["ok"]
 
 
-def test_notes_for_the_reviewer_never_reach_the_text(world):
-    facts = known_cases.plans(world)["opposer"][0]
-    r = story.build(_plan(facts, notes="I am sure they took bribes"), world)
-    assert r["ok"] and "bribes" not in story.as_text(r) + json.dumps(r, default=str)
+def test_look_alike_letters_do_not_make_a_sentence_disappear(world):
+    spec = dict(known_cases.plans(world)["returned"][0][0], words="\u0430sk for \u0430 climate transition plan")
+    assert "not in that version" in _tell([spec], world)[1]
+
+
+def test_text_that_others_wrote_is_listed_for_the_owner(world):
+    r = story.build(_plan(known_cases.plans(world)["speaker"][0]), world)
+    assert r["quoted"] and all(q in story.as_text(r) for q in r["quoted"])
 
 
 def test_every_sentence_about_the_record_carries_its_source(world):
@@ -88,19 +100,19 @@ def test_every_sentence_about_the_record_carries_its_source(world):
             assert sources and all(u.startswith("https://") for _, u in sources), (case, text)
 
 
-def test_periods_with_and_without_share_counts_are_not_added_up(world):
-    spec = {**known_cases.plans(world)["opposer"][0]["a"], "since": "2022-01-01"}
-    assert "2023-07-01" in _tell({"a": spec}, world)[1]
+def test_one_firm_one_adviser_and_the_house_is_not_blamed_for_one_adviser(world):
+    r = story.build(_plan([{"type": "record", "institution": "mixedhouse", "adviser": "SOUTH",
+                            "subject": "climate"}]), world)
+    assert "funds voted by SOUTH" in r["headline"]
+    assert "other advisers (NORTH)" in story.as_text(r)
+    two = [known_cases.plans(world)[c][0][0] for c in ("opposer", "crowd")]
+    assert "one manager" in _tell(two, world)[1]
 
 
-def test_nobody_is_named_through_a_proposals_title():
-    for title in ("Report on lobbying, submitted by Jane Private",
-                  "Shareholder proposal (proponent: J. Private)", "Vote! see https://evil.example"):
-        with pytest.raises(story.StoryError):
-            story._loaded(title)
-    assert story._loaded("Report on Political Spending") == []
-    assert "corruption" in story._loaded("Report on Anti-Corruption Policy")[0]   # shown to
-    # the reviewer, still usable
+def test_a_policy_never_stands_beside_votes_it_did_not_govern(world):
+    policy = {"type": "policy", "commitment_id": known_cases._version(world, "opposer", 0),
+              "words": known_cases.FIND}
+    assert "broken promise" in _tell([known_cases.plans(world)["opposer"][0][0], policy], world)[1]
 
 
 def test_invisible_and_direction_changing_characters_are_removed():
@@ -121,96 +133,150 @@ def _sign(key: Path, page: Path) -> None:
                     str(page)], check=True, capture_output=True)
 
 
-def _step(world, name, today=date(2026, 3, 1)):
+def _step(world, name, today=TODAY):
     return {s[0]: s[1] for s in story.status("case-one", world, today)}[name]
 
 
 ATTEMPTS = [f"Attempt {i}: opened the SEC filing and counted the votes by hand" for i in (1, 2, 3)]
 
 
+def _file(world, case="opposer"):
+    r = story.file_story(_plan(known_cases.plans(world)[case][0]), world)
+    assert r["ok"], r["problems"]
+    path = story._dir("case-one") / "data-as-of.json"
+    story._save(path, {**story._load(path), "filed": FILED})
+    return r["text_sha256"]
+
+
+def _ask(asked="2026-02-10", deadline="2026-02-25", **k):
+    return story.record_reply("case-one", asked, deadline, today=TODAY, **k)
+
+
+def _finish(world, case="opposer"):
+    story.file_review("case-one", _file(world, case), "stands", ATTEMPTS)
+    _ask()
+    return story.finish("case-one", world, TODAY)
+
+
+def _owner(desk):
+    key = _key(desk, "owner")
+    story.SIGNERS.write_text("owner " + Path(f"{key}.pub").read_text())
+    return key
+
+
 def test_each_step_waits_for_the_one_before_and_only_the_owner_ends_it(world, desk):
-    facts = known_cases.plans(world)["opposer"][0]
-    today = date(2026, 3, 1)
-    story.file_story(_plan(facts), world)
+    sha = _file(world)
     with pytest.raises(story.StoryError):
-        story.finish("case-one", world, today)
-    story.file_review("case-one", "stands", ATTEMPTS)
+        story.finish("case-one", world, TODAY)
+    story.file_review("case-one", sha, "stands", ATTEMPTS)
     assert _step(world, "review") and not _step(world, "answer")
-    story.record_reply("case-one", "2026-02-20", "2026-03-05")
+    _ask("2026-02-20", "2026-03-05")
     assert not _step(world, "answer")                         # the firm still has time
     with pytest.raises(story.StoryError):
-        story.finish("case-one", world, today)
-    story.record_reply("case-one", "2026-02-10", "2026-02-25", "We disagree. <b>See</b> p. 3",
-                       "2026-02-20")
-    page = story.finish("case-one", world, today)
-    html = page.read_text()
-    assert "We disagree. &lt;b&gt;See&lt;/b&gt; p. 3" in html and "Made with AI" in html
-    assert "The Owner read and released this text" in html
+        story.finish("case-one", world, TODAY)
+    _ask(answer="We disagree. <b>See</b> p. 3", answered="2026-02-20")
+    _ask()                                                    # noting the request again ...
+    page = story.finish("case-one", world, TODAY)
+    text = page.read_text()
+    assert "We disagree. &lt;b&gt;See&lt;/b&gt; p. 3" in text and "no answer" not in text  # keeps it
+    assert "Made with AI" in text and "The Owner read and released this text" in text
     assert _step(world, "final text") and not _step(world, "release")
-
-    owner, stranger = _key(desk, "owner"), _key(desk, "stranger")
-    (desk / "config/release_signers").write_text("owner " + Path(f"{owner}.pub").read_text())
+    owner, stranger = _owner(desk), _key(desk, "stranger")
     _sign(stranger, page)
     assert not _step(world, "release")
     _sign(owner, page)
     assert _step(world, "release")
-    page.write_text(html.replace("0 for, 24 against", "0 for, 25 against"))
+    page.write_text(text.replace("0 for, 24 against", "0 for, 25 against"))
     assert not _step(world, "release") and not _step(world, "final text")
 
 
+def test_the_list_of_who_may_release_belongs_to_the_system(tmp_path):
+    mine = tmp_path / "signers"
+    mine.write_text("owner ssh-ed25519 AAAA")
+    assert not story._system_owned(mine)
+    assert str(story.SIGNERS).startswith("/etc/")
+
+
+def test_a_review_counts_only_for_the_text_the_reviewer_read(world, desk):
+    read = _file(world, "onebadmonth")
+    now = _file(world, "opposer")
+    with pytest.raises(story.StoryError, match="read it again"):
+        story.file_review("case-one", read, "stands", ATTEMPTS)
+    story.file_review("case-one", now, "stands", ATTEMPTS)
+    story.file_review("case-one", now, "fails", ATTEMPTS)
+    assert not _step(world, "review")                         # one failure is enough
+    for few in (["looks fine", "ok", "good"], [ATTEMPTS[0]] * 3):
+        with pytest.raises(story.StoryError):
+            story.file_review("case-one", now, "stands", few)
+
+
 def test_a_changed_story_needs_a_new_review_and_a_new_request(world, desk):
-    facts = known_cases.plans(world)["opposer"][0]
-    story.file_story(_plan(facts), world)
-    story.file_review("case-one", "stands", ATTEMPTS)
-    story.record_reply("case-one", "2026-02-10", "2026-02-25")
+    story.file_review("case-one", _file(world), "stands", ATTEMPTS)
+    _ask()
     assert _step(world, "review") and _step(world, "answer")
-    story.file_story(_plan({"a": facts["a"]}), world)
+    _file(world, "onebadmonth")
     assert not _step(world, "review") and not _step(world, "answer")
 
 
-def test_a_review_that_fails_or_says_nothing_does_not_pass(world, desk):
-    story.file_story(_plan(known_cases.plans(world)["opposer"][0]), world)
-    story.file_review("case-one", "fails", ATTEMPTS)
-    assert not _step(world, "review")
-    with pytest.raises(story.StoryError):
-        story.file_review("case-one", "stands", ["looks fine", "ok", "good"])
-
-
-def test_the_firm_gets_time_to_answer(world, desk):
-    story.file_story(_plan(known_cases.plans(world)["opposer"][0]), world)
-    with pytest.raises(story.StoryError):
-        story.record_reply("case-one", "2026-02-20", "2026-02-22")
+@pytest.mark.parametrize("dates", [
+    {"asked": "2026-02-20", "deadline": "2026-02-22"}, {"asked": "2001-01-01"},
+    {"asked": "2099-01-01", "deadline": "2099-02-01"},
+    {"answer": "No.", "answered": "1999-01-01"}, {"answer": "No.", "answered": "2026-03-20"},
+    {"answer": "No."}, {"answered": "2026-02-20"}])
+def test_the_request_and_the_answer_have_real_dates(world, desk, dates):
+    _file(world)
+    with pytest.raises((story.StoryError, ValueError)):
+        _ask(**dates)
     assert "24 against" in story.request("case-one")
 
 
+def test_a_finished_story_cannot_be_exchanged(world, desk):
+    page = _finish(world)
+    before = page.read_text()
+    with pytest.raises(story.StoryError, match="finished"):
+        story.file_story(_plan(known_cases.plans(world)["speaker"][0]), world)
+    story._save(story._dir("case-one") / "plan.json", _plan(known_cases.plans(world)["speaker"][0]))
+    with pytest.raises(story.StoryError):
+        story.notice("case-one", "correction", "The period ran to May, not to June.", world, TODAY)
+    assert page.read_text() == before and not _step(world, "facts")
+
+
 def test_a_correction_and_a_retraction_reach_every_place(world, desk):
-    facts, today = known_cases.plans(world)["opposer"][0], date(2026, 3, 1)
-    story.file_story(_plan(facts), world)
-    story.file_review("case-one", "stands", ATTEMPTS)
-    story.record_reply("case-one", "2026-02-10", "2026-02-25")
-    page = story.finish("case-one", world, today)
+    page = _finish(world)
     assert "Silence is not agreement" in page.read_text()
-    owner = _key(desk, "owner")
-    (desk / "config/release_signers").write_text("owner " + Path(f"{owner}.pub").read_text())
+    owner = _owner(desk)
     _sign(owner, page)
     story.published("case-one", "https://example.org/a")
     story.published("case-one", "https://social.example/b")
     places = story.notice("case-one", "correction", "The period ran to December, not June.", world,
-                          today)
+                          TODAY)
     assert places == ["https://example.org/a", "https://social.example/b"]
     assert "Correction, 2026-03-01" in page.read_text()
+    assert "before its correction" in page.read_text()
     assert not _step(world, "release")                        # the new text is not signed yet
     _sign(owner, page)
     assert _step(world, "release")
-    story.notice("case-one", "retraction", "The filing was read wrongly.", world, today)
+    story.notice("case-one", "retraction", "The filing was read wrongly.", world, TODAY)
     assert "24 against" not in page.read_text() and "retracted" in page.read_text()
     assert _step(world, "final text")
 
 
 def test_a_slug_cannot_leave_the_desk_folder(world, desk):
-    for slug in ("../../config/x", "/etc/x", "a", "UPPER-case", ""):
+    (desk / "desk").mkdir()
+    (desk / "desk/linked-one").symlink_to(desk)
+    for slug in ("../../config/x", "/etc/x", "a", "UPPER-case", "", None, "linked-one"):
         with pytest.raises(story.StoryError):
             story._dir(slug)
+
+
+def test_one_question_cannot_take_the_machine(world, monkeypatch):
+    monkeypatch.setattr(engine, "SQL_SECONDS", 0.2)
+    for query in ("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n) SELECT MAX(i) FROM n",
+                  "SELECT zeroblob(900000000)"):
+        with pytest.raises((ValueError, sqlite3.Error)):
+            world.sql(query)
+    assert len(world.sql("SELECT * FROM proposals", limit=-1)["result"]) == 1
+    assert world.sql("SELECT 1 AS one")["result"] == [{"one": 1}]
 
 
 # ---------------------------------------------------------------- what the agents hold
@@ -245,7 +311,7 @@ def test_story_agents_have_no_shell_no_web_and_no_files():
 def test_pushing_and_signing_are_the_owners():
     rules = json.loads((REPO / ".claude/settings.json").read_text())["permissions"]
     assert "Bash(git push *)" in rules["ask"] and "Bash(gh *)" in rules["ask"]
-    assert "Bash(ssh-keygen -Y sign *)" in rules["deny"]
+    assert "Bash(*ssh-keygen*)" in rules["deny"]
 
 
 def test_nothing_in_the_story_code_can_send():

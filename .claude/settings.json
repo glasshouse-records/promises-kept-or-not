@@ -9,7 +9,7 @@
       "Bash(rm -rf ./data*)",
       "Bash(git push --force*)",
       "Bash(git push -f*)",
-      "Bash(ssh-keygen -Y sign *)"
+      "Bash(*ssh-keygen*)"
     ],
     "ask": [
       "Bash(git push *)",

@@ -71,25 +71,25 @@ def make_server(role: str, handle: EngineHandle):
                           ensure_ascii=False)
 
     def story_format() -> str:
-        """The plan format, the fact types and their keys, titles and subjects."""
+        """The plan format, the fact types with their keys, and the subjects."""
         return json.dumps({"about": story.__doc__, "facts": {k: sorted(v) for k, v in
                            story.FACTS.items()}, "optional": sorted(story.OPTIONAL),
-                           "titles": story.TITLES, "subjects": sorted(story.SUBJECTS)})
+                           "subjects": sorted(story.SUBJECTS)})
 
     def read_story(slug: str) -> str:
-        """The exact text of a filed story, its facts and the engine's own caveats."""
-        d = story._dir(slug)
-        report = story._load(d / "report.json")
-        if not report:
-            raise ValueError(f"no story {slug}")
-        plan = story._load(d / "plan.json")
-        return json.dumps({"text": report["text"], "facts": plan["facts"], "flags": report["flags"],
-                           "caveats": report["caveats"]}, ensure_ascii=False)
+        """The exact text of a filed story with its hash, its facts, the passages others wrote
+        (`quoted`) and the engine's own caveats."""
+        text = story._stored(slug)
+        plan = story._load(story._dir(slug) / "plan.json")
+        now = story.build(plan, handle.current())
+        return json.dumps({"text": text, "text_sha256": story.sha(text), "facts": plan["facts"],
+                           "quoted": now["quoted"], "caveats": now["caveats"],
+                           "problems": now["problems"]}, ensure_ascii=False)
 
-    def file_review(slug: str, verdict: str, attempts: list[str]) -> str:
-        """Record your verdict (`stands` or `fails`) on the exact text on file, with at least
-        three attempts to refute it: what you checked and what came out."""
-        return json.dumps(story.file_review(slug, verdict, attempts), ensure_ascii=False)
+    def file_review(slug: str, text_sha256: str, verdict: str, attempts: list[str]) -> str:
+        """Record your verdict (`stands` or `fails`) on the text you read (its `text_sha256`),
+        with at least three attempts to refute it: what you checked and what came out."""
+        return json.dumps(story.file_review(slug, text_sha256, verdict, attempts))
 
     for fn in {"writer": (story_format, file_story), "reviewer": (read_story, file_review)}[role]:
         mcp.tool()(fn)
