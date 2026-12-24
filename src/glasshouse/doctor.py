@@ -12,6 +12,7 @@ import json
 import re
 import sqlite3
 import subprocess
+import sys
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -202,21 +203,12 @@ def backup_health(today: date, data: Path = DATA_DIR) -> list[tuple[str, bool, s
 
 def push_guard_health(clone: Path = Path(".")) -> tuple[bool, str]:
     """Is the guard that keeps the owner's name out of pushes installed, current and not switched off?"""
-    script, fix = clone / "scripts/push_guard.py", "The owner runs `python3 scripts/push_guard.py install`"
-
-    def where(*what: str) -> Path | None:
-        got = subprocess.run(["git", "-C", str(clone), "rev-parse", "--path-format=absolute", *what],
-                             capture_output=True, text=True)
-        return Path(got.stdout.strip()) if got.returncode == 0 else None
-    hook, shared = where("--git-path", "hooks/pre-push"), where("--git-common-dir")
-    copy = shared and shared / "push_guard.py"
-    if not hook or not copy or not script.is_file():
+    inside = subprocess.run(["git", "-C", str(clone), "rev-parse", "--git-dir"], capture_output=True).returncode == 0
+    if not inside or not (clone / "scripts/push_guard.py").is_file():
         return True, "not a clone with a push guard"
-    if not hook.is_file() or "Glasshouse push guard" not in hook.read_text(errors="replace"):
-        return False, f"pushes are not checked for the owner's name. {fix}"
-    if not copy.is_file() or copy.read_bytes() != script.read_bytes():
-        return False, f"the installed push guard is not the one of this version. {fix}"
-    return True, "installed"
+    got = subprocess.run([sys.executable, "scripts/push_guard.py", "fault"], cwd=clone, capture_output=True, text=True)
+    fault = got.stdout.strip() if got.returncode == 0 else "the push guard does not run"
+    return not fault, f"{fault}. The owner runs `python3 scripts/push_guard.py install`" if fault else "installed"
 
 
 def diagnose(conn: sqlite3.Connection) -> dict:

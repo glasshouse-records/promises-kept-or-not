@@ -411,13 +411,21 @@ def record_accepted(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
                              f"doc_label=? AND superseded=0 AND {_DAY_SQL} <= ? ORDER BY {_DAY_SQL} DESC, id DESC "
                              "LIMIT 1", around).fetchone()
         n += record_snapshot(conn, inst_id, label, doc["url"], path.read_bytes(), ctype, retrieval_date=day)
-        back = conn.execute("SELECT MIN(substr(attempted_at, 1, 10)) FROM capture_attempts WHERE institution_id=? AND "
-                            "doc_label=? AND outcome='unchanged' AND substr(attempted_at, 1, 10) > ?",
-                            (inst_id, label, day)).fetchone()[0]
         newer = conn.execute(f"SELECT MIN({_DAY_SQL}) FROM commitments WHERE institution_id=? AND doc_label=? AND "
                              f"superseded=0 AND {_DAY_SQL} > ?", around).fetchone()[0]
-        if back and older and Path(older[1]).is_file() and (not newer or back.replace("-", "") < newer):
-            record_snapshot(conn, inst_id, label, older[0], Path(older[1]).read_bytes(), older[2], retrieval_date=back)
+        now_shown = "accepted"                       # then the two texts as the address showed them in turn
+        for seen, outcome, detail in conn.execute(
+                "SELECT substr(attempted_at, 1, 10), outcome, detail FROM capture_attempts WHERE institution_id=? AND "
+                "doc_label=? AND substr(attempted_at, 1, 10) > ? ORDER BY id", (inst_id, label, day)).fetchall():
+            shown = ("older" if outcome == "unchanged" else
+                     "accepted" if tail.split(".")[0] in (detail or "") else now_shown)
+            if newer and seen.replace("-", "") >= newer or not older or not Path(older[1]).is_file():
+                break
+            if shown != now_shown:
+                now_shown = shown
+                url, body, kind = ((older[0], Path(older[1]).read_bytes(), older[2]) if shown == "older"
+                                   else (doc["url"], path.read_bytes(), ctype))
+                record_snapshot(conn, inst_id, label, url, body, kind, retrieval_date=seen)
         done = COMMITMENTS_DIR / "held-back" / "accepted"
         done.mkdir(exist_ok=True)
         path.replace(done / path.name)
@@ -842,10 +850,12 @@ def purge_error_pages(conn: sqlite3.Connection) -> int:
     the file and the row: ids are never reused, so a published commitment id can
     never point at other text. Returns count."""
     purged = 0
-    for r in conn.execute("SELECT id, content_path, content_type FROM commitments "
+    accepted = {p.name.rsplit("__", 1)[1].split(".")[0]
+                for p in (COMMITMENTS_DIR / "held-back/accepted").glob("*__*")}      # a person has decided
+    for r in conn.execute("SELECT id, content_path, content_type, sha256, text_sha256 FROM commitments "
                           "WHERE superseded=0").fetchall():
         p = Path(r["content_path"])
-        if not p.exists():
+        if not p.exists() or accepted & {r["sha256"][:12], (r["text_sha256"] or "")[:12]}:
             continue
         content = p.read_bytes()
         # A truncated PDF (no %%EOF in its tail) is a failed capture, never a version.

@@ -50,7 +50,7 @@ from .contradictions import (
     proposal_is_oppositional,
 )
 from .http import DATA_DIR
-from .ledger import DB_PATH, NON_LEGACY_VOTE_SQL, iso_meeting_date
+from .ledger import DB_PATH, NON_LEGACY_VOTE_SQL, _thousands_filings, iso_meeting_date
 
 logger = logging.getLogger(__name__)
 
@@ -2011,17 +2011,19 @@ class Engine:
                                    "split_or_unvoted_not_counted": 0,
                                    "mixed_not_counted": 0})
         for key, votes in shared.items():
-            n_for = sum(1 for x in votes.values() if x == "FOR")
-            maj = "FOR" if n_for * 2 > len(votes) else "AGAINST" if n_for * 2 < len(votes) else None
+            known = {e: x for e, x in votes.items() if e.partition("/")[2] not in CATCH_ALL}
             for iid, pos in votes.items():
+                pool = [*(x for e, x in known.items() if e != iid), pos]      # the known managers and this one
+                n_for = pool.count("FOR")
+                maj = "FOR" if n_for * 2 > len(pool) else "AGAINST" if n_for * 2 < len(pool) else None
                 o = out[iid]
                 o["shared_proposals"] += 1
                 o["for"] += pos == "FOR"
                 o["with_majority"] += pos == maj
-                o["alone_against"] += pos == "AGAINST" and n_for == len(votes) - 1
+                o["alone_against"] += pos == "AGAINST" and n_for == len(pool) - 1
                 o["alone_for"] += pos == "FOR" and n_for == 1
                 others = defaultdict(list)          # one voice per firm, however many advisers it has
-                for e, x in votes.items():
+                for e, x in known.items():
                     if e.split("/")[0] != iid.split("/")[0]:
                         others[e.split("/")[0]].append(x == "FOR")
                 if others:
@@ -3075,10 +3077,20 @@ class Engine:
                 {base} AND {sql} GROUP BY f.accession, h.cusip, h.title_class, h.put_call, h.shares_type
                 ORDER BY h.cusip = ? DESC, f.period_of_report DESC, value_usd DESC""",
             (iid, *args, company.strip().upper()))]
+        from . import registry
+        about = registry.load().get(iid) or {}
+        wrong_unit = {r["accession"] for r in rows} & set(_thousands_filings(self.ledger)) if rows else set()
+        for r in rows:
+            if r["accession"] in wrong_unit:
+                r["value_usd"] = None
         return _env("holdings", {"institution": iid, "company": company},
                     {"matching": len(rows), "lines": rows[:50]},
                     ["A 13-F is the report of one legal filer (`filer_cik`). A firm may file several and the record "
                      "may hold only a small one, so never write that the firm holds, bought or sold an amount.",
+                     *([f"The register about this filer: {about.get('display_name')}. {about.get('notes') or ''}"]
+                       if about else []),
+                     *([f"Values of {', '.join(sorted(wrong_unit))} are left out: the filing states thousands."]
+                       if wrong_unit else []),
                      "`amount` is what `title_class`, `shares_type` and `put_call` say it is: shares, the shares an "
                      "option refers to, or the face value of a note (PRN; some filers write SH for notes too). "
                      "Never add lines up. A put gains when the price falls.",

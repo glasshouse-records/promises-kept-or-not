@@ -38,8 +38,9 @@ _ORGANISATION = re.compile(
     r"|corp|corporation|incorporated|inc|company|companies|holdings?|group|financial|limited|capital|credit"
     r"|investments?|plc|ltd|association|savings|trust (?:company|co)|bcci|l\.?l\.?c)\b|& co\b"
     r"|\b(?:n\.a|s\.a|l\.p|a\.g|s\.p\.a)\.?$", re.IGNORECASE)
-_LEGAL_FORM = re.compile(r"\s*(?:inc|incorporated|n\.?a|l\.?l\.?c|l\.?p|ltd|limited|s\.?a|p\.?l\.?c|corp|corporation"
-                         r"|national association|co)\b", re.IGNORECASE)
+# "Co" is a legal form, "CO" is Colorado.
+_LEGAL_FORM = re.compile(r"\s*(?i:inc|incorporated|n\.?a|l\.?l\.?c|l\.?p|ltd|limited|s\.?a|p\.?l\.?c|corp|corporation"
+                         r"|national association|(?-i:Co))\b(?!-)")
 _BANK_NAME = re.compile(r"[A-Za-z]Bank\b|\bBank[A-Z]|\bAG\b")        # EagleBank, BankFirst, Commerzbank AG
 # Names on the real list (read December 2026) that do not say what they are.
 _KNOWN = re.compile(
@@ -47,8 +48,9 @@ _KNOWN = re.compile(
     r"|Cooperatieve Centrale|Florida First City Banks|Lake Shore MHC|Mashreqbank PSC|Midwest Bankcentre"
     r"|Skandinaviska Enskilda|Soci\u00e9t\u00e9 G\u00e9n\u00e9rale|The NorCrown Trust|TransPecos Banks|Turkiye Cumhuriyeti)\b",
     re.IGNORECASE)
-_PERSON = re.compile(r"\b(?:Jr|Sr|Mr|Mrs|Ms|Dr)\b\.?|,\s*(?:an? )?(?i:former|employee of|officer|director"
-                     r"|president|chairman|chief)\b")
+_PERSON = re.compile(r"\b(?:Jr|Sr|Mr|Mrs|Ms|Dr)\b\.?|\b(?i:former|employees?(?! stock)|officers?|directors?|president|chairman"
+                     r"|chief|manager|partner|affiliated part(?:y|ies))\b")
+_TWO_WORDS = re.compile(r"(?!The )[A-Z][a-z]+(?: [A-Z]\.?)? [A-Z][a-z]+")
 # The list's own action words. Anything else in that column can be a person's name.
 _ACTION = re.compile(
     r"(?:Amendment (?:to|of) [\w/ ,]*?\d{4} (?:Office of Thrift Supervision )?)?"
@@ -60,7 +62,10 @@ _ACTION = re.compile(
 def may_be_a_person(name: str) -> bool:
     own, _, rest = name.partition(",")
     form = _LEGAL_FORM.match(rest)
-    own = own.split("(")[0].strip()
+    own = re.split(r"\(| [-\u2013\u2014] ", own)[0].strip()
+    first = own.split(" and ")[0]                # "Jane Doe and Example Bank", not "Wayne Bank and Trust"
+    if first != own and _TWO_WORDS.fullmatch(first) and not _ORGANISATION.search(first):
+        return True
     return bool(_PERSON.search(name)) or not (
         form or _ORGANISATION.search(own) or _BANK_NAME.search(own) or _KNOWN.search(name))
 

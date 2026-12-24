@@ -41,20 +41,6 @@ BIG="'votes','holdings','fund_series','filings','enforcement_actions','dedupe_ru
 
 CHECK="$(mktemp -d)"; trap 'rm -rf "$CHECK" "$ARCH.part" "$DUMP.part" "${MINE:-none}.part"' EXIT
 
-# 1. Policy archive.
-tar -czf "$ARCH.part" -C "$DATA" commitments
-want=$(find "$DATA/commitments" -type f | wc -l | tr -d ' ')
-got=$(tar -tzf "$ARCH.part" | grep -vc '/$' || true)
-[ "$want" = "$got" ] || { echo "FAIL: archive has $got files, expected $want" >&2; exit 1; }
-
-# Every file the ledger names must be in the archive and say what the ledger says it said:
-# unpacked again and compared by content. A count alone sees neither a lost nor a cut file.
-tar -xzf "$ARCH.part" -C "$CHECK"
-sqlite3 -separator '|' "$DB" "SELECT sha256, content_path FROM commitments WHERE content_path != ''" |
-while IFS='|' read -r sha f; do echo "$sha  commitments/${f#*commitments/}"; done > "$CHECK/sums"
-(cd "$CHECK" && shasum -a 256 -c sums 2>/dev/null | grep -v ': OK$' > bad) || true
-rm -rf "$CHECK/commitments"
-
 # Copy files to the other drive, whole or not at all.
 copy_off() {
   [ -d "$DEST" ] || { echo "FAIL: $DEST is not a directory (drive not mounted?)" >&2; exit 1; }
@@ -69,19 +55,52 @@ copy_off() {
   for f in "$@"; do mv "$D/$(basename "$f").part" "$D/$(basename "$f")"; done
 }
 
-# The answers of firms, and the stories with the owner's signatures: they exist only here. A folder
-# may be a link to another disk: what is in it is saved, not the link.
-MINE="$OUT/private-and-stories-$DAY.tgz"; rm -f "$MINE.part"
-only=$(cd "$DATA" && for d in private desk outbox newsroom audit; do [ ! -d "$d" ] || echo "$d"; done)
-# shellcheck disable=SC2086
+# 1. The answers of firms, and the stories with the owner's signatures: they exist only here. First of
+# all, and on their own, so that no fault elsewhere costs them their backup. A folder may be a link to
+# another disk: what is in it is saved. If that disk is missing, the last good archive stays.
+MINE="$OUT/private-and-stories-$DAY.tgz"; rm -f "$MINE.part"; only=""; lost=""
+# shellcheck disable=SC2012
+last=$(ls -t "$OUT"/private-and-stories-*.tgz 2>/dev/null | head -1 || true)
+[ -z "$last" ] || tar -tzf "$last" > "$CHECK/had"
+for d in private desk outbox newsroom audit; do
+  if [ -d "$DATA/$d" ] && [ -n "$(find -L "$DATA/$d" -type f | head -1)" ]; then only="$only $d"
+  elif [ -L "$DATA/$d" ] || { [ -n "$last" ] && grep -q "^$d/.*[^/]$" "$CHECK/had"; }; then lost="$lost $d"; fi
+done
+if [ -n "$lost" ]; then
+  echo "FAIL:$lost: empty or not to be reached, but it held files before. Is its disk connected? The earlier" \
+       "archive stays; if you emptied it yourself, put a small text file into it" >&2
+  MINE="$OUT/INCOMPLETE-private-and-stories-$DAY.tgz"
+fi
 if [ -n "$only" ]; then
+  # shellcheck disable=SC2086
   tar -chzf "$MINE.part" -C "$DATA" $only
   # shellcheck disable=SC2086
   want=$(cd "$DATA" && find -L $only -type f | wc -l | tr -d ' ')
   [ "$want" = "$(tar -tvzf "$MINE.part" | grep -c '^[-h]' || true)" ] || { echo "FAIL: $MINE is not whole" >&2; exit 1; }
+  mv "$MINE.part" "$MINE"
+  if [ -n "$DEST" ] && [ -d "$DEST" ] && [ -z "$lost" ]; then copy_off "$MINE"; fi
+  # the list of an earlier run today names the archive just replaced
+  if [ -z "$lost" ] && [ -f "$OUT/SHA256SUMS-$DAY" ]; then
+    (cd "$OUT" && { grep -v " $(basename "$MINE")$" "SHA256SUMS-$DAY" || true; shasum -a 256 "$(basename "$MINE")"; } > sums.part &&
+     mv sums.part "SHA256SUMS-$DAY")
+  fi
 else MINE=""; fi
 
-# 2. Irreplaceable ledger tables, verified by restoring into a scratch db.
+# 2. Policy archive.
+tar -chzf "$ARCH.part" -C "$DATA" commitments
+want=$(find -L "$DATA/commitments" -type f | wc -l | tr -d ' ')
+got=$(tar -tzf "$ARCH.part" | grep -vc '/$' || true)
+[ "$want" = "$got" ] || { echo "FAIL: archive has $got files, expected $want" >&2; exit 1; }
+
+# Every file the ledger names must be in the archive and say what the ledger says it said:
+# unpacked again and compared by content. A count alone sees neither a lost nor a cut file.
+tar -xzf "$ARCH.part" -C "$CHECK"
+sqlite3 -separator '|' "$DB" "SELECT sha256, content_path FROM commitments WHERE content_path != ''" |
+while IFS='|' read -r sha f; do echo "$sha  commitments/${f#*commitments/}"; done > "$CHECK/sums"
+(cd "$CHECK" && shasum -a 256 -c sums 2>/dev/null | grep -v ': OK$' > bad) || true
+rm -rf "$CHECK/commitments"
+
+# 3. Irreplaceable ledger tables, verified by restoring into a scratch db.
 tables=$(sqlite3 "$DB" \
   "SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ($BIG) AND name NOT LIKE 'sqlite_%'")
 # shellcheck disable=SC2086
@@ -95,18 +114,16 @@ done
 
 if [ -s "$CHECK/bad" ]; then      # save what can be saved, but never as a good backup
   mv "$ARCH.part" "$OUT/INCOMPLETE-$(basename "$ARCH")"; mv "$DUMP.part" "$OUT/INCOMPLETE-$(basename "$DUMP")"
-  [ -z "$MINE" ] || mv "$MINE.part" "$MINE"       # these have nothing to do with the damage
-  [ -z "$MINE" ] || [ -z "$DEST" ] || copy_off "$MINE"
   echo "FAIL: damaged or missing policy file: $(head -3 "$CHECK/bad"). The rest was saved as $OUT/INCOMPLETE-*;" \
        "get the file back from an earlier backup" >&2
   exit 1
 fi
 mv "$ARCH.part" "$ARCH"; mv "$DUMP.part" "$DUMP"
-[ -z "$MINE" ] || mv "$MINE.part" "$MINE"
+[ -z "$lost" ] || exit 1              # said above; this day does not count as backed up
 (cd "$OUT" && shasum -a 256 "$(basename "$ARCH")" "$(basename "$DUMP")" ${MINE:+"$(basename "$MINE")"} > "SHA256SUMS-$DAY")
 echo "ok: $got policy files, $(echo "$tables" | wc -w | tr -d ' ') tables -> $OUT (SHA256SUMS-$DAY)"
 
-# 3. Off-machine copy, verified at the destination.
+# 4. Off-machine copy, verified at the destination.
 if [ -n "$DEST" ]; then
   copy_off "$ARCH" "$DUMP" ${MINE:+"$MINE"} "$OUT/SHA256SUMS-$DAY"
   device() { df -P "$1" | awk 'NR==2{print $1}'; }

@@ -6,7 +6,7 @@
 
 Git calls it before every push. It asks the server what it already has and looks through everything
 else: file contents (binary files too, and what is inside .gz, .zip and Office files; not inside
-pictures and PDFs), file names, commit messages, authors, tags and branch names. It searches for this computer's login, full name and own name, the names and addresses in
+pictures, PDFs, parquet and other packings), file names, commit messages, authors, tags and branch names. It searches for this computer's login, full name and own name, the names and addresses in
 Git's settings for this user, and every line of the private list <git folder>/private-words. A
 full name does not cover the surname alone: add it there, like an old user name. Commits and tags
 must carry the time zone +0000 and no signature: a signing key names its owner. If anything goes wrong while checking, the push is refused.
@@ -45,16 +45,19 @@ def git_dir() -> Path:
 
 def private_words() -> list[str]:
     """Never printed: a refusal names the place, not the word."""
-    words = {getpass.getuser(), pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0],
-             socket.gethostname().split(".")[0]}
+    words = {getpass.getuser(), pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0]}
+    host = socket.gethostname().split(".")[0]
+    if len(host) >= 6 and not re.fullmatch(r"(?i)(i?mac|macbook|laptop|computer|localhost)[a-z0-9-]*", host):
+        words.add(host)
     for key in ("user.name", "user.email"):
         for where in (["--global", "--includes"], []):
             got = subprocess.run(["git", "config", *where, "--get-all", key], capture_output=True, text=True)
             words |= set(got.stdout.splitlines())
+            words |= {w.split("@")[0] for w in got.stdout.splitlines() if len(w.split("@")[0]) >= 6 and "@" in w}
     extra = git_dir() / "private-words"
     if extra.is_file():
         words |= set(extra.read_text().splitlines())
-    public = {"glasshouse", "records@glasshouse.invalid", "root", "runner", "localhost"}
+    public = {"glasshouse", "records@glasshouse.invalid", "root", "runner", "records", "noreply"}
     return sorted(w.strip() for w in words
                   if len(w.strip()) >= 3 and w.strip().lower() not in public)
 
@@ -73,6 +76,11 @@ def spellings(word: str) -> set[bytes]:
     return {w for w in out if len(w) >= 3}
 
 
+# Between a first and a last name: spaces, signs, tags, &nbsp;, an initial.
+_BETWEEN = (rb"(?:&[a-z]{2,6};|&#x?[0-9a-f]{2,5};|<[^<>]{1,60}>|%[0-9a-f]{2}|[^a-z0-9<&%])"
+            rb"{0,12}(?:(?<=[^a-z0-9])[a-z](?:\.\s?|\s))?")
+
+
 def pattern(words: list[str]) -> tuple[re.Pattern, re.Pattern | None]:
     """(what to find anywhere, short words to find only as whole words in text). Any case; first
     and last name in either order, with any or no separator."""
@@ -86,7 +94,7 @@ def pattern(words: list[str]) -> tuple[re.Pattern, re.Pattern | None]:
         sides = [b"(?:" + b"|".join(sorted(map(re.escape, spellings(p)), key=len, reverse=True)) + b")"
                  for p in parts if spellings(p)]
         if len(sides) == len(parts) > 1:
-            long |= {rb"[\s._+%,-]{0,3}".join(s) for s in (sides, [sides[-1], *sides[:-1]])}
+            long |= {_BETWEEN.join(s) for s in (sides, [sides[-1], *sides[:-1]])}
         elif len(parts) > 1:
             long.add(rb"[\s._+%-]{0,3}".join(re.escape(p.encode()) for p in parts))
     return (re.compile(b"|".join(sorted(long)) or b"(?!)", re.IGNORECASE),
@@ -137,6 +145,9 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
 
     def private(text: bytes) -> bool:
         return bool(rx.search(text) or short and b"\0" not in text and short.search(text))
+
+    def tree_names(body: bytes) -> bytes:
+        return re.sub(rb"\0.{20}", b"\n", body, flags=re.DOTALL)
     tips = [sha for _, sha in refs if sha != ZERO]
     out += [f"branch or tag name {i + 1}" for i, (name, sha) in enumerate(refs)
             if sha != ZERO and private(name.encode())]          # a leaked branch can be deleted
@@ -157,22 +168,40 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
         where = f"{kind.decode()} {sha[:10].decode()}"
         if kind == b"blob":
             where = f"file object {sha[:10].decode()}"
-        if private(names.get(sha, b"")) or any(private(x) for x in layers(body)):
+        if private(names.get(sha, b"")) or kind == b"tree" and private(tree_names(body)) or any(private(x) for x in layers(body)):
             out.append(f"{where} contains a private word")
         if kind in (b"commit", b"tag"):
             head = body.split(b"\n\n", 1)[0]
-            zones = re.findall(rb"^(?:author|committer|tagger) .* ([+-]\d{4})$", head, re.M)
+            zones = re.findall(rb"^ ?(?:author|committer|tagger) .* ([+-]\d{4})$", head, re.M)
             if set(zones) - {b"+0000"}:
                 out.append(f"{where} carries a local time zone")
             by_github = re.search(rb"^committer GitHub <noreply@github\.com> ", head, re.M)
-            if (re.search(rb"^gpgsig", head, re.M) or re.search(rb"^-----BEGIN \w+ SIGNATURE", body, re.M)) and not by_github:
+            if re.search(rb"^(?:gpgsig(?:-sha256)? | )?-----BEGIN [A-Z ]+ SIGNATURE", body, re.M) and not by_github:
                 out.append(f"{where} carries a signature, which names its key")
     return out
 
 
+HOOK = ('#!/bin/sh\n# Glasshouse push guard. No guard, no push.\n'
+        'exec python3 "$(git rev-parse --path-format=absolute --git-common-dir)/push_guard.py" hook "$2"\n')
+
+
+def hook_path() -> Path:
+    return Path(git("rev-parse", "--path-format=absolute", "--git-path", "hooks").decode().strip()) / "pre-push"
+
+
+def fault() -> str:
+    """Why a push from this clone would not be checked by this very guard ('' = it would)."""
+    hook, copy = hook_path(), git_dir() / "push_guard.py"
+    if not hook.is_file() or hook.read_text(errors="replace") != HOOK or not os.access(hook, os.X_OK):
+        return "pushes are not checked for the owner's name"
+    if not copy.is_file() or copy.read_bytes() != Path(__file__).read_bytes():
+        return "the installed push guard is not the one of this version"
+    return ""
+
+
 def install() -> None:
     home = git_dir()
-    hook = Path(git("rev-parse", "--path-format=absolute", "--git-path", "hooks").decode().strip()) / "pre-push"
+    hook = hook_path()
     if home not in hook.parents:
         raise SystemExit("NOT installed: Git's setting core.hooksPath makes this clone ignore its own hooks. "
                          "Remove it with: git config --unset core.hooksPath (or --global --unset)")
@@ -180,12 +209,10 @@ def install() -> None:
     # After a change here: install again (`glasshouse doctor` reminds you).
     copy = home / "push_guard.py"
     copy.write_text(Path(__file__).read_text())
-    text = ('#!/bin/sh\n# Glasshouse push guard. No guard, no push.\n'
-            'exec python3 "$(git rev-parse --path-format=absolute --git-common-dir)/push_guard.py" hook "$2"\n')
-    if hook.is_file() and hook.read_text() != text and "Glasshouse push guard" not in hook.read_text():
+    if hook.is_file() and "Glasshouse push guard" not in hook.read_text():
         hook.replace(hook.with_name("pre-push.old"))
     hook.parent.mkdir(exist_ok=True)
-    hook.write_text(text)
+    hook.write_text(HOOK)
     hook.chmod(0o755)
     print(f"installed. {len(private_words())} private words known on this computer. A full name does not cover "
           f"the surname alone: write it, and any old user name, into {home / 'private-words'}, one per line "
@@ -197,6 +224,9 @@ def main(argv: list[str]) -> int:
     if mode == "install":
         install()
         return 0
+    if mode == "fault":
+        print(fault())
+        return 0
     try:
         if mode == "hook":
             lines = [ln.split() for ln in sys.stdin.read().splitlines() if ln.strip()]
@@ -206,6 +236,9 @@ def main(argv: list[str]) -> int:
             refs = [(git("rev-parse", "--abbrev-ref", "HEAD").decode().strip(),
                      git("rev-parse", "HEAD").decode().strip())]
             remote = "origin"
+            if off := fault():
+                print(f"push guard: {off}. Run: python3 scripts/push_guard.py install", file=sys.stderr)
+                return 1
         found = problems(refs, private_words(), remote)
     except Exception as exc:                       # an unchecked push is a refused push
         found = [f"the check itself failed ({type(exc).__name__})"]

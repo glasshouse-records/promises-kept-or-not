@@ -44,6 +44,7 @@ SAMPLE_COLS = ["stratum", "seed", "frame_size", "vote_id", "accession", "source_
                "issuer_name", "cusip", "meeting_date", "vote_description", "vote_series",
                "how_voted", "shares_voted", "management_recommendation", "legacy_format",
                "proposal_number"]
+VERDICTS = {"CORRECT", "INCORRECT", "UNSUPPORTED", "UNCHECKED"}      # what a reviewer may write into labels.csv
 CATCH_ALL_KEYS = {None, "", "unlabelled", "UNDATED", "UNRESOLVED", "EXTERNAL"}
 
 
@@ -380,8 +381,12 @@ def cmd_check(a) -> None:
     if count["MISMATCH"] or count["NOT_FOUND"]:
         raise SystemExit(f"{count['MISMATCH'] + count['NOT_FOUND']} sampled lines do not match their filing: read "
                          f"{d / 'results.csv'} and find the rule that is wrong")
-    if count["UNCHECKED"] > 0.05 * len(results):
-        raise SystemExit(f"{count['UNCHECKED']} of {len(results)} filings could not be read: run the check again")
+    if not results:
+        raise SystemExit("the sample is empty: nothing was checked")
+    for stratum in sorted({r["stratum"] for r in results}):
+        rs = [r["status"] == "UNCHECKED" for r in results if r["stratum"] == stratum]
+        if sum(rs) > 0.05 * len(rs):
+            raise SystemExit(f"{sum(rs)} of {len(rs)} {stratum} lines could not be checked: run the check again")
 
 
 # ── exact interval + summary ─────────────────────────────────────────────────
@@ -442,8 +447,10 @@ def build_summary(d: Path) -> dict:
     if lp.exists():
         verdicts = [r["verdict"].strip().upper() for r in csv.DictReader(open(lp, newline=""))
                     if r["verdict"].strip()]
+        if odd := sorted(set(verdicts) - VERDICTS):
+            raise SystemExit(f"{lp}: a verdict is one of {', '.join(sorted(VERDICTS))}, not {odd[0][:40]!r}")
         judged = [v for v in verdicts if v != "UNCHECKED"]   # no evidence read: not in denominator
-        wrong = sum(v in ("INCORRECT", "WRONG", "NO") for v in judged)
+        wrong = sum(v == "INCORRECT" for v in judged)
         unsup = sum(v == "UNSUPPORTED" for v in judged)     # evidence silent: never a pass
         if judged:
             out["strata"]["attribution"] = {
@@ -451,7 +458,7 @@ def build_summary(d: Path) -> dict:
                 "unchecked": len(verdicts) - len(judged), "error_rate": wrong / len(judged),
                 "upper_95": clopper_pearson_upper(wrong, len(judged)),
                 "upper_95_strict": clopper_pearson_upper(wrong + unsup, len(judged)),
-                "check": "human reviewer judged the cited evidence"}
+                "check": "a reviewer (a person or an AI agent) judged the cited evidence"}
     return out
 
 
@@ -479,7 +486,7 @@ def render_accuracy(s: dict, dir_name: str) -> str:
     judged = s["strata"].get("attribution", {}).get("checked", 0)
     labels_sentence = (
         f"Separately, {sz['labels']} adviser attributions (\"this line belongs to adviser group X\") were sampled; "
-        + (f"for {judged} of the {sz['labels']} a reviewer judged the evidence the registry cites." if judged else
+        + (f"for {judged} of the {sz['labels']} a reviewer (a person or an AI agent) judged the evidence the registry cites." if judged else
            "nobody has judged them, so nothing is claimed about their accuracy.")
         if sz.get("labels") else
         "Adviser attributions (which voting adviser a line belongs to) were not sampled in this run.")

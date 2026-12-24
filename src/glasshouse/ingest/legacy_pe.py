@@ -25,7 +25,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from .. import http
+from .. import http, ledger
 from . import legacy_pe_blocks, legacy_pe_lines
 from .edgar import Filing, filing_directory
 
@@ -509,6 +509,7 @@ def record_filing(conn: sqlite3.Connection, filing: Filing, institution_id: str 
         prior = conn.execute("SELECT report_type FROM filings WHERE accession = ?",
                              (acc,)).fetchone()
         if prior:
+            ledger.unvouch(conn, acc)
             conn.execute("DELETE FROM votes WHERE accession = ? AND legacy_format IS NOT NULL",
                          (acc,))
             if prior[0] == "LEGACY_PARSED":   # the old single-parser reading, never released

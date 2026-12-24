@@ -231,11 +231,12 @@ def test_a_draft_page_is_not_prepared_for_publication(repo):
 
 def test_the_computers_own_name_never_leaves(repo, monkeypatch):
     work, run, _ = repo
-    host = subprocess.run(["hostname"], capture_output=True, text=True).stdout.strip()
     monkeypatch.setattr(guard.socket, "gethostname", lambda: "Quillons-Laptop.local")
     monkeypatch.chdir(work)
     assert "Quillons-Laptop" in guard.private_words()
-    assert not {"localhost", "local"} & set(guard.private_words()), host
+    for common in ("Mac", "mini", "MacBook-Pro.local", "localhost"):          # would block ordinary texts
+        monkeypatch.setattr(guard.socket, "gethostname", lambda c=common: c)
+        assert common.split(".")[0] not in guard.private_words()
 
 
 def test_a_leaked_branch_can_be_deleted(repo):
@@ -277,3 +278,25 @@ def test_only_the_files_of_the_page_are_published(repo, tmp_path):
         (folder / name).unlink()
     (folder / "vendor").symlink_to(tmp_path)
     assert run("sh", "scripts/commit_page.sh").returncode != 0
+
+
+@pytest.mark.parametrize("text", ["Quillon\u00a0Zebrafinch", "Quillon&nbsp;Zebrafinch", "Quillon B. Zebrafinch",
+    "Quillon\n        Zebrafinch", '"Quillon","Zebrafinch"', "Quillon / Zebrafinch", "Quillon \u2013 Zebrafinch",
+    "<b>Quillon</b> <i>Zebrafinch</i>", "Zebrafinch, Quillon"])
+def test_a_name_in_two_parts_is_found(text):
+    assert guard.pattern([SECRET])[0].search(text.encode())
+
+
+@pytest.mark.parametrize("text", ["Quillon went out. A Zebrafinch sang.", "Quillon is a name, Zebrafinch a bird"])
+def test_two_words_of_a_sentence_are_no_name(text):
+    assert not guard.pattern([SECRET])[0].search(text.encode())
+
+
+def test_a_renamed_file_with_a_short_word_stays(repo):
+    work, run, _ = repo
+    (work / "a.txt").write_text("innocent")
+    _commit(run)
+    assert run("git", "push", "origin", "main").returncode == 0
+    run("git", "mv", "a.txt", "Liu.txt", check=True)
+    _commit(run)
+    assert run("git", "push", "origin", "main").returncode != 0

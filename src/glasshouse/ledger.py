@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from .http import DATA_DIR
+from .http import DATA_DIR, SourceError
 
 DB_PATH = DATA_DIR / "glasshouse.db"
 
@@ -600,12 +600,17 @@ def correct_13f_units(conn: sqlite3.Connection) -> list[str]:
     return done
 
 
-def forget_filing(conn: sqlite3.Connection, accession: str) -> None:
-    """Remove a filing so that it can be read again; the caller commits. When it holds the newest votes
+def unvouch(conn: sqlite3.Connection, accession: str) -> None:
+    """Call before the votes of a filing are deleted to be read again. When they are the newest ones
     their ids are given out anew, so the last dedupe run no longer vouches for them."""
     first, last = conn.execute("SELECT MIN(id), MAX(id) FROM votes WHERE accession = ?", (accession,)).fetchone()
     if last and last == conn.execute("SELECT MAX(id) FROM votes").fetchone()[0]:
         conn.execute("UPDATE dedupe_runs SET max_vote_id = ? WHERE max_vote_id >= ?", (first - 1, first))
+
+
+def forget_filing(conn: sqlite3.Connection, accession: str) -> None:
+    """Remove a filing so that it can be read again; the caller commits."""
+    unvouch(conn, accession)
     for table in ("votes", "fund_series", "filings"):
         conn.execute(f"DELETE FROM {table} WHERE accession = ?", (accession,))
 
@@ -741,10 +746,10 @@ def replace_enforcement_list(conn: sqlite3.Connection, agency: str,
                        (agency,)).fetchone()[0]
     now = len({(a.company_name, a.action_date) for a in actions})
     if had - now > max(5, had // 10) or not actions:
-        raise ValueError(f"{agency}: the list has {now} cases, {had} are on file. Nothing "
+        raise SourceError(f"{agency}: the list has {now} cases, {had} are on file. Nothing "
                          "was changed; if the source really withdrew them, look at it by hand")
     if {a.agency for a in actions} != {agency}:
-        raise ValueError(f"the list is not {agency}'s")
+        raise SourceError(f"the list is not {agency}'s")
     listed = "agency = ? AND source_kind = 'live'"
     before = conn.execute(f"SELECT COUNT(*) FROM enforcement_actions WHERE {listed}", (agency,)).fetchone()[0]
     conn.execute(f"UPDATE enforcement_actions SET source_kind = 'withdrawn' WHERE {listed}", (agency,))
