@@ -161,6 +161,10 @@ CREATE TABLE policy_sentences (
     commitment_id INTEGER, institution_id TEXT, seq INTEGER, text TEXT, norm TEXT
 );
 CREATE INDEX ix_s_commit ON policy_sentences(commitment_id);
+CREATE TABLE policy_fragments (      -- pieces too short to be a policy_sentences row: headings, page
+    commitment_id INTEGER, before_seq INTEGER, text TEXT,     -- numbers, and "Not in the US."
+    PRIMARY KEY (commitment_id, before_seq)
+);
 CREATE VIRTUAL TABLE policy_fts USING fts5(text, content='');
 """
 
@@ -202,11 +206,17 @@ def _cut(piece: str) -> list[str]:
 
 
 def sentences(text: str) -> list[str]:
-    """Policy text as sentences of SENT_MIN..SENT_MAX characters. A chunk over the
-    maximum is split, never dropped: at bullets first (packed back up to the maximum),
-    then at whitespace with overlap. Absence checks rely on no wording being lost."""
+    return split_text(text)[0]
+
+
+def split_text(text: str) -> tuple[list[str], dict[int, str]]:
+    """(sentences of SENT_MIN..SENT_MAX characters, {i: the shorter pieces before sentence i}).
+    A chunk over the maximum is split, never dropped: at bullets first (packed back up to the
+    maximum), then at whitespace with overlap. Absence checks and quotations rely on no wording
+    being lost: "This no longer applies." is short and turns the sentence before it round."""
     flat = _WS.sub(" ", (text or "").translate(_TRANS)).strip()
     out: list[str] = []
+    short: dict[int, str] = {}
     for chunk in _SPLIT.split(flat):
         chunk = chunk.strip()
         if len(chunk) <= SENT_MAX:
@@ -220,8 +230,12 @@ def sentences(text: str) -> list[str]:
                 cur = f"{cur} {soft}" if cur else soft
             pieces.append(cur)
             pieces = [q for p in pieces for q in (_cut(p) if len(p) > SENT_MAX else [p])]
-        out.extend(p for p in pieces if len(p) >= SENT_MIN)
-    return out
+        for p in pieces:
+            if len(p) >= SENT_MIN:
+                out.append(p)
+            elif p:
+                short[len(out)] = f"{short.get(len(out), '')} {p}".strip()
+    return out, short
 
 
 def diff_key(sentence: str) -> str:
@@ -1179,7 +1193,9 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
             continue
         latest[doc] = ident
         n_versions += 1
-        sents = sentences(text)
+        sents, short = split_text(text)
+        eng.executemany("INSERT INTO policy_fragments VALUES (?,?,?)",
+                        [(c["id"], n, t) for n, t in short.items()])
         wb = c["wayback_timestamp"] or ""
         captured = (f"{wb[:4]}-{wb[4:6]}-{wb[6:8]}" if wb
                     else (c["public_by"] or c["retrieval_date"][:10]))
@@ -1220,6 +1236,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         "policy_sentences": sid,
         "ledger_max_vote_id": led.execute("SELECT MAX(id) FROM votes").fetchone()[0],
         "source_state": source_state(led),
+        "rules": rules_sha(),
         **({"restored_from": restored["source"][len("restore:"):]} if restored else {}),
     }
     eng.executemany("INSERT INTO meta VALUES (?,?)", [(k, str(v)) for k, v in stats.items()])
@@ -1235,7 +1252,6 @@ def source_state(led: sqlite3.Connection) -> str:
     of the ledger, the register of managers and this code. An edit in place (a corrected
     unit, a new duplicate flag, a better rule) leaves the highest vote id as it was, so the
     id alone calls an outdated index current."""
-    from .registry import CONFIG_PATH
     h = hashlib.sha256()
     for sql in (
             "SELECT how_voted, is_duplicate, legacy_format, COUNT(*), SUM(id), "
@@ -1244,7 +1260,14 @@ def source_state(led: sqlite3.Connection) -> str:
             "SELECT id, institution_id, doc_label, text_sha256 FROM commitments WHERE superseded = 0 ORDER BY 1"):
         for row in led.execute(sql):
             h.update(repr(tuple(row)).encode())
-    here = Path(__file__).parent
+    h.update(rules_sha().encode())
+    return h.hexdigest()
+
+
+def rules_sha() -> str:
+    """Fingerprint of what decides how a vote is counted: this code and the register of managers."""
+    from .registry import CONFIG_PATH
+    here, h = Path(__file__).parent, hashlib.sha256()
     for f in (CONFIG_PATH, here / "engine.py", here / "contradictions.py"):
         h.update(Path(f).read_bytes())
     return h.hexdigest()
@@ -1968,11 +1991,14 @@ class Engine:
                 o["with_majority"] += pos == maj
                 o["alone_against"] += pos == "AGAINST" and n_for == len(votes) - 1
                 o["alone_for"] += pos == "FOR" and n_for == 1
-                others = {e: x for e, x in votes.items() if e.split("/")[0] != iid.split("/")[0]}
+                others = defaultdict(list)          # one voice per firm, however many advisers it has
+                for e, x in votes.items():
+                    if e.split("/")[0] != iid.split("/")[0]:
+                        others[e.split("/")[0]].append(x == "FOR")
                 if others:
-                    same[iid]["rates"].append(
-                        sum(1 for x in others.values() if x == "FOR") / len(others))
-                    same[iid]["managers"] |= {e.split("/")[0] for e in others}
+                    same[iid]["rates"].append(statistics.fmean(
+                        statistics.fmean(v) for v in others.values()))
+                    same[iid]["managers"] |= set(others)
             for iid, n in undecided.get(key, {}).items():
                 out[iid]["split_or_unvoted_not_counted"] += n
             for iid, n in mixed.get(key, {}).items():
@@ -1980,7 +2006,7 @@ class Engine:
         for iid, o in out.items():
             rates = same[iid]["rates"]
             # the only comparison over identical proposals: how the others voted on exactly
-            # the proposals this manager voted on, averaged per proposal
+            # the proposals this manager voted on, averaged per proposal, each firm once
             o["others_on_same_proposals"] = {
                 "proposals": len(rates), "managers": len(same[iid]["managers"]),
                 "support_rate": round(sum(rates) / len(rates), 4) if rates else None}
@@ -3012,6 +3038,17 @@ class Engine:
                      "a holding alone says nothing about the manager's view."])
 
     # -- 6. checking
+    def policy_pieces(self, commitment_id: int) -> list[str]:
+        """The whole text of one version in order, its short pieces included. Item 2i + 1 is
+        sentence i, item 2i whatever short text stands before it ("" if none)."""
+        short = {r[0]: r[1] for r in self.db.execute(
+            "SELECT before_seq, text FROM policy_fragments WHERE commitment_id=?", (commitment_id,))}
+        out = []
+        for seq, text in self.db.execute("SELECT seq, text FROM policy_sentences WHERE "
+                                         "commitment_id=? ORDER BY seq", (commitment_id,)):
+            out += [short.get(seq, ""), text]
+        return [*out, short.get(len(out) // 2, "")]
+
     def verify_quote(self, commitment_id: int, text: str) -> dict:
         """Is this exact wording in that archived version? Whitespace and
         typographic quotes are normalised; nothing else is forgiven."""
@@ -3019,9 +3056,7 @@ class Engine:
                             (commitment_id,)).fetchone()
         if not v:
             raise ValueError(f"no policy version {commitment_id}")
-        body = " ".join(r["norm"] for r in self.db.execute(
-            "SELECT norm FROM policy_sentences WHERE commitment_id=? ORDER BY seq",
-            (commitment_id,)))
+        body = norm(" ".join(self.policy_pieces(commitment_id)))
         return _env("verify_quote", {"commitment_id": commitment_id, "text": text},
                     {"present": norm(text) in body, "version": dict(v)}, [])
 

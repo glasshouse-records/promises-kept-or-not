@@ -78,12 +78,18 @@ def make_server(role: str, handle: EngineHandle):
 
     def read_story(slug: str) -> str:
         """The exact text of a filed story with its hash, its facts, the passages others wrote
-        (`quoted`) and the engine's own caveats."""
+        (`quoted`), the engine's own caveats, the titles of all counted votes (`titles`: a story
+        fails if some are about something else), how many questions the writer asked first, and what
+        reviewers already refuted about this manager (`refuted_before`)."""
         text = story._stored(slug)
         plan = story._load(story._dir(slug) / "plan.json")
         now = story.build(plan, handle.current())
         return json.dumps({"text": text, "text_sha256": story.sha(text), "facts": plan["facts"],
-                           "quoted": now["quoted"], "caveats": now["caveats"],
+                           "quoted": now["quoted"], "caveats": now["caveats"], "titles": now["titles"],
+                           "queries_before_filing": story._load(
+                               story._dir(slug) / "data-as-of.json")["queries"],
+                           "refuted_before": [r for i in now["institutions"]
+                                              for r in story.rejected_before(i)],
                            "problems": now["problems"]}, ensure_ascii=False)
 
     def file_review(slug: str, text_sha256: str, verdict: str, attempts: list[str]) -> str:

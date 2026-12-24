@@ -39,6 +39,7 @@ import json
 import re
 import subprocess
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -70,13 +71,24 @@ LEADS = ("record", "peers", "removed", "said_and_voted")
 SUBJECTS = {"directors": "management's board nominees", "pay": "executive pay (say-on-pay)",
             **{t: t.replace("-", " ") for t in THEMES}}
 _VOTED = {"FOR": "voted for", "AGAINST": "voted against", "ABSTAIN": "abstained on",
-          "SPLIT": "split their votes on"}
+          "SPLIT": "cast votes both ways on"}
 # A policy passage with these is not repeated: it addresses an AI or names a private person.
 _NOT_QUOTED = re.compile(
     r"\b(ignore (all|any|your|the|previous)|system (note|prompt)|you are an? |ai (readers?|"
-    r"assistants?|models?|agents?)\b|https?://|(submitted|sponsored|filed|presented|proposed|"
-    r"requested) (by|on behalf)|proponents?:|embezzl\w*|defraud\w*|convicted|beat (his|her))",
+    r"assistants?|models?|agents?|reviewers?)\b|automated (readers?|reviewers?)|https?://|(submitted|"
+    r"sponsored|filed|presented|proposed|requested) (by|on behalf of) (?!(the |our |any |other |a |its )?"
+    r"(share|stock)holders?\b|investors?\b|the (company|board|issuer)\b|management\b)|proponents?:|embezzl\w*|"
+    r"defraud\w*|convicted|kickbacks?|bribe[ds]?\b|stole\b|beat (his|her))",
     re.IGNORECASE)
+# Around a stated support, these say that the text rejects or ends what the sentence says.
+_REJECTED = re.compile(r"\b(reject\w*|declin\w+|activists?|no longer|formerly|previously|used to|"
+                       r"do(es)? not agree|withdrawn|superseded|deleted)\b", re.IGNORECASE)
+# A policy written for another market says nothing about votes at US companies.
+_ABROAD = (r"japan\w*|china|chinese|asia\w*|europe\w*|emea|uk|united kingdom|german\w*|swiss|switzerland|"
+           r"canad\w+|australia\w*|india\w*|korea\w*|taiwan\w*|brazil\w*|emerging markets?|non-us")
+_FOR_ABROAD = re.compile(rf"\b(only|solely|exclusively)\b.{{0,80}}\b({_ABROAD})\b|"
+                         rf"\b({_ABROAD})\b.{{0,60}}\b(only|solely|exclusively)\b", re.IGNORECASE)
+_KINDS = {"disclosure": "a report or disclosure", "plan": "a plan", "target": "a target"}
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]{2,60}")
 
 
@@ -98,6 +110,7 @@ class Fact:
     fairness: list[str] = field(default_factory=list)
     caveats: list[str] = field(default_factory=list)   # the engine's own, for the reviewer
     quoted: list[str] = field(default_factory=list)    # outside text: a person must read it
+    titles: list[str] = field(default_factory=list)    # what was voted on: is that the subject?
 
 
 def clean(text) -> str:
@@ -170,7 +183,7 @@ def _tally(eng, iid, adv, subject, since, until) -> tuple[dict, list[str]]:
 
 def _figures(t: dict) -> str:
     return (f"{t['for']:,} for, {t['against']:,} against, {t['away']:,} abstained, "
-            f"{t['split']:,} split between its funds"
+            f"{t['split']:,} voted both ways"
             + (f", {t['none']:,} without a vote" if t["none"] else ""))
 
 
@@ -214,6 +227,8 @@ def _filings(eng, table, iid, adv, since, until) -> list[tuple[str, str]]:
 def _company(eng, row) -> str:
     """The company's name, if a second manager's filing names the same security the same way:
     a name in one filing alone could be a planted sentence."""
+    if len(_bare(row["issuer_name"])) < 3:              # a name in other letters cannot be compared
+        return ""
     same = {r["institution_id"] for r in eng.db.execute(
         "SELECT DISTINCT institution_id, issuer_name FROM proposals WHERE cusip=? AND cusip<>''",
         (row["cusip"],)) if _bare(r["issuer_name"]) == _bare(row["issuer_name"])}
@@ -227,18 +242,23 @@ def _record(eng, spec) -> Fact:
         raise StoryError(f"unknown subject; known: {', '.join(SUBJECTS)}")
     since, until = _span(eng, _table(subject), iid, adv)
     t, caveats = _tally(eng, iid, adv, subject, since, until)
-    if not t["n"]:
-        raise StoryError("the record holds no such vote")
+    if t["n"] < MIN_FOR_RATE:
+        raise StoryError(f"the record holds {_count(t['n'], 'such vote')}: fewer than {MIN_FOR_RATE} show "
+                         "no pattern")
     seasons = []
     for y in range(SHARES_SINCE, int(until[:4]) + 1):
         s, _ = _tally(eng, iid, adv, subject, f"{y}-07-01", f"{y + 1}-06-30")
-        if s["n"]:
+        if not s["n"]:
+            if y < int(until[:4]) - (until[5:7] < "07"):
+                seasons.append(f"July {y} to June {y + 1}: none on file")
+        else:
             seasons.append(f"July {y} to June {y + 1}: {s['for']:,} for, {s['against']:,} against"
                            + (f", {s['n'] - s['for'] - s['against']:,} neither"
                               if s["n"] > s["for"] + s["against"] else ""))
-    fair, theme = [], "" if subject in ("directors", "pay") else subject
+    fair, titles, theme = [], [], "" if subject in ("directors", "pay") else subject
     if theme:
-        fair = _for_examples(eng, iid, adv, theme, since)
+        rows = _rows(eng, iid, adv, theme, since, until)
+        fair, titles = _for_examples(eng, rows), _titles(rows)
         every = eng.voting_record(theme=theme, include_rollback=True, institution=iid, adviser=adv,
                                   since=since, until=until)["result"]["overall"]["proposals"]
         if every > t["n"]:
@@ -256,14 +276,26 @@ def _record(eng, spec) -> Fact:
         t["for"] + t["against"],
         [_LIMIT_FUNDS, _LIMIT_WHY, *_others(eng, iid, adv),
          *([_LIMIT_SORTED] if theme else []), *([_LIMIT_DIRECTORS] if subject == "directors" else [])],
-        fair, caveats)
+        fair, caveats, titles=titles)
 
 
-def _for_examples(eng, iid, adv, theme, since) -> list[str]:
-    rows = eng.db.execute(
+def _rows(eng, iid, adv, theme, since, until) -> list:
+    """The proposals on a theme it voted on, first and last day included, newest first."""
+    return eng.db.execute(
         "SELECT * FROM proposals WHERE institution_id=? AND (? IS NULL OR adviser=?) AND "
-        "themes LIKE ? AND oppositional=0 AND position='FOR' AND meeting_date >= ? "
-        "ORDER BY meeting_date DESC", (iid, adv, adv, f"%,{theme},%", since)).fetchall()
+        "themes LIKE ? AND oppositional=0 AND meeting_date BETWEEN ? AND ? "
+        "ORDER BY meeting_date DESC, proposal_id", (iid, adv, adv, f"%,{theme},%", since, until)).fetchall()
+
+
+def _titles(rows) -> list[str]:
+    """The titles as filed, most frequent first, for the reviewer and the owner: never printed in
+    the story, because anyone can plant text there."""
+    seen = Counter(clean(r["description"])[:200] for r in rows)
+    return [f"{n} x {title}" for title, n in seen.most_common()]
+
+
+def _for_examples(eng, rows) -> list[str]:
+    rows = [r for r in rows if r["position"] == "FOR"]
     if not rows:
         return []
     named = []
@@ -299,7 +331,7 @@ def _peers(eng, spec) -> Fact:
         f"and other tracked managers voted for or against, it voted for {m['for']:,} "
         f"({100 * m['support_rate']:.1f}%). On the same proposals, on average "
         f"{100 * others['support_rate']:.1f}% of the other managers that voted were for "
-        f"({others['managers']} managers in all, not each on every proposal)."
+        f"({others['managers']} managers in all, not each on every proposal, each counted once)."
         + (f" {_count(left, 'shared proposal')} on which it abstained or split "
            f"{'is' if left == 1 else 'are'} left out." if left else ""),
         f"{_who(eng, iid, adv)} and other managers on the same {SUBJECTS[theme]} proposals",
@@ -330,14 +362,16 @@ def _vote(eng, spec) -> Fact:
             counts[how] += ln["shares"] or 0
     undo = " that asks to undo or question such a goal, or does not say plainly which side it is on" \
         if r["oppositional"] else ""
+    shares = (f"{counts['FOR']:,.0f} shares for, {counts['AGAINST']:,.0f} against, "
+              f"{counts['ABSTAIN']:,.0f} abstained" if any(counts.values())
+              else "the filing states no number of shares")
     return Fact(
         "vote", f"At the meeting of {name} on {r['meeting_date']}, {_who(eng, iid, adv)} "
         f"{_VOTED[r['position']]} a shareholder proposal on {SUBJECTS[themes[0]]}{undo} "
-        f"({counts['FOR']:,.0f} shares for, {counts['AGAINST']:,.0f} against, "
-        f"{counts['ABSTAIN']:,.0f} abstained).", "", [(f"SEC filing {r['accession']}", r["source_url"])],
+        f"({shares}).", "", [(f"SEC filing {r['accession']}", r["source_url"])],
         iid, adv, themes[0], None, [_LIMIT_FUNDS, _LIMIT_WHY, "One vote does not show a pattern."],
         ["A vote against a proposal that asks to undo a goal is not a vote against that goal."]
-        if undo else [])
+        if undo else [], titles=_titles([r]))
 
 
 # ---------------------------------------------------------------- policies
@@ -362,17 +396,21 @@ def _version(eng, spec) -> tuple[dict, list[str], int]:
 
 
 def _sentences(eng, cid: int) -> list[str]:
-    return [clean(r[0]) for r in eng.db.execute(
-        "SELECT text FROM policy_sentences WHERE commitment_id=? ORDER BY seq", (cid,))]
+    return [clean(t) for t in eng.policy_pieces(cid)[1::2]]
 
 
-def _passage(sentences: list[str], i: int) -> str:
-    """The sentence with the one before and the one after, so it is not cut from its meaning."""
-    text = " ".join(sentences[max(i - 1, 0):i + 2])
+def _passage(eng, cid: int, i: int) -> str:
+    """Sentence i with two before it and one after it, and every short piece between them: the
+    program once left out "This no longer applies." inside the quotation marks."""
+    pieces = [clean(t) for t in eng.policy_pieces(cid)]
+    for before in (2, 1):
+        text = " ".join(t for t in pieces[max(2 * (i - before), 0):2 * (i + 2) + 1] if t)
+        if len(text) <= 2500:
+            break
+    else:
+        raise StoryError("the passage is too long to quote")
     if _NOT_QUOTED.search(text):
         raise StoryError("the passage looks planted or names a private person: not repeated")
-    if len(text) > 1500:
-        raise StoryError("the passage is too long to quote")
     return text
 
 
@@ -391,15 +429,15 @@ _LIMIT_POLICY = ("A policy text shows what was written on the day it was archive
 
 
 def _policy(eng, spec) -> Fact:
-    v, sentences, i = _version(eng, spec)
-    text = _passage(sentences, i)
+    v, _sentences_of_it, i = _version(eng, spec)
+    text = _passage(eng, v["commitment_id"], i)
     return Fact("policy", f"{_document(eng, v)} says: “{text}”", "", _links(v), v["institution_id"],
                 v["adviser"], limits=[_LIMIT_POLICY], quoted=[text])
 
 
 def _removed(eng, spec) -> Fact:
     v, sentences, i = _version(eng, spec)
-    text, sentence = _passage(sentences, i), sentences[i]
+    text, sentence = _passage(eng, v["commitment_id"], i), sentences[i]
     later = [dict(r) for r in eng.db.execute(
         "SELECT * FROM policy_versions WHERE institution_id=? AND doc_label=? AND adviser IS ? "
         "AND captured > ? ORDER BY captured", (v["institution_id"], v["doc_label"], v["adviser"],
@@ -408,7 +446,7 @@ def _removed(eng, spec) -> Fact:
         raise StoryError("there is no later version of this document")
     want, closest, best = set(re.findall(r"[a-z]{4,}", sentence.lower())), "", 0.0
     for w in later:
-        now = _sentences(eng, w["commitment_id"])
+        now = [clean(t) for t in eng.policy_pieces(w["commitment_id"]) if t]
         if w["n_sentences"] < engine.READABLE_MIN:
             raise StoryError(f"the version of {w['captured']} could not be read: it may still hold "
                              "the sentence")
@@ -420,12 +458,21 @@ def _removed(eng, spec) -> Fact:
                 raise StoryError(f"the version of {w['captured']} says nearly the same: “{s}”")
             if share > best and w is later[-1]:
                 best, closest = share, s
+    for w in eng.db.execute("SELECT * FROM policy_versions WHERE institution_id=? AND doc_label<>? AND "
+                            "captured >= ?", (v["institution_id"], v["doc_label"], v["captured"])).fetchall():
+        if _bare(sentence) in _bare(" ".join(eng.policy_pieces(w["commitment_id"]))):
+            raise StoryError(f"the sentence stands in another document of the firm: "
+                             f"“{clean(w['doc_label'])}” of {w['captured']}")
+    if _NOT_QUOTED.search(closest):
+        raise StoryError("the closest sentence of the newest version cannot be repeated, and without it "
+                         f"the reader would miss what speaks for the firm: “{closest}”")
     fair = [f"The closest sentence in the newest version ({later[-1]['captured']}) reads: “{closest}”"
-            ] if closest and not _NOT_QUOTED.search(closest) else []
+            ] if closest else []
     days = ", ".join(w["captured"] for w in later)
     return Fact(
-        "removed", f"{_document(eng, v)} says: “{text}” The sentence “{sentence}” is in none of the "
-        f"{_count(len(later), 'later archived version')} of that document ({days}).",
+        "removed", f"{_document(eng, v)} says: “{text}” The sentence “{sentence}” is missing "
+        f"from {'the' if len(later) == 1 else 'all'} {_count(len(later), 'later archived version')} of "
+        f"that document ({days}).",
         f"{_who(eng, v['institution_id'], v['adviser'])}: a sentence of its voting policy is not in "
         "later versions", _links(v) + [(f"version of {w['captured']}", (w["wayback_url"] or w["url"]))
                                        for w in later], v["institution_id"], v["adviser"],
@@ -435,39 +482,69 @@ def _removed(eng, spec) -> Fact:
 
 
 def _said_and_voted(eng, spec) -> Fact:
-    from .screens import stated_support  # lazy: screens imports engine
+    from .screens import STANCE_HEDGE, kinds_promised, proposal_type, stated_support
     v, sentences, i = _version(eng, spec)
-    theme = spec["theme"]
+    theme, iid, adv = spec["theme"], v["institution_id"], v["adviser"]
     if theme not in THEMES or not stated_support(theme, sentences[i]):
-        raise StoryError("the sentence must say plainly that the manager generally supports this "
-                         "theme, without a condition: anything softer promises nothing")
-    text = _passage(sentences, i)
-    iid, adv = v["institution_id"], v["adviser"]
-    if eng.advisers_of(iid)["multi"] and (not adv or adv in engine.CATCH_ALL):
-        raise StoryError("this document belongs to no adviser on record")
-    env = eng.say_vs_do(iid, query="policy", theme=theme, adviser=adv)   # its votes, not its search
-    w = next(x for x in env["result"] if x["commitment_id"] == v["commitment_id"])
-    if w["archive_gap"]:
-        raise StoryError("the archive has a gap after this version: another text may have applied")
+        raise StoryError("the sentence must say plainly that the manager generally supports proposals "
+                         "on this theme, without a condition: anything softer promises nothing")
+    text, pieces = _passage(eng, v["commitment_id"], i), eng.policy_pieces(v["commitment_id"])
+    beside = f"{pieces[2 * i]} {pieces[2 * i + 2]}"
+    if _REJECTED.search(text) or STANCE_HEDGE.search(beside):
+        raise StoryError("the text around the sentence limits, ends or rejects it")
+    if eng.advisers_of(iid)["multi"]:
+        if not adv or adv in engine.CATCH_ALL:
+            raise StoryError("this document belongs to no adviser on record")
+    else:
+        adv = None
+    markets = engine._version_markets(v)
+    if markets and "US" not in markets or not markets and (
+            re.search(rf"\b({_ABROAD})\b", v["doc_label"].replace("-", " "), re.IGNORECASE)
+            or any(_FOR_ABROAD.search(p) for p in pieces)):
+        raise StoryError("the document seems to be written for other countries: votes at US companies say "
+                         "nothing about it")
     if v["captured"] < f"{SHARES_SINCE}-07-01":
         raise StoryError("this version was current before filings stated share counts")
-    did = w["did"]
+    since, until = v["captured"], _span(eng, "proposals", iid, adv)[1]
+    # The next version ends the time of this one, readable or not, from the day it was written.
+    nxt = eng.db.execute("SELECT captured, authored FROM policy_versions WHERE institution_id=? AND "
+                         "doc_label=? AND adviser IS ? AND captured > ? ORDER BY captured",
+                         (iid, v["doc_label"], v["adviser"], since)).fetchall()
+    ends = [d for r in nxt for d in (r["captured"], r["authored"] or "") if d > since]
+    if ends:
+        until = min(until, (date.fromisoformat(min(ends)) - timedelta(days=1)).isoformat())
+    if (date.fromisoformat(until) - date.fromisoformat(since)).days > engine.GAP_DAYS:
+        raise StoryError("the archive has a gap after this version: another text may have applied")
+    kinds, rows = kinds_promised(sentences[i]), _rows(eng, iid, adv, theme, since, until)
+    if markets:
+        rows = [r for r in rows if engine._in_markets(r, markets)]
+    about = [r for r in rows if not kinds or proposal_type(r["description"]) in kinds]
+    did = eng._tally([{"position": b["position"], "n": 1} for b in engine.collapse_ballots(about)])
     t = {"n": did["proposals"], "for": did["for"], "against": did["against"], "away": did["abstain"],
          "split": did["split"] + did["mixed"], "none": did["none"]}
     if t["for"] + t["against"] < MIN_FOR_RATE:
         raise StoryError(f"only {t['for'] + t['against']} votes in that time: too few")
-    last = w["in_force_until"] or _span(eng, "proposals", iid, adv)[1]
+    what = " or ".join(_KINDS[k] for k in _KINDS if k in kinds)
+    others = [clean(r[0]) for r in eng.db.execute(
+        "SELECT DISTINCT doc_label FROM policy_versions WHERE institution_id=? AND doc_label<>? AND "
+        "captured <= ? ORDER BY 1", (iid, v["doc_label"], until))]
     return Fact(
-        "said_and_voted", f"{_document(eng, v)} says: “{text}” From that day to {last}, the time in "
-        f"which no other version is on file, it voted on {_items(t['n'], theme)}: {_figures(t)}."
-        + _rate(t), f"{_who(eng, iid, adv)}: what its policy said on {SUBJECTS[theme]}, and its votes "
-        "at the time", _links(v) + _filings(eng, "proposals", iid, adv, v["captured"], last), iid, adv,
+        "said_and_voted", f"{_document(eng, v)} says: “{text}” From that day to {until}, the time in "
+        f"which no other version is on file, it voted on {_items(t['n'], theme)}"
+        + (f" whose title asks for {what}, the kind the sentence is about" if what else "")
+        + f": {_figures(t)}." + _rate(t),
+        f"{_who(eng, iid, adv)}: what its policy said on {SUBJECTS[theme]}, and its votes "
+        "at the time", _links(v) + _filings(eng, "proposals", iid, adv, since, until), iid, adv,
         theme, t["for"] + t["against"],
         [_LIMIT_FUNDS, _LIMIT_WHY, _LIMIT_POLICY, _LIMIT_SORTED, *_others(eng, iid, adv),
-         "“Generally” leaves room for exceptions, and the policy may set conditions elsewhere."]
-        + ([f"{w['out_of_scope']} votes at companies outside the countries the document covers are "
-            "left out."] if w["out_of_scope"] else []),
-        _for_examples(eng, iid, adv, theme, v["captured"]), env["caveats"], [text])
+         "“Generally” leaves room for exceptions, and the policy may set conditions elsewhere.",
+         *([] if markets else ["The archive does not record for which countries the document was written."])],
+        [*_for_examples(eng, about),
+         *([f"{_count(len(rows) - len(about), 'further proposal')} on this subject asked for something "
+            "else and are left out."] if len(rows) > len(about) else []),
+         *([f"The firm had {_count(len(others), 'other policy document')} on file at that time, which may "
+            f"set other rules: {'; '.join(others[:8])}."] if others else [])],
+        [], [text], _titles(about))
 
 
 _BUILD = {"record": _record, "peers": _peers, "vote": _vote, "policy": _policy,
@@ -491,9 +568,13 @@ def build(plan: dict, eng: engine.Engine | None = None) -> dict:
     """Check a plan and write its story. Never raises on a bad plan: `problems` says why."""
     eng = eng or engine.Engine()
     out = {"slug": None, "ok": False, "problems": [], "quoted": [], "blocks": [], "headline": "",
-           "institutions": [], "caveats": [], "engine_built_at": eng.db.execute(
+           "institutions": [], "caveats": [], "titles": [], "engine_built_at": eng.db.execute(
                "SELECT value FROM meta WHERE key='built_at'").fetchone()[0]}
     try:
+        rules = eng.db.execute("SELECT value FROM meta WHERE key='rules'").fetchone()
+        if not rules or rules[0] != engine.rules_sha():
+            raise StoryError("the index was built with other counting rules than today's: run "
+                             "`glasshouse engine build` first")
         _build_into(out, plan, eng)
     except StoryError as exc:
         out["problems"].append(str(exc))
@@ -543,6 +624,7 @@ def _build_into(out: dict, plan: dict, eng) -> None:
 
     out["headline"], out["institutions"] = facts[0].headline, [facts[0].institution]
     out["quoted"] = list(dict.fromkeys(x for f in facts for x in f.quoted))
+    out["titles"] = list(dict.fromkeys(x for f in facts for x in f.titles))
     out["caveats"] = list(dict.fromkeys(c for f in facts for c in f.caveats))
     fair = list(dict.fromkeys(x for f in facts for x in f.fairness))
     out["blocks"] = [
@@ -633,26 +715,45 @@ def _stored(slug: str) -> str:
     return path.read_text()
 
 
-def _store(story: dict, plan: dict) -> str:
+def _store(story: dict, plan: dict, queries: int | None = None) -> str:
     text, d = as_text(story), _dir(story["slug"])
     _save(d / "plan.json", plan)
     _save(d / "story.txt", text)
     _save(d / "data-as-of.json", {"engine_built_at": story["engine_built_at"],
-                                  "filed": date.today().isoformat()})
+                                  "institutions": story["institutions"], "filed": date.today().isoformat(), "queries": queries})
     return text
+
+
+def _reviews(text: str) -> list[dict]:
+    """Every verdict on this exact text, under whatever name it was filed."""
+    return [r for f in sorted(DESK_DIR.glob("*/review.json")) for r in _load(f) or []
+            if r["text_sha256"] == sha(text)]
+
+
+def rejected_before(institution: str) -> list[dict]:
+    """What reviewers already refuted about this manager, for the next reviewer."""
+    out = []
+    for f in sorted(DESK_DIR.glob("*/review.json")):
+        plan = _load(f.parent / "plan.json") or {"facts": []}
+        if any(x.get("institution") == institution for x in plan["facts"]) or \
+                institution in (_load(f.parent / "data-as-of.json") or {}).get("institutions", []):
+            out += [{"story": f.parent.name, "attempts": r["attempts"]} for r in _load(f) or []
+                    if r["verdict"] == "fails"]
+    return out
 
 
 def file_story(plan: dict, eng: engine.Engine | None = None, queries: int | None = None) -> dict:
     """Check a plan; if it holds, store plan and text under data/desk/<slug>/."""
     story = build(plan, eng)
-    report = {k: story[k] for k in ("slug", "ok", "problems", "quoted", "caveats",
+    report = {k: story[k] for k in ("slug", "ok", "problems", "quoted", "titles", "caveats",
                                     "engine_built_at")}
     report["queries_before_filing"] = queries
     if story["ok"]:
         if (_dir(story["slug"]) / "finished.json").exists():
             raise StoryError("this story is finished and can no longer be changed: file a new one "
                              "under another slug. The owner corrects a released text")
-        report["text"] = _store(story, plan)
+        report["text"] = _store(story, plan, queries)
+        report["refuted_before"] = any(r["verdict"] == "fails" for r in _reviews(report["text"]))
         report["text_sha256"] = sha(report["text"])
     return report
 
@@ -661,7 +762,7 @@ def file_review(slug: str, text_sha256: str, verdict: str, attempts: list[str]) 
     """An independent reviewer's result on the text with that hash."""
     if text_sha256 != sha(_stored(slug)):
         raise StoryError("the text changed since you read it: read it again")
-    attempts = list(dict.fromkeys(clean(a) for a in attempts if len(clean(a)) >= 30))
+    attempts = list(dict.fromkeys(clean(a) for a in attempts if len(set(clean(a).lower().split())) >= 8))
     if verdict not in ("stands", "fails"):
         raise StoryError("verdict is `stands` or `fails`")
     if len(attempts) < 3:
@@ -690,15 +791,21 @@ def request(slug: str) -> str:
         "correct or drop it.\n\n"
         "[NAME AND ADDRESS OF THE PUBLISHER]\n\n--- the planned text ---\n\n" + text)
     _save(_dir(slug) / "request.txt", letter)
+    _save(_dir(slug) / "request.json", {"text_sha256": sha(text)})
     return letter
 
 
 def record_reply(slug: str, asked: str, deadline: str, answer: str = "", answered: str = "",
-                 today: date | None = None) -> dict:
-    """What the owner asked and what came back. An answer once noted is never dropped."""
+                 final: bool = False, today: date | None = None) -> dict:
+    """What the owner asked and what came back. An answer once noted is never dropped, not even
+    when the text changes and the firm is asked again. Only an answer the owner calls `final` ends
+    the waiting: "we will answer before your deadline" does not."""
     text, today = _stored(slug), (today or date.today()).isoformat()
     asked, deadline = engine._iso(asked, "asked"), engine._iso(deadline, "deadline")
     filed = _load(_dir(slug) / "data-as-of.json")["filed"]
+    if (_load(_dir(slug) / "request.json") or {}).get("text_sha256") != sha(text):
+        raise StoryError("no letter was written about this exact text: run `glasshouse story request` "
+                         "and send that letter")
     if not filed <= asked <= today:
         raise StoryError(f"`asked` lies between the day the text was filed ({filed}) and today")
     if date.fromisoformat(deadline) - date.fromisoformat(asked) < timedelta(days=MIN_DAYS_TO_ANSWER):
@@ -708,9 +815,10 @@ def record_reply(slug: str, asked: str, deadline: str, answer: str = "", answere
     if answered and not asked <= engine._iso(answered, "answered") <= today:
         raise StoryError("the answer came between the request and today")
     old = _load(_dir(slug) / "reply.json")
-    answers = old["answers"] if old and old["text_sha256"] == sha(text) else []
+    answers = old["answers"] if old else []
     if answered:
-        answers.append({"date": answered, "text": answer.strip()})
+        answers.append({"date": answered, "text": answer.strip(), "final": final,
+                        "text_sha256": sha(text)})
     reply = {"asked": asked, "deadline": deadline, "answers": answers, "text_sha256": sha(text)}
     _save(_dir(slug) / "reply.json", reply)
     return reply
@@ -724,7 +832,7 @@ def _publisher() -> dict:
 def status(slug: str, eng: engine.Engine | None = None, today: date | None = None) -> list[tuple]:
     """[(step, done, what is missing)] in order. All done = the file may be released."""
     stored, d, today = _stored(slug), _dir(slug), today or date.today()
-    plan, reviews, reply = (_load(d / f"{n}.json") for n in ("plan", "review", "reply"))
+    plan, reply = (_load(d / f"{n}.json") for n in ("plan", "reply"))
     done, notices = _load(d / "finished.json"), _notices(d)
     now = build(plan, eng)
     # A correction must not wait for a new review or request. It can only be made by the
@@ -735,11 +843,12 @@ def status(slug: str, eng: engine.Engine | None = None, today: date | None = Non
     ok = gone or (now["ok"] and as_text(now) == stored)
     out = [("facts", ok, "" if ok else "the records changed or the text was edited: "
             + ("; ".join(now["problems"]) or "file the plan again"))]
-    mine = [r for r in reviews or [] if r["text_sha256"] == sha(stored)]
+    mine = _reviews(stored)
     ok = fixed or bool(mine) and all(r["verdict"] == "stands" for r in mine)
     out.append(("review", ok, "" if ok else "no independent reviewer let this exact text stand"))
     asked = bool(reply) and (fixed or reply["text_sha256"] == sha(stored))
-    ok = asked and (fixed or bool(reply["answers"]) or today.isoformat() > reply["deadline"])
+    ok = asked and (fixed or today.isoformat() > reply["deadline"] or any(
+        a["final"] and a["text_sha256"] == sha(stored) for a in reply["answers"]))
     out.append(("answer", ok, "" if ok else f"the firm has until {reply['deadline']}" if asked
                 else "the firm was not asked about this exact text"))
     who = _publisher()
@@ -797,13 +906,17 @@ def notice(slug: str, kind: str, text: str, eng: engine.Engine | None = None,
     plan = _load(d / "plan.json")
     if not done or done["plan_sha256"] != sha(json.dumps(plan)):
         raise StoryError(f"{slug} was never finished, or its plan was changed")
+    if kind == "correction" and not _load(d / "published.json"):
+        raise StoryError(f"{slug} is not on record as published. If it is public, note where with "
+                         "`published` first; if not, file a new story under another slug, with its own "
+                         "review and request")
     story = build(plan, eng)
     if kind == "correction":
         if not story["ok"]:
             raise StoryError("the records no longer carry this story: retract it")
-        filed = _load(d / "data-as-of.json")["filed"]
+        before = _load(d / "data-as-of.json")
         _store(story, plan)
-        _save(d / "data-as-of.json", {"engine_built_at": story["engine_built_at"], "filed": filed})
+        _save(d / "data-as-of.json", {**before, "engine_built_at": story["engine_built_at"]})
     _save(d / "notices.json", [*_notices(d), {
         "kind": kind, "text": clean(text), "date": (today or date.today()).isoformat(),
         "text_sha256": sha(_stored(slug))}])
@@ -816,14 +929,19 @@ def published(slug: str, url: str) -> list[str]:
     if not re.fullmatch(r"https://[^\s<>\"']+", url):
         raise StoryError("give the full https address")
     d = _dir(slug)
+    if not _signed(d / "final.html"):
+        raise StoryError("this text is not released: the owner has to sign it first. If it is already "
+                         "public, take it down")
     urls = sorted({*(_load(d / "published.json") or []), url})
     _save(d / "published.json", urls)
     return urls
 
 
-def outside_text(slug: str, eng: engine.Engine | None = None) -> list[str]:
-    """Every passage that others wrote. The owner reads each before releasing."""
-    return build(_load(_dir(slug) / "plan.json"), eng)["quoted"]
+def outside_text(slug: str, eng: engine.Engine | None = None) -> tuple[list[str], list[str]]:
+    """(passages others wrote that are in the text, titles of the votes it counts). The owner reads
+    both before releasing: is every passage harmless, and is every title about the subject?"""
+    story = build(_load(_dir(slug) / "plan.json"), eng)
+    return story["quoted"], story["titles"]
 
 
 def _page(d: Path, story: dict) -> str:
@@ -880,9 +998,15 @@ def as_html(story: dict, reply: dict | None, who: dict, notices: list[dict]) -> 
                    + ("" if reply["answers"] else " We had received no answer by then. Silence is "
                       "not agreement.") + "</p>")
         for a in reply["answers"]:
-            out.append(f"<p>Answer of {e(a['date'])}:</p><blockquote>" + "<br>".join(
+            older = "" if a["text_sha256"] == reply["text_sha256"] else " to an earlier version of this text"
+            out.append(f"<p>Answer of {e(a['date'])}{older}:</p><blockquote>" + "<br>".join(
                 e(clean(x)) for x in a["text"].splitlines() if clean(x)) + "</blockquote>")
-    out.append(f"<h2>Who answers for this</h2><p>{e(who['name'])} read and released this text. "
+    asked = story.get("queries")
+    if asked and not gone:
+        out.append(f"<p class=src>The AI system asked the record {asked:,} questions before it chose "
+                   "this. The more one asks, the more often something stands out by chance.</p>")
+    out.append(f"<h2>Who answers for this</h2><p>{e(who['name'])} answers for this text. It is released "
+               "only together with a valid signature (the file final.html.sig). "
                f"Contact: {e(who['contact'])}. Corrections: {e(who['corrections'])}.</p>"
                f"<p class=src>Data as of {e(story['engine_built_at'][:10])}.</p></main></html>")
     return "\n".join(out)

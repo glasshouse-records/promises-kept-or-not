@@ -12,7 +12,8 @@ from pathlib import Path
 import known_cases
 import pytest
 
-from glasshouse import engine, engine_mcp, story
+from glasshouse import engine, engine_mcp, ledger, story
+from glasshouse.screens import stated_support
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -149,6 +150,7 @@ def _file(world, case="opposer"):
 
 
 def _ask(asked="2026-02-10", deadline="2026-02-25", **k):
+    story.request("case-one")
     return story.record_reply("case-one", asked, deadline, today=TODAY, **k)
 
 
@@ -174,12 +176,14 @@ def test_each_step_waits_for_the_one_before_and_only_the_owner_ends_it(world, de
     assert not _step(world, "answer")                         # the firm still has time
     with pytest.raises(story.StoryError):
         story.finish("case-one", world, TODAY)
-    _ask(answer="We disagree. <b>See</b> p. 3", answered="2026-02-20")
+    _ask("2026-02-20", "2026-03-05", answer="Thank you. We will answer in time.", answered="2026-02-20")
+    assert not _step(world, "answer")                         # that was not its answer yet
+    _ask("2026-02-20", "2026-03-05", answer="We disagree. <b>See</b> p. 3", answered="2026-02-21", final=True)
     _ask()                                                    # noting the request again ...
     page = story.finish("case-one", world, TODAY)
     text = page.read_text()
     assert "We disagree. &lt;b&gt;See&lt;/b&gt; p. 3" in text and "no answer" not in text  # keeps it
-    assert "Made with AI" in text and "The Owner read and released this text" in text
+    assert "Made with AI" in text and "The Owner answers for this text" in text
     assert _step(world, "final text") and not _step(world, "release")
     owner, stranger = _owner(desk), _key(desk, "stranger")
     _sign(stranger, page)
@@ -205,7 +209,8 @@ def test_a_review_counts_only_for_the_text_the_reviewer_read(world, desk):
     story.file_review("case-one", now, "stands", ATTEMPTS)
     story.file_review("case-one", now, "fails", ATTEMPTS)
     assert not _step(world, "review")                         # one failure is enough
-    for few in (["looks fine", "ok", "good"], [ATTEMPTS[0]] * 3):
+    for few in (["looks fine", "ok", "good"], [ATTEMPTS[0]] * 3,
+                [c * 40 for c in "xyz"]):
         with pytest.raises(story.StoryError):
             story.file_review("case-one", now, "stands", few)
 
@@ -319,3 +324,100 @@ def test_nothing_in_the_story_code_can_send():
         REPO / "src/glasshouse/engine_mcp.py").read_text()
     for word in ("import requests", "httpx", "urllib", "smtplib", "socket", "webbrowser", "git "):
         assert word not in text
+
+
+# ---------------------------------------------------------------- found by the second attack
+
+def test_a_short_sentence_never_vanishes_from_a_quotation(world):
+    spec = {"type": "policy", "commitment_id": known_cases._version(world, "expired", 0), "words": known_cases.FIND}
+    assert "yearly targets. This no longer applies. Filler" in story._policy(world, spec).text
+    assert world.verify_quote(spec["commitment_id"], "This no longer applies.")["result"]["present"]
+
+
+@pytest.mark.parametrize("sentence, ok", [
+    (known_cases.PRO, True), (known_cases.REPORTS, True),
+    ("The Adviser will generally vote for shareholder proposals seeking disclosure of climate risk.", True),
+    ("BlackRock generally supports shareholder proposals on greenhouse gas emissions reporting.", True),
+    ("We don't generally support climate proposals at any company.", False),
+    ("We cannot generally support climate proposals at any company.", False),
+    ("We generally support the climate strategy that management puts forward and leave it to the board.", False),
+    ("We generally vote in favor of climate proposals when they are recommended by the board.", False),
+    ("We generally support climate proposals only where the company lags all of its peers.", False),
+    ("Few investors generally support climate proposals, and we share their doubts about them.", False),
+    ("We generally support proposals to end climate targets that cost shareholders money.", False),
+    ("We generally support climate proposals supported by the company's Board.", False)])
+def test_only_a_plain_promise_counts_as_one(sentence, ok):
+    assert stated_support("climate", sentence) is ok
+
+
+def test_a_firm_with_many_advisers_has_one_voice_among_the_others(tmp_path):
+    """Nine sub-advisers of one firm made "64.3% of the other managers were for" out of 16.7%."""
+    c = ledger.connect(tmp_path / "l.db")
+    firms = {"target": ["1"], "house": [str(n) for n in range(20, 29)], **{f"o{n}": [str(n)] for n in range(2, 7)}}
+    for iid, ciks in firms.items():
+        c.execute("INSERT INTO institutions (id, display_name) VALUES (?,?)", (iid, iid))
+        for cik in ciks:
+            c.execute("INSERT INTO filings (accession, cik, institution_id, form_type, filing_date, source_url,"
+                      " retrieval_date, period_of_report) VALUES (?,?,?,'N-PX','2024-08-20','https://e','2026-01-01',"
+                      "'06/30/2024')", (f"A{cik}", cik, iid))
+            c.executemany("INSERT INTO votes (accession, issuer_name, cusip, meeting_date, vote_description,"
+                          " vote_source, how_voted, shares_voted, vote_series) VALUES (?,?,?,'05/01/2024',?,"
+                          "'SECURITY HOLDER',?,9,'S1')", [(f"A{cik}", f"C{n}", f"{n:06d}AA1", known_cases.ASK,
+                                                          "FOR" if iid == "house" else "AGAINST") for n in range(24)])
+    c.commit()
+    engine.build(tmp_path / "l.db", tmp_path / "e.db", {"house": {"npx_ciks": [
+        {"cik": k, "adviser_key": f"SUB{k}"} for k in firms["house"]]}})
+    r = engine.Engine(tmp_path / "e.db", tmp_path / "l.db").peers(theme="climate", institution="target")
+    assert r["result"]["managers"]["target"]["others_on_same_proposals"]["support_rate"] == pytest.approx(1 / 6, abs=1e-4)
+
+
+def test_an_index_built_with_older_rules_tells_no_story(world, monkeypatch):
+    monkeypatch.setattr(engine, "rules_sha", lambda: "newer")
+    text, why = _tell(known_cases.plans(world)["opposer"][0], world)
+    assert text is None and "engine build" in why
+
+
+def test_the_firms_answer_survives_a_new_text(world, desk):
+    _file(world, "onebadmonth")
+    _ask(answer="Fund X voted for all of them.", answered="2026-02-20")
+    story.file_review("case-one", _file(world, "opposer"), "stands", ATTEMPTS)
+    assert not _step(world, "answer")                         # asked about another text
+    _ask()
+    page = story.finish("case-one", world, TODAY).read_text()
+    assert "Fund X voted for all of them." in page and "earlier version of this text" in page
+    assert "no answer" not in page
+
+
+def test_no_request_no_answer(world, desk):
+    _file(world)
+    with pytest.raises(story.StoryError, match="no letter"):
+        story.record_reply("case-one", "2026-02-10", "2026-02-25", today=TODAY)
+
+
+def test_a_refuted_text_stays_refuted_under_another_name(world, desk):
+    story.file_review("case-one", _file(world), "fails", ATTEMPTS)
+    again = story.file_story({**_plan(known_cases.plans(world)["opposer"][0]), "slug": "case-two"}, world)
+    assert again["refuted_before"]
+    story.file_review("case-two", again["text_sha256"], "stands", ATTEMPTS)
+    assert not {s[0]: s[1] for s in story.status("case-two", world, TODAY)}["review"]
+    assert [r["story"] for r in story.rejected_before("opposer")] == ["case-one"]
+
+
+def test_nothing_unsigned_counts_as_published_or_looks_released(world, desk):
+    page = _finish(world)
+    assert "read and released" not in page.read_text() and "only together with a valid signature" in page.read_text()
+    with pytest.raises(story.StoryError, match="not released"):
+        story.published("case-one", "https://example.org/a")
+    with pytest.raises(story.StoryError, match="another slug"):       # no way round reviewer and firm
+        story.notice("case-one", "correction", "The period ran to December, not June.", world, TODAY)
+
+
+def test_the_reviewer_sees_what_was_voted_on_and_how_much_was_asked(world, desk):
+    r = story.file_story(_plan(known_cases.plans(world)["opposer"][0]), world, 41)
+    assert r["titles"] == [f"24 x {known_cases.ASK}", f"1 x {known_cases.ASK}"]
+    assert known_cases.PLANTED[:60] in " ".join(story.build(_plan(known_cases.plans(world)["target"][0]), world)["titles"])
+    story.file_review("case-one", r["text_sha256"], "stands", ATTEMPTS)
+    path = story._dir("case-one") / "data-as-of.json"
+    story._save(path, {**story._load(path), "filed": FILED})
+    _ask()
+    assert "41 questions" in story.finish("case-one", world, TODAY).read_text()

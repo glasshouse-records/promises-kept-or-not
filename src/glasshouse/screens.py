@@ -626,20 +626,30 @@ S2_FTS = {
     "labor-rights": '("labor rights" OR "labour rights" OR workforce OR "human capital")',
 }
 
+# The sentence itself says "we / the adviser / the funds generally support (vote for) ... proposals".
 _STANCE = re.compile(
-    r"\bgenerally\b(?:\s+\w+){0,2}?\s+(?:support|supports|vote\s+for|votes\s+for"
-    r"|vote\s+in\s+favou?r|votes\s+in\s+favou?r)\b", re.IGNORECASE)
-# A hedge anywhere in the sentence means it is not an unconditional stance: precision first.
+    r"^\W*(?:[\w.]\)?\s+)?(?:in general,?\s+|as a general (?:rule|matter),?\s+)?"
+    r"(?:we|it|they|the\s+(?:\w+\s+){0,3}?(?:advis[eo]rs?|managers?|firm|funds?|committee|team|trusts?)"
+    r"|(?:[A-Z][\w.&']*\s+){1,5}?)(?:,?\s*(?:therefore|also),?)?\s*(?:will\s+)?"
+    r"(?:generally|typically|usually|normally|always)\s+(?:will\s+|to\s+)?(?:be\s+)?"
+    r"(?:supports?|supportive\s+of|votes?\s+(?:for|in\s+favou?r\s+of))\b(?P<what>.*)", re.IGNORECASE | re.DOTALL)
+_ASKED = re.compile(r"\b(?:proposals?|resolutions?|requests?)\b", re.IGNORECASE)
+# A condition, a doubt or another subject anywhere in the sentence: precision first.
 STANCE_HEDGE = re.compile(
-    r"\b(?:against|oppose[sd]?|not|unless|except|case[\s-]by[\s-]case|only\s+if|provided"
-    r"|rarely|but|however)\b", re.IGNORECASE)
+    r"\b(?:against|oppos\w+|not|no|never|cannot|neither|nor|few|unless|except\w*|case[\s-]by[\s-]case|only"
+    r"|if|when|whenever|where|provided|providing|rarely|but|however|although|though|while|may|might|could"
+    r"|consider\w*|depend\w*|subject\s+to|(?:as|so)\s+long\s+as|to\s+the\s+extent|end(?:s|ing)?|cease|stop"
+    r"|withdraw\w*|rescind\w*|abandon\w*|eliminat\w+|repeal\w*|limit(?:s|ing)?|(?:supported|recommended"
+    r"|endorsed|put\s+forward|proposed|submitted|sponsored)\s+by\s+(?:the\s+)?(?:\S+\s+){0,2}?(?:board|management)"
+    r"|management(?:'s)?\s+(?:proposals?|recommend\w+)|management\s+puts?)\b|n't\b", re.IGNORECASE)
 
 
 def stated_support(theme: str, sentence: str) -> bool:
-    """A policy sentence that says the manager 'generally supports' the theme: it mentions
-    the theme, reads generally + support/vote for/vote in favor, and carries no hedge."""
+    """A policy sentence that says without a condition that the manager generally supports
+    proposals on the theme. Anything else, however friendly, promises nothing."""
+    m = _STANCE.match(sentence)
     rx = "|".join(POLICY_THEMES[theme]["commitment"])
-    return bool(re.search(rx, sentence, re.IGNORECASE) and _STANCE.search(sentence)
+    return bool(m and _ASKED.search(m["what"]) and re.search(rx, m["what"], re.IGNORECASE)
                 and not STANCE_HEDGE.search(sentence))
 
 
@@ -673,6 +683,12 @@ def proposal_type(description: str | None) -> str:
     if _DISCLOSURE.search(d):
         return "disclosure"
     return "other"
+
+
+def kinds_promised(sentence: str) -> set[str]:
+    """The kinds of proposal (`proposal_type`) a stated support is about; empty = it names none."""
+    return {k for k, rx in (("target", _TARGET), ("plan", _PLAN), ("disclosure", _DISCLOSURE))
+            if rx.search(sentence)}
 
 
 def stance_is_disclosure(sentence: str) -> bool:

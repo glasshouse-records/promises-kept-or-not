@@ -415,14 +415,18 @@ def cmd_story(args) -> int:
             steps = story.status(args.slug)
             for name, ok, why in steps:
                 print(f"  [{'ok ' if ok else '...'}] {name:<11} {why}")
-            for passage in story.outside_text(args.slug):
+            quoted, titles = story.outside_text(args.slug)
+            for passage in quoted:
                 print(f"  written by others, read it: “{passage}”")
+            for title in titles:
+                print(f"  counted vote, is it about the subject? {title}")
             return 0 if all(s[1] for s in steps) else 1
         elif args.step == "request":
             print(story.request(args.slug))
         elif args.step == "reply":
             answer = Path(args.answer_file).read_text() if args.answer_file else ""
-            story.record_reply(args.slug, args.asked, args.deadline, answer, args.answered or "")
+            story.record_reply(args.slug, args.asked, args.deadline, answer, args.answered or "",
+                               args.final)
             print("  noted")
         elif args.step == "finish":
             print(f"  read this file, then sign it: {story.finish(args.slug)}")
@@ -592,6 +596,8 @@ def main(argv: list[str] | None = None) -> int:
             sp.add_argument("--deadline", required=True)
             sp.add_argument("--answered", help="day the answer came")
             sp.add_argument("--answer-file")
+            sp.add_argument("--final", action="store_true",
+                            help="the firm's full answer: no need to wait for the deadline")
         sp.set_defaults(func=cmd_story)
     for name, module, helptext in (
             ("audit", "audit", "accuracy audit: seeded sample of shipped votes checked "
