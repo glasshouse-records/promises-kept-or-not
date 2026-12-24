@@ -36,18 +36,16 @@ def cmd_init_db(_args) -> int:
 def cmd_ingest_enforcement(args) -> int:
     from .ingest import epa_echo, fed
     conn = _conn()
-    sources = {
-        "fed": fed.fetch,
-        "epa_echo": epa_echo.fetch,
-    }
+    sources = {"fed": fed, "epa_echo": epa_echo}
     names = list(sources) if args.source == "all" else [args.source]
     for name in names:
         try:
-            actions = sources[name]()
+            actions = sources[name].fetch()
+            n = ledger.replace_enforcement_list(conn, sources[name].AGENCY, actions)
         except Exception as e:
+            conn.rollback()
             ledger.record_ingest_run(conn, name, 0, 0, error=f"{type(e).__name__}: {e}")
             raise
-        n = ledger.insert_enforcement(conn, actions)
         ledger.record_ingest_run(conn, name, len(actions), n)
         print(f"  {name:<12} fetched {len(actions):>6}, inserted {n:>6} new")
     return 0

@@ -262,14 +262,27 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"[a-z]{4,}", (text or "").lower()))
 
 
+# Every one of the 557 captures on file has 12 or more of these words; a sign-in page has none.
+_SUBJECT = re.compile(r"\b(?:vot(?:e|es|ed|ing)|prox(?:y|ies)|steward\w*|engage\w*)\b", re.IGNORECASE)
+MIN_SUBJECT_WORDS = 5
+MIN_KEPT_LENGTH = 0.5          # 8 of about 430 real successive versions were shorter: a person looks
+
+
 def not_the_policy(conn: sqlite3.Connection, institution_id: str, doc_label: str,
-                   content: bytes, content_type: str = "", url: str = "") -> str:
+                   content: bytes, content_type: str = "", url: str = "", day: str = "") -> str:
     """Why this page is probably not the policy ('' = nothing speaks against it).
 
-    A captcha, sign-in or "back soon" page also answers "200 OK", and stored as a version it
-    would read as if the manager had withdrawn its whole policy. A real rewrite keeps much of
-    the old vocabulary; such a page keeps almost none. Judged against the latest readable
-    version, so the first capture of a new document is never held back."""
+    A captcha, sign-in, error or "back soon" page also answers "200 OK", and stored as a
+    version it would read as if the manager had withdrawn its whole policy. A policy speaks of
+    voting; a new version keeps much of the vocabulary of some earlier one, and is not
+    suddenly half as long as the one nearest in time (`day`, YYYYMMDD; today if empty).
+    A refused page is kept, and a person can accept it."""
+    if conn.execute("SELECT 1 FROM commitments WHERE institution_id=? AND doc_label=? AND sha256=? "
+                    "AND superseded=0", (institution_id, doc_label,
+                                         hashlib.sha256(content).hexdigest())).fetchone():
+        return ""                       # exactly a page already on file
+    if looks_like_error_page(content, content_type):
+        return "it reads like an error page"
     text = policy_text(content, content_type, url, quiet=True)
     spec = body_spec(institution_id, doc_label)
     if spec and text:
@@ -277,16 +290,25 @@ def not_the_policy(conn: sqlite3.Connection, institution_id: str, doc_label: str
         if not text:
             return "the markers of the policy's text are not on the page"
     now = _words(text)
-    if not now:
-        return ""             # unreadable: filed as such, never read as a policy
+    if len(_SUBJECT.findall(text)) < MIN_SUBJECT_WORDS:
+        return "it cannot be read or hardly speaks of voting"
+    length, kept = 0, 0.0
     for (path,) in conn.execute(
             "SELECT content_path FROM commitments WHERE institution_id=? AND doc_label=? "
-            f"AND superseded=0 ORDER BY {_DAY_SQL} DESC, id DESC", (institution_id, doc_label)):
-        before = _words(extract_text(Path(path))) if path and Path(path).is_file() else set()
-        if before:
-            kept = len(before & now) / len(before)
-            return "" if kept >= MIN_KEPT_VOCABULARY else (
-                f"it keeps only {kept:.0%} of the words of the last version on file")
+            f"AND superseded=0 ORDER BY ABS(CAST({_DAY_SQL} AS INTEGER) - ?), id DESC",
+            (institution_id, doc_label, int(day or date.today().strftime("%Y%m%d")))):
+        old = extract_text(Path(path)) if path and Path(path).is_file() else ""
+        if spec and old:
+            old = bound_body(old, spec) or ""
+        if before := _words(old):
+            length = length or len(old)
+            kept = max(kept, len(before & now) / len(before))
+    if not length:
+        return ""
+    if kept < MIN_KEPT_VOCABULARY:
+        return f"it keeps only {kept:.0%} of the words of any version on file"
+    if len(text) < MIN_KEPT_LENGTH * length:
+        return f"it has only {len(text) / length:.0%} of the length of the version before it"
     return ""
 
 
@@ -296,8 +318,7 @@ def hold_back(institution_id: str, doc_label: str, content: bytes, content_type:
     name = (f"{institution_id}__{doc_label}__{date.today().isoformat()}__"
             f"{hashlib.sha256(content).hexdigest()[:8]}{_ext_for(content_type, url)}")
     dest = COMMITMENTS_DIR / "held-back" / name
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(content)
+    http.write_whole(dest, content)
     return dest
 
 
@@ -325,12 +346,8 @@ def record_snapshot(conn: sqlite3.Connection, institution_id: str, doc_label: st
                     wayback_timestamp: str = "",
                     retrieval_date: str | None = None) -> bool:
     """Store one snapshot of a commitment document. Returns True if this is
-    new content (a new version), False if already recorded OR rejected as an
-    error page (a rotted-URL 404 is not a policy version)."""
-    if looks_like_error_page(content, content_type):
-        logger.warning("%s/%s: content looks like an error page (rotted URL?) — "
-                        "not recording as a policy version", institution_id, doc_label)
-        return False
+    new content (a new version), False if already recorded. Whether the page IS the
+    policy is decided before, by `not_the_policy`."""
     sha, text_sha = version_identity(content, content_type, url)
     if text_sha:
         # The same words as the version next to it in time = not a new version, whatever
@@ -351,8 +368,7 @@ def record_snapshot(conn: sqlite3.Connection, institution_id: str, doc_label: st
     ext = _ext_for(content_type, url)
     stamp = wayback_timestamp or (retrieval_date or date.today().isoformat())
     dest = COMMITMENTS_DIR / institution_id / f"{doc_label}__{stamp}__{sha[:8]}{ext}"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(content)
+    http.write_whole(dest, content)
 
     origin = origin_metadata(content, content_type, url)
     if not dating_is_consistent(origin["doc_created_at"], wayback_timestamp):
@@ -528,14 +544,14 @@ def log_attempt(conn: sqlite3.Connection, institution_id: str, doc_label: str,
 
 
 def _failed(conn: sqlite3.Connection, doc: dict, inst_id: str, label: str, url: str,
-            detail: str, message: str) -> int:
+            detail: str, message: str, outcome: str = "failed") -> int:
     """Record a failed capture. A failure the config already documents (an honest
     client refused, `access: blocked`; a definitive 404, `access: gone`) is logged at
     INFO: it is not news, and repeating it daily buries a NEW rotted URL. Anything
     else warns. Returns the number of unexpected failures (0 or 1). The rule is the
     doctor's own (`doctor.apply_access`), so the two never disagree."""
     from ..doctor import apply_access
-    log_attempt(conn, inst_id, label, url, "failed", detail)
+    log_attempt(conn, inst_id, label, url, outcome, detail)
     excused, why = apply_access(doc, False, detail, "error")
     if excused:
         logger.info("%s/%s: %s", inst_id, label, why)
@@ -570,81 +586,65 @@ def fetch_live(conn: sqlite3.Connection, institutions: dict[str, dict]) -> dict[
         for doc in inst.get("commitments", []):
             if doc.get("sai_appendix"):
                 continue   # no URL of its own: ingest.sai_appendix reads it from EDGAR
-            label, url = doc["label"], doc["url"]
+            key = f"{inst_id}/{doc['label']}"
             try:
-                resp = http.get(url, timeout=60)
-            except Exception as exc:
-                failed += _failed(conn, doc, inst_id, label, url, f"fetch failed: {exc}",
-                                  f"{inst_id}/{label} fetch failed: {exc}")
-                continue
-            ctype = resp.headers.get("Content-Type", "")
-            if content_is_pdf(resp.content, ctype, url) and pdf_looks_truncated(
-                    resp.content, resp.headers.get("Content-Length")):
-                # One honest retry: a short read is usually transient.
-                try:
-                    resp = http.get(url, timeout=60)
-                except Exception as exc:
-                    failed += _failed(conn, doc, inst_id, label, url, f"fetch failed: {exc}",
-                                      f"{inst_id}/{label} retry failed: {exc}")
-                    continue
-                ctype = resp.headers.get("Content-Type", "")
-                if content_is_pdf(resp.content, ctype, url) and pdf_looks_truncated(
-                        resp.content, resp.headers.get("Content-Length")):
-                    failed += _failed(
-                        conn, doc, inst_id, label, url,
-                        f"truncated PDF ({len(resp.content)} bytes)",
-                        f"{inst_id}/{label}: PDF download truncated ({len(resp.content)} "
-                        f"bytes, declared {resp.headers.get('Content-Length')}) — not captured")
-                    continue
-            # Soft-404 guard: a .pdf URL answering with HTML is an error page
-            # with status 200 (observed live: Vanguard, 2026-06-11). Recording
-            # it would forge a phantom policy "version".
-            if url.lower().split("?")[0].endswith(".pdf") and "html" in ctype.lower():
-                failed += _failed(conn, doc, inst_id, label, url,
-                                  ".pdf URL returned HTML (soft 404)",
-                                  f"{inst_id}/{label}: .pdf URL returned HTML (soft 404) — "
-                                  "skipping; wayback history may still serve")
-                continue
-            # record_snapshot refuses an error page by returning False — the
-            # same value as "unchanged". It must not be reported as a capture.
-            if looks_like_error_page(resp.content, ctype):
-                failed += _failed(conn, doc, inst_id, label, url, "URL served an error page",
-                                  f"{inst_id}/{label}: live URL served an error page "
-                                  "(rotted URL?) — not captured")
-                continue
-            why = not_the_policy(conn, inst_id, label, resp.content, ctype, url)
-            sha = hashlib.sha256(resp.content).hexdigest()
-            if why and sha not in (doc.get("accepted_captures") or []):
-                kept = hold_back(inst_id, label, resp.content, ctype, url)
-                log_attempt(conn, inst_id, label, url, "needs_review",
-                            f"{why}; kept as {kept.name}; if it is the policy, add {sha} to "
-                            "accepted_captures")
-                logger.warning("%s/%s: the page does not look like the policy (%s) — not "
-                               "captured, kept as %s", inst_id, label, why, kept)
-                failed += 1
-                continue
-            try:
-                is_new = record_snapshot(conn, inst_id, label, url, resp.content, ctype)
-            except (OSError, sqlite3.Error) as exc:
-                conn.rollback()          # one document must not cost the others their day
-                failed += _failed(conn, doc, inst_id, label, url, f"could not be stored: {exc}",
-                                  f"{inst_id}/{label} could not be stored: {exc}")
-                continue
-            log_attempt(conn, inst_id, label, url, "new_version" if is_new else "unchanged")
-            key = f"{inst_id}/{label}"
-            if is_new and not _new_wording(conn, inst_id, label):
-                # The page changed but the policy's own words did not (menus, banners):
-                # stored as a capture, but the dataset ships no new version, so it is
-                # not announced as one.
-                new_versions[key] = 0
-                logger.info("%s: new capture, same policy wording (page around it changed)", key)
-                continue
-            new_versions[key] = int(is_new)
-            logger.info("%s: %s", key, "NEW VERSION" if is_new else "unchanged")
+                new_versions[key] = _capture(conn, inst_id, doc)
+            except _NotCaptured as exc:
+                failed += _failed(conn, doc, inst_id, doc["label"], doc["url"], str(exc),
+                                  f"{key} {exc} — not captured", exc.outcome)
+            except Exception as exc:      # one document must not cost the others their day
+                conn.rollback()
+                failed += _failed(conn, doc, inst_id, doc["label"], doc["url"],
+                                  f"could not be read or stored: {exc}", f"{key}: {exc}")
     if failed:
         logger.warning("%d tracked policy page(s) were NOT captured today; an uncaptured "
                        "day cannot be back-filled — run `glasshouse doctor`", failed)
     return new_versions
+
+
+class _NotCaptured(Exception):
+    def __init__(self, why: str, outcome: str = "failed"):
+        super().__init__(why)
+        self.outcome = outcome
+
+
+def _capture(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
+    """Fetch one document. 1 = new wording, 0 = the same as before; _NotCaptured says why not."""
+    label, url = doc["label"], doc["url"]
+    for attempt in (1, 2):
+        try:
+            resp = http.get(url, timeout=60)
+        except Exception as exc:
+            raise _NotCaptured(f"fetch failed: {exc}") from exc
+        ctype = resp.headers.get("Content-Type", "")
+        whole = not (content_is_pdf(resp.content, ctype, url) and pdf_looks_truncated(
+            resp.content, resp.headers.get("Content-Length")))
+        if whole:
+            break
+        if attempt == 2:          # one honest retry: a short read is usually transient
+            raise _NotCaptured(f"truncated PDF ({len(resp.content)} bytes, declared "
+                               f"{resp.headers.get('Content-Length')})")
+    # Soft-404 guard: a .pdf URL answering with HTML is an error page with status 200
+    # (observed live: Vanguard, 2026-06-11).
+    if url.lower().split("?")[0].endswith(".pdf") and "html" in ctype.lower():
+        raise _NotCaptured(".pdf URL returned HTML (soft 404)")
+    why = not_the_policy(conn, inst_id, label, resp.content, ctype, url)
+    sha = hashlib.sha256(resp.content).hexdigest()
+    accepted = sha in (doc.get("accepted_captures") or [])
+    if why and not accepted:
+        bad = looks_like_error_page(resp.content, ctype)
+        kept = hold_back(inst_id, label, resp.content, ctype, url)
+        raise _NotCaptured(f"{why}; kept as {kept.name}; if it is the policy, add {sha} to "
+                           "accepted_captures", "failed" if bad else "needs_review")
+    is_new = record_snapshot(conn, inst_id, label, url, resp.content, ctype)
+    log_attempt(conn, inst_id, label, url, "new_version" if is_new else "unchanged")
+    if is_new and not _new_wording(conn, inst_id, label):
+        # The page changed but the policy's own words did not (menus, banners): stored as a
+        # capture, but the dataset ships no new version, so it is not announced as one.
+        logger.info("%s/%s: new capture, same policy wording (page around it changed)", inst_id, label)
+        return 0
+    logger.info("%s/%s: %s", inst_id, label, "NEW VERSION" if is_new else "unchanged")
+    return int(is_new)
 
 
 def wayback_history(url: str, limit: int = 50) -> list[dict]:
@@ -682,7 +682,8 @@ def _wayback_one(conn: sqlite3.Connection, inst_id: str, label: str, url: str,
             logger.warning("wayback %s@%s: PDF capture truncated (%d bytes, no end marker) - skipped",
                            label, ts, len(resp.content))
             continue
-        why = not_the_policy(conn, inst_id, label, resp.content, snap.get("mimetype", ""), url)
+        why = not_the_policy(conn, inst_id, label, resp.content, snap.get("mimetype", ""), url,
+                             ts[:8])
         if why:
             logger.warning("wayback %s@%s: does not look like the policy (%s) - skipped",
                            label, ts, why)

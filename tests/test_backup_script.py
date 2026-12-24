@@ -1,6 +1,7 @@
 """scripts/backup.sh must capture everything irreplaceable, verify it, and
 copy it off-machine intact — and must never be the thing that loses data."""
 
+import hashlib
 import shutil
 import sqlite3
 import subprocess
@@ -21,11 +22,12 @@ def _fixture(tmp_path):
     db.executescript("""
         CREATE TABLE findings (id INTEGER PRIMARY KEY, reviewer_note TEXT);
         INSERT INTO findings (reviewer_note) VALUES ('checked against N-PX by hand');
-        CREATE TABLE commitments (id INTEGER PRIMARY KEY, content_path TEXT);
-        INSERT INTO commitments (content_path) VALUES ('data/commitments/blackrock/v0.pdf');
+        CREATE TABLE commitments (id INTEGER PRIMARY KEY, content_path TEXT, sha256 TEXT);
         CREATE TABLE votes (id INTEGER PRIMARY KEY, how_voted TEXT);
         INSERT INTO votes (how_voted) VALUES ('FOR');
     """)
+    db.execute("INSERT INTO commitments (content_path, sha256) VALUES (?,?)",
+               ("data/commitments/blackrock/v0.pdf", hashlib.sha256(b"%PDF \x00").hexdigest()))
     db.commit()
     db.close()
     return data

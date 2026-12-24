@@ -197,8 +197,7 @@ def record_version(conn: sqlite3.Connection, institution_id: str, doc_label: str
     # (whitespace): a row of its own, citing and storing that filing. The engine
     # dedupes by text identity and takes the earliest.
     dest = cm.COMMITMENTS_DIR / institution_id / f"{doc_label}__{filing_date}__{sha[:8]}.txt"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
+    http.write_whole(dest, data)
     conn.execute(
         "INSERT INTO commitments (institution_id, doc_label, url, retrieval_date, sha256, "
         "content_path, content_type, size_bytes, wayback_timestamp, text_sha256, "
@@ -318,7 +317,9 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                     except Exception as exc:
                         logger.warning("%s/%s: fetch failed %s: %s", inst_id, label, url, exc)
                         unread += 1
-                        continue
+                        # Nothing later may be recorded: with B unread between A, B, A the last A
+                        # looks unchanged, and B would stay "in force" once it is read.
+                        break
                     # Keep only the extracted section (or None), not the 2-5 MB page.
                     batch.append({"accession": f.accession_number, "filing_date": f.filing_date,
                                   "url": url,
@@ -329,25 +330,39 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                     # Never read under THESE settings: rows of an older extraction are
                     # stale. Retire them (never delete) only once the new reading is
                     # complete: a typo or a failed download used to empty the history.
-                    n_old = conn.execute(
-                        "SELECT COUNT(*) FROM commitments WHERE institution_id=? AND doc_label=? "
-                        "AND via=? AND superseded=0", (inst_id, label, VIA)).fetchone()[0]
+                    old = [r[0] for r in conn.execute(
+                        "SELECT id FROM commitments WHERE institution_id=? AND doc_label=? "
+                        "AND via=? AND superseded=0", (inst_id, label, VIA))]
                     n_new = sum(b["section"] is not None for b in batch)
-                    if n_old and (unread or n_new < n_old):
+                    if old and (unread or n_new < len(old)):
                         raise RuntimeError(
-                            f"the settings changed, but only {n_new} of at least {n_old} "
+                            f"the settings changed, but only {n_new} of at least {len(old)} "
                             f"editions could be read with them ({unread} download(s) failed); "
                             "the history on file is kept")
-                    if n_old:
+                    if old:
                         supersede_label(conn, inst_id, label)
                         logger.info("%s/%s: settings changed, superseded %d SAI row(s)",
-                                    inst_id, label, n_old)
+                                    inst_id, label, len(old))
+                else:
+                    old = []
                 flagged: list[str] = []
-                n = ingest_filings(conn, inst_id, label,
-                                   [b for b in batch if b["section"] is not None],
-                                   cfg["start"], cfg["end"], copies, pages, flagged, patterns, sequence,
-                                   accepted_outliers=[a for a in cfg.get("accepted_outliers") or []
-                                                      if isinstance(a, dict)])
+                try:
+                    n = ingest_filings(conn, inst_id, label,
+                                       [b for b in batch if b["section"] is not None],
+                                       cfg["start"], cfg["end"], copies, pages, flagged, patterns, sequence,
+                                       accepted_outliers=[a for a in cfg.get("accepted_outliers") or []
+                                                          if isinstance(a, dict)])
+                    if old and flagged:
+                        raise RuntimeError(f"with the new settings {len(flagged)} edition(s) look like "
+                                           "another document; the history on file is kept")
+                except Exception:
+                    if old:                       # back to the history as it was
+                        conn.rollback()
+                        conn.execute("UPDATE commitments SET superseded = (id NOT IN "
+                                     f"({','.join('?' * len(old))})) WHERE institution_id=? AND "
+                                     "doc_label=? AND via=?", (*old, inst_id, label, VIA))
+                        conn.commit()
+                    raise
                 missing = {b["url"] for b in batch if b["section"] is None}
                 for url in urls:
                     if url in flagged:
@@ -360,7 +375,10 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                 logger.warning("%s/%s: SAI listing failed: %s", inst_id, label, exc)
                 cm.log_attempt(conn, inst_id, label, listing, "failed", f"sai listing failed: {exc}")
                 continue
-            cm.log_attempt(conn, inst_id, label, listing, "new_version" if n else "unchanged")
+            cm.log_attempt(conn, inst_id, label, listing,
+                           "failed" if unread else "new_version" if n else "unchanged",
+                           "a filing could not be downloaded; it and later ones follow next time"
+                           if unread else "")
             out[f"{inst_id}/{label}"] = n
             logger.info("%s/%s: %d SAI version(s) added", inst_id, label, n)
     return out

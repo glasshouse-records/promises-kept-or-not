@@ -34,9 +34,10 @@ def test_old_or_missing_backups_are_an_error(tmp_path):
     b = tmp_path / "backups"
     b.mkdir()
     assert [ok for _, ok, _ in doctor.backup_health(TODAY, tmp_path)] == [False, False]
-    (b / "SHA256SUMS-2026-12-04").touch()
+    (b / "a.tgz").write_text("x")
+    (b / "SHA256SUMS-2026-12-04").write_text("0  a.tgz\n")
     assert [ok for _, ok, _ in doctor.backup_health(TODAY, tmp_path)] == [False, False]
-    (b / "SHA256SUMS-2026-12-20").touch()
+    (b / "SHA256SUMS-2026-12-20").write_text("0  a.tgz\n")
     (b / "off-machine.txt").write_text("2026-12-01 /Volumes/x\n")
     assert [ok for _, ok, _ in doctor.backup_health(TODAY, tmp_path)] == [True, True]
 

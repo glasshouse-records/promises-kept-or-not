@@ -22,7 +22,7 @@ from glasshouse.ingest import commitments
 
 def _page(body: str) -> bytes:
     return (f"<!doctype html><html><head><title>Proxy Voting Policy</title></head>"
-            f"<body>{body} {'We expect boards to oversee material risk. ' * 12}</body></html>"
+            f"<body>{body} {'We vote for boards that oversee material risk. ' * 12}</body></html>"
             ).encode()
 
 
@@ -219,6 +219,7 @@ def test_a_pdf_without_end_marker_is_refused_even_without_content_length(conn, m
 
 
 def test_a_truncated_download_is_retried_once(conn, monkeypatch):
+    monkeypatch.setattr(commitments, "not_the_policy", lambda *a, **k: "")   # a stand-in PDF without text
     _serve_seq(monkeypatch, [_PdfResp(_GOOD_PDF[:1500], len(_GOOD_PDF)),
                              _PdfResp(_GOOD_PDF, len(_GOOD_PDF))])
     assert commitments.fetch_live(conn, _PDF_INSTS) == {"alpha/policy": 1}
@@ -246,6 +247,7 @@ def test_a_truncated_wayback_pdf_is_skipped_by_the_walk(conn, monkeypatch):
     """Wayback serves some large PDFs cut at exactly 1 MiB (Lord Abbett's 2021-09-22 capture of a 5.4 MB policy: no
     %%EOF, 'Cannot find Root object in pdf'). The live fetch already refused such a download; the Wayback walk filed
     the stub as a policy version with no readable text."""
+    monkeypatch.setattr(commitments, "not_the_policy", lambda *a, **k: "")   # a stand-in PDF without text
     snaps = [{"timestamp": "20210922183841", "mimetype": "application/pdf"},
              {"timestamp": "20220517182351", "mimetype": "application/pdf"}]
     monkeypatch.setattr(commitments, "wayback_history", lambda url, limit=10: snaps)

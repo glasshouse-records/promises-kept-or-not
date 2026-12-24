@@ -9,6 +9,7 @@ OBSERVES — repairs happen in an agent session whose output is a PR.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -107,15 +108,16 @@ def capture_health(conn: sqlite3.Connection, institution_id: str, doc_label: str
     today = today or _today()
     n, newest_row = conn.execute(
         "SELECT COUNT(*), MAX(retrieval_date) FROM commitments WHERE institution_id=? "
-        "AND doc_label=? AND wayback_timestamp='' AND superseded=0",
-        (institution_id, doc_label)).fetchone()
+        "AND doc_label=? AND wayback_timestamp='' AND superseded=0 AND retrieval_date <= ?",
+        (institution_id, doc_label, today.isoformat())).fetchone()     # a wrong clock vouches for nothing
     last = conn.execute(
         "SELECT attempted_at, outcome, detail, url FROM capture_attempts "
         "WHERE institution_id=? AND doc_label=? ORDER BY id DESC LIMIT 1",
         (institution_id, doc_label)).fetchone()
     last_ok = conn.execute(
         "SELECT MAX(attempted_at) FROM capture_attempts WHERE institution_id=? "
-        "AND doc_label=? AND outcome NOT IN ('failed','needs_review')", (institution_id, doc_label)).fetchone()[0]
+        "AND doc_label=? AND outcome NOT IN ('failed','needs_review') AND substr(attempted_at,1,10) <= ?",
+        (institution_id, doc_label, today.isoformat())).fetchone()[0]
     confirmed = max((last_ok or "")[:10], newest_row or "")
     if last and last[1] == "failed":
         return (False, f"capture FAILED on {last[0][:10]} ({last[2] or 'no detail'}) for "
@@ -159,13 +161,23 @@ def missed_days(conn: sqlite3.Connection, today: date, window: int = 21) -> list
     return [d for d in days if d >= min(seen) and d not in seen]
 
 
+def _files_there(sums: Path) -> bool:
+    """Do the files a backup lists still exist, and not empty?"""
+    names = [ln.split(maxsplit=1)[1] for ln in sums.read_text().splitlines() if " " in ln]
+    return bool(names) and all((sums.parent / n).is_file() and (sums.parent / n).stat().st_size
+                               for n in names)
+
+
 def backup_health(today: date, data: Path = DATA_DIR) -> list[tuple[str, bool, str]]:
     """(name, ok, detail) for the newest backup on this disk and the newest off it."""
-    def newest(paths) -> date | None:
-        return max((date.fromisoformat(p) for p in paths), default=None)
-    here = newest(p.name.removeprefix("SHA256SUMS-") for p in (data / "backups").glob("SHA256SUMS-*"))
+    def newest(days) -> date | None:
+        # a clock that was wrong once must not vouch for a backup for ever
+        return max((d for d in days if d <= today), default=None)
+    here = newest(date.fromisoformat(p.name[-10:]) for p in (data / "backups").glob("SHA256SUMS-*")
+                  if re.fullmatch(r"SHA256SUMS-\d{4}-\d\d-\d\d", p.name) and _files_there(p))
     log = data / "backups" / "off-machine.txt"
-    away = newest(ln.split()[0] for ln in log.read_text().splitlines() if ln) if log.is_file() else None
+    away = newest(date.fromisoformat(ln[:10]) for ln in log.read_text().splitlines()
+                  if re.match(r"\d{4}-\d\d-\d\d ", ln)) if log.is_file() else None
     return [(name, d is not None and (today - d).days <= budget,
              f"{what}: {f'{d} ({(today - d).days}d ago)' if d else 'none'}; at least every "
              f"{budget} days: `{command}`")
@@ -203,6 +215,10 @@ def diagnose(conn: sqlite3.Connection) -> dict:
           stale_dupes or "duplicate flags cover every vote", "error")
 
     # 0. The votes themselves: every rate is computed from them.
+    has_votes = conn.execute(
+        f"SELECT 1 FROM votes WHERE {ledger.NON_LEGACY_VOTE_SQL} LIMIT 1").fetchone() is not None
+    check("votes:any", has_votes, "votes are on file" if has_votes else "the ledger holds no vote at "
+          "all: is this the right file?", "error")
     for g in missing_vote_seasons(conn, today):
         if g.get("ended"):
             e = g["ended"]
@@ -236,6 +252,12 @@ def diagnose(conn: sqlite3.Connection) -> dict:
             check(f"source:{agency}", False, "no live rows ever ingested", "error")
             continue
         age = (today - date.fromisoformat(last)).days
+        latest = conn.execute("SELECT run_at, ok, error FROM ingest_runs WHERE source = ? "
+                              "ORDER BY id DESC LIMIT 1", (_AGENCY_SOURCE.get(agency, agency),)).fetchone()
+        if latest and not latest[1] and age > 3:       # not a passing fault: do not wait out the budget
+            check(f"source:{agency}", False, f"runs are FAILING ({latest[0][:10]}: {latest[2]}); "
+                  f"last success {last}, {age}d ago", "error")
+            continue
         check(f"source:{agency}", age <= budget,
               f"last successful ingest {last} ({age}d ago; budget {budget}d)",
               "error" if age > 2 * budget else "warn")
@@ -268,7 +290,9 @@ def diagnose(conn: sqlite3.Connection) -> dict:
           f"{len(gaps)} of the last 21 days had no policy capture"
           + (f" ({', '.join(gaps)}): is the computer on at the scheduled time?" if gaps else ""),
           "error")
-    if not restored and conn.execute("SELECT 1 FROM commitments WHERE superseded=0 LIMIT 1").fetchone():
+    # A restored ledger needs backups as soon as it has captured something itself.
+    if conn.execute("SELECT 1 FROM capture_attempts LIMIT 1").fetchone() or not restored and \
+            conn.execute("SELECT 1 FROM commitments WHERE superseded=0 LIMIT 1").fetchone():
         for name, ok, detail in backup_health(today):
             check(name, ok, detail, "error")
 

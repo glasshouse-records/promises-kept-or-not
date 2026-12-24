@@ -3,6 +3,8 @@ archived Vanguard 'policy versions' were the site's 404 page (rotted URL,
 captured repeatedly by Wayback), masquerading as policy drift and silently
 killing the contradiction engine for Vanguard."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from glasshouse import ledger
@@ -30,13 +32,15 @@ def conn(tmp_path, monkeypatch):
     return c
 
 
-def test_record_snapshot_rejects_error_pages(conn):
-    assert commitments.record_snapshot(conn, "vanguard", "policy", "https://x/p.pdf",
-                                       _REAL_PDF, "application/pdf") is True
+def test_an_archived_error_page_does_not_become_a_version(conn, monkeypatch):
+    assert commitments.record_snapshot(conn, "vanguard", "policy", "https://x/p",
+                                       _REAL_HTML, "text/html") is True
     # A 404 captured for the same rotted URL must NOT become a version.
-    assert commitments.record_snapshot(conn, "vanguard", "policy", "https://x/p.pdf",
-                                       _404_HTML, "text/html",
-                                       wayback_timestamp="20260520205008") is False
+    monkeypatch.setattr(commitments, "wayback_history", lambda *a, **k: [
+        {"timestamp": "20260520205008", "mimetype": "text/html"}])
+    monkeypatch.setattr(commitments.http, "get",
+                        lambda *a, **k: SimpleNamespace(content=_404_HTML, headers={}))
+    assert commitments._wayback_one(conn, "vanguard", "policy", "https://x/p", 5) == 0
     n = conn.execute("SELECT COUNT(*) FROM commitments").fetchone()[0]
     assert n == 1  # only the real doc is on record
 

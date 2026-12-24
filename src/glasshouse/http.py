@@ -7,10 +7,13 @@ read from GLASSHOUSE_CONTACT so forks identify themselves, not us.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
+import socket
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 from requests import HTTPError as HTTPError
@@ -29,6 +32,25 @@ _RATE_LIMIT_DELAY = 0.15  # seconds between requests (SEC cap is 10 req/s)
 _last_request_ts = 0.0
 
 
+MAX_BODY = 250_000_000     # unpacked bytes one answer may hold in memory (the largest real: 5 MB)
+
+
+class _PublicOnly(HTTPAdapter):
+    """Refuses an address on this computer or its network, also after a redirect: a page we
+    read could otherwise point us at a private service and have its answer archived."""
+
+    def send(self, request, **kw):
+        host = urlsplit(request.url).hostname or ""
+        try:
+            found = {a[4][0].split("%")[0] for a in socket.getaddrinfo(host, None)}
+        except OSError:
+            found = set()                 # unknown name: the request itself reports it
+        if not host or host.endswith(".local") or any(
+                not ipaddress.ip_address(a).is_global for a in found):
+            raise requests.exceptions.InvalidURL(f"not a public address: {host}")
+        return super().send(request, **kw)
+
+
 def build_session() -> requests.Session:
     session = requests.Session()
     session.headers.update({"User-Agent": USER_AGENT, "Accept-Encoding": "gzip, deflate"})
@@ -38,7 +60,7 @@ def build_session() -> requests.Session:
         backoff_factor=2,
         respect_retry_after_header=True,
     )
-    adapter = HTTPAdapter(max_retries=retry)
+    adapter = _PublicOnly(max_retries=retry)
     session.mount("https://", adapter)
     session.mount("http://", adapter)
     return session
@@ -57,9 +79,32 @@ def _throttle() -> None:
 
 def get(url: str, params: dict | None = None, timeout: int = 30) -> requests.Response:
     _throttle()
-    resp = _session.get(url, params=params, timeout=timeout)
-    resp.raise_for_status()
+    with _session.get(url, params=params, timeout=timeout, stream=True) as resp:
+        resp.raise_for_status()
+        body = bytearray()
+        for chunk in resp.iter_content(1 << 20):
+            body += chunk
+            if len(body) > MAX_BODY:
+                raise requests.exceptions.ContentDecodingError(f"{url}: more than {MAX_BODY} bytes")
+        resp._content = bytes(body)          # what `resp.content` returns
     return resp
+
+
+def write_whole(path: Path, data: bytes) -> None:
+    """Write a file whole or not at all, and never touch one that already says this: a full
+    disk must not cut an archived document that nobody can fetch again."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file() and path.read_bytes() == data:
+        return
+    part = path.with_name(path.name + ".part")
+    try:
+        with part.open("wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def get_json(url: str, params: dict | None = None, timeout: int = 30):
