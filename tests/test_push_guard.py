@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import gzip
 import importlib.util
+import io
 import os
 import subprocess
 import sys
+import unicodedata
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -16,6 +20,7 @@ guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
 SECRET = "Quillon Zebrafinch"                      # invented
+FOREIGN = "Jörg Quarzmann"
 
 
 @pytest.fixture()
@@ -39,7 +44,7 @@ def repo(tmp_path, monkeypatch):
     (work / "scripts").mkdir()
     (work / "scripts/push_guard.py").write_text(SCRIPT.read_text())
     run(sys.executable, "scripts/push_guard.py", "install", check=True)
-    (work / ".git/private-words").write_text(f"{SECRET}\nzebrafinch-dev\n")
+    (work / ".git/private-words").write_text(f"{SECRET}\nzebrafinch-dev\n{FOREIGN}\nLiu\n")
     run("git", "add", ".", check=True)
     run("git", "commit", "-qm", "start", check=True)
     first = run("git", "push", "-q", "origin", "main")
@@ -105,3 +110,53 @@ def test_ordinary_work_is_not_stopped(repo):
     _commit(run)
     r = run("git", "push", "origin", "main")
     assert r.returncode == 0, r.stderr
+
+
+def _zip(text: str) -> bytes:
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml", text)
+    return b.getvalue()
+
+
+@pytest.mark.parametrize("data", [
+    FOREIGN.upper().encode(), unicodedata.normalize("NFD", FOREIGN).encode(), FOREIGN.encode("latin-1"),
+    b'"J\\u00f6rg Quarzmann"', b"Joerg Quarzmann", b"Jorg.Quarzmann@example.org", "Quarzmann, Jörg".encode(),
+    b"Zebrafinch, Quillon", b"signed: Liu", gzip.compress(SECRET.encode()), _zip(SECRET),
+    gzip.compress(_zip(SECRET))])
+def test_other_spellings_and_packed_files(repo, data):
+    work, run, _ = repo
+    (work / "notes.bin").write_bytes(data)
+    _commit(run)
+    r = run("git", "push", "origin", "main")
+    assert r.returncode != 0 and "Nothing was sent" in r.stderr
+
+
+def test_a_short_word_stops_no_ordinary_work(repo):
+    work, run, _ = repo
+    (work / "a.txt").write_text("Liukko Oyj, Valiutaa\n")
+    (work / "b.bin").write_bytes(b"\x00\x01 liu \x02")            # three letters by chance in a picture
+    (work / "c.gz").write_bytes(gzip.compress(b"harmless"))
+    (work / "broken.gz").write_bytes(gzip.compress(b"x" * 999)[:20])
+    _commit(run)
+    r = run("git", "push", "origin", "main")
+    assert r.returncode == 0, r.stderr
+
+
+def test_what_the_server_would_receive_is_what_is_checked(repo, tmp_path):
+    work, run, env = repo
+    run("git", "tag", "-a", "v3", "-m", "a release", check=True, env=env | {"TZ": "Europe/Zurich"})
+    assert run("git", "push", "origin", "v3").returncode != 0          # a tag has a time zone too
+    subprocess.run(["git", "init", "-q", "--bare", str(tmp_path / "private.git")], check=True, env=env)
+    run("git", "remote", "add", "private", str(tmp_path / "private.git"), check=True)
+    (work / "notes.txt").write_text(SECRET)
+    _commit(run)
+    run("git", "push", "--no-verify", "-q", "private", "main", check=True)
+    assert run("git", "push", "origin", "main").returncode != 0        # known to a private server only
+    bad = run("git", "rev-parse", "HEAD").stdout.strip()
+    (work / "notes.txt").write_text("clean")
+    run("git", "add", "-A", check=True)
+    run("git", "commit", "-q", "--amend", "-m", "work", check=True)
+    run("git", "replace", bad, "HEAD", check=True)
+    run("git", "reset", "-q", "--hard", bad, check=True)
+    assert run("git", "push", "origin", "main").returncode != 0        # a stand-in hides nothing

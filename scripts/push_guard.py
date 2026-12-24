@@ -5,23 +5,31 @@
     python3 scripts/push_guard.py check       # what would a push of this branch reveal?
 
 Git calls it before every push. It looks through everything new: file contents (binary files
-too), file names, commit messages, authors, tags and branch names. It searches for this
-computer's login and full name, the names and addresses in Git's settings for this user, and
-every line of the private list <git folder>/private-words (add an old user name there). Commits
+too, and what is inside .gz, .zip and Office files), file names, commit messages, authors, tags
+and branch names. It searches for this computer's login and full name, the names and addresses in
+Git's settings for this user, and every line of the private list <git folder>/private-words. A
+full name does not cover the surname alone: add it there, like an old user name. Commits and tags
 must carry the time zone +0000. If anything goes wrong while checking, the push is refused.
 """
 
 from __future__ import annotations
 
 import getpass
+import gzip
+import io
 import os
 import pwd
 import re
 import subprocess
 import sys
+import unicodedata
+import zipfile
+import zlib
 from pathlib import Path
 
 ZERO = "0" * 40
+UNPACKED_MAX = 300_000_000       # a bigger packed file is refused, not skipped
+os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"      # look at what is sent, not at a local stand-in
 
 
 def git(*args: str, data: bytes | None = None) -> bytes:
@@ -44,30 +52,80 @@ def private_words() -> list[str]:
         words |= set(extra.read_text().splitlines())
     public = {"glasshouse", "root", "runner"}
     return sorted(w.strip() for w in words
-                  if len(w.strip()) >= 4 and w.strip().lower() not in public)
+                  if len(w.strip()) >= 3 and w.strip().lower() not in public)
 
 
-def pattern(words: list[str]) -> re.Pattern:
-    """Any case; any or no separator between the parts of a name; also as UTF-16 text."""
-    alts = []
+def spellings(word: str) -> set[bytes]:
+    """The word as bytes in every way it is commonly written: composed and decomposed letters,
+    capitals, old encodings, JSON, and without its accents (ö as o or oe)."""
+    german = word.translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss",
+                                           "Ä": "Ae", "Ö": "Oe", "Ü": "Ue"}))
+    plain = "".join(c for c in unicodedata.normalize("NFD", word) if not unicodedata.combining(c))
+    out = set()
+    for w in {word, german, plain}:
+        for form in {unicodedata.normalize(f, x) for f in ("NFC", "NFD") for x in (w, w.lower(), w.upper(), w.title())}:
+            out |= {form.encode(e) for e in ("utf-8", "utf-16-le", "utf-16-be")}
+            out |= {form.encode("latin-1", "ignore"), form.encode("ascii", "backslashreplace").replace(b"\\x", b"\\u00")}
+    return {w for w in out if len(w) >= 3}
+
+
+def pattern(words: list[str]) -> tuple[re.Pattern, re.Pattern | None]:
+    """(what to find anywhere, short words to find only as whole words in text). Any case; first
+    and last name in either order, with any or no separator."""
+    long, short = set(), set()
     for w in words:
-        parts = [p for p in re.split(r"[\s._-]+", w.lower()) if p]
-        alts.append(rb"[\s._+%-]{0,3}".join(re.escape(p.encode()) for p in parts))
-        alts += [re.escape(w.lower().encode(enc)) for enc in ("utf-16-le", "utf-16-be")]
-    return re.compile(b"|".join(alts), re.IGNORECASE)
+        parts = [p for p in re.split(r"[\s._-]+", w) if p]
+        if len(w) < 4:
+            short |= spellings(w)
+            continue
+        long |= {re.escape(x) for x in spellings(w)}
+        sides = [b"(?:" + b"|".join(sorted(map(re.escape, spellings(p)), key=len, reverse=True)) + b")"
+                 for p in parts if spellings(p)]
+        if len(sides) == len(parts) > 1:
+            long |= {rb"[\s._+%,-]{0,3}".join(s) for s in (sides, [sides[-1], *sides[:-1]])}
+        elif len(parts) > 1:
+            long.add(rb"[\s._+%-]{0,3}".join(re.escape(p.encode()) for p in parts))
+    return (re.compile(b"|".join(sorted(long)) or b"(?!)", re.IGNORECASE),
+            re.compile(rb"(?<![a-z\x80-\xff])(?:" + b"|".join(map(re.escape, sorted(short)))
+                       + rb")(?![a-z\x80-\xff])", re.IGNORECASE) if short else None)
 
 
-def problems(refs: list[tuple[str, str]], words: list[str]) -> list[str]:
-    """refs: (name, object id). What a push of them would reveal, without quoting it."""
+def layers(body: bytes, depth: int = 3) -> list[bytes]:
+    """The object itself and, if it is a packed file, what is inside. A damaged one is only itself."""
+    out = [body]
+    try:
+        if body[:2] == b"\x1f\x8b":
+            inside = [gzip.GzipFile(fileobj=io.BytesIO(body)).read(UNPACKED_MAX)]
+        elif body[:4] == b"PK\x03\x04":
+            z = zipfile.ZipFile(io.BytesIO(body))
+            if sum(i.file_size for i in z.infolist()) >= UNPACKED_MAX:
+                raise ValueError("too big to unpack")
+            inside = [x for i in z.infolist() for x in (i.filename.encode(), z.read(i))]
+        else:
+            return out
+    except (OSError, EOFError, zlib.error, zipfile.BadZipFile, RuntimeError):
+        return out
+    if any(len(x) >= UNPACKED_MAX for x in inside):
+        raise ValueError("too big to unpack")
+    return out + ([y for x in inside for y in layers(x, depth - 1)] if depth else inside)
+
+
+def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") -> list[str]:
+    """refs: (name, object id). What a push of them to `remote` would reveal, without quoting it."""
     if not words:
         return ["no private words known: nothing could be checked"]
-    rx, out = pattern(words), []
+    (rx, short), out = pattern(words), []
+
+    def private(text: bytes) -> bool:
+        return bool(rx.search(text) or short and b"\0" not in text and short.search(text))
     tips = [sha for _, sha in refs if sha != ZERO]
     out += [f"branch or tag name {i + 1}" for i, (name, _) in enumerate(refs)
-            if rx.search(name.encode())]
+            if private(name.encode())]
     if not tips:
         return out
-    listed = git("rev-list", "--objects", *tips, "--not", "--remotes").splitlines()
+    # Only what this very server already has is skipped: another one may be private.
+    known = ["--not", f"--remotes={remote}"] if remote and "/" not in remote else []
+    listed = git("rev-list", "--objects", *tips, *known).splitlines()
     ids = [ln.split(b" ", 1)[0] for ln in listed]
     names = {ln.split(b" ", 1)[0]: ln.split(b" ", 1)[1] for ln in listed if b" " in ln}
     ids += [t.encode() for t in tips if t.encode() not in set(ids)]      # annotated tags
@@ -81,11 +139,11 @@ def problems(refs: list[tuple[str, str]], words: list[str]) -> list[str]:
         where = f"{kind.decode()} {sha[:10].decode()}"
         if kind == b"blob":
             where = f"file object {sha[:10].decode()}"
-        if rx.search(body) or rx.search(names.get(sha, b"")):
+        if private(names.get(sha, b"")) or any(private(x) for x in layers(body)):
             out.append(f"{where} contains a private word")
-        if kind == b"commit":
+        if kind in (b"commit", b"tag"):
             head = body.split(b"\n\n", 1)[0]
-            zones = re.findall(rb"^(?:author|committer) .* ([+-]\d{4})$", head, re.M)
+            zones = re.findall(rb"^(?:author|committer|tagger) .* ([+-]\d{4})$", head, re.M)
             if set(zones) - {b"+0000"}:
                 out.append(f"{where} carries a local time zone")
     return out
@@ -94,7 +152,7 @@ def problems(refs: list[tuple[str, str]], words: list[str]) -> list[str]:
 def install() -> None:
     hook = git_dir() / "hooks" / "pre-push"
     text = ('#!/bin/sh\n# Glasshouse push guard. No guard, no push.\n'
-            'exec python3 "$(git rev-parse --show-toplevel)/scripts/push_guard.py" hook\n')
+            'exec python3 "$(git rev-parse --show-toplevel)/scripts/push_guard.py" hook "$1"\n')
     if hook.is_file() and hook.read_text() != text:
         hook.replace(hook.with_name("pre-push.old"))
     hook.parent.mkdir(exist_ok=True)
@@ -112,10 +170,12 @@ def main(argv: list[str]) -> int:
         if mode == "hook":
             lines = [ln.split() for ln in sys.stdin.read().splitlines() if ln.strip()]
             refs = [(f"{ln[0]} {ln[2]}", ln[1]) for ln in lines]
+            remote = argv[1] if len(argv) > 1 else ""
         else:
             refs = [(git("rev-parse", "--abbrev-ref", "HEAD").decode().strip(),
                      git("rev-parse", "HEAD").decode().strip())]
-        found = problems(refs, private_words())
+            remote = "origin"
+        found = problems(refs, private_words(), remote)
     except Exception as exc:                       # an unchecked push is a refused push
         found = [f"the check itself failed ({type(exc).__name__})"]
     for f in found[:20]:
