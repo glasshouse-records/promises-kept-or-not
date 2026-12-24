@@ -28,6 +28,7 @@ import csv
 import gzip
 import hashlib
 import json
+import re
 import shutil
 import sqlite3
 from datetime import date
@@ -152,6 +153,10 @@ def _emit_parquet(conn: sqlite3.Connection, table: str, where: str, facts: Path)
 
 class StaleEngineError(RuntimeError):
     """The engine index does not describe the current ledger (or is missing)."""
+
+
+class UnlockedPackagesError(StaleEngineError):
+    """The installed packages are not the ones requirements/ci.txt locks."""
 
 
 class PromotionBlockedError(StaleEngineError):
@@ -689,6 +694,24 @@ def _derived_extra(pkg: dict, datasheet: str, notes: dict) -> str:
     return datasheet.replace(marker2, "\n".join(doc) + "\n" + CODE_LISTS_MD + "\n" + marker2, 1)
 
 
+LOCK = Path(__file__).resolve().parents[2] / "requirements" / "ci.txt"
+
+
+def unlocked_packages(lock: Path = LOCK) -> list[str]:
+    """Installed packages whose version is not the locked one. The text extractors decide what
+    the policy archive says, so a release built with others cannot be reproduced."""
+    from importlib import metadata
+    out = []
+    for name, want in re.findall(r"^([A-Za-z0-9._-]+)==([^\s\\;]+)", lock.read_text(), re.M):
+        try:
+            have = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            continue                       # needed on another system only; pip check covers the rest
+        if have != want:
+            out.append(f"{name} {have} (locked: {want})")
+    return out
+
+
 def build_release(*args, **kwargs) -> dict:
     """`_build_release` with the git state read once, when the build starts (a commit
     made during a long build must not be stamped on it)."""
@@ -716,6 +739,13 @@ def _build_release(conn: sqlite3.Connection, root: Path | str | None = None,
     root = Path(root) if root else RELEASES_DIR
     # Everything that can refuse does so BEFORE the old bundle dir is removed.
     # Duplicate flags first: they concern the facts themselves, need no engine.
+    wrong = unlocked_packages()
+    if wrong:
+        raise UnlockedPackagesError(
+            f"{len(wrong)} installed packages are not the locked versions, e.g. "
+            f"{'; '.join(wrong[:3])}. Build the release in its own environment: python3.12 -m venv "
+            ".venv-release && .venv-release/bin/pip install --require-hashes -r "
+            "requirements/ci.txt && .venv-release/bin/pip install --no-deps --no-build-isolation -e .")
     blockers = ledger.promotion_blockers(conn)
     if blockers:
         raise PromotionBlockedError("legacy promotion refused: " + "; ".join(blockers))
