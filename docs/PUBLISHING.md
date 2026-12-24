@@ -36,6 +36,8 @@ account, so check the account's public profile first.
 Before the first corrected version: `python scripts/correct_ledger.py`, read what it reports, then
 the same with `--use`, with no other program using the ledger. It works on a copy and swaps the
 copy in only if every check passes.
+Then `glasshouse ingest enforcement --source all`: penalties without a working link to their case are
+not published, and rows read before December 2026 have none.
 
 ---
 
