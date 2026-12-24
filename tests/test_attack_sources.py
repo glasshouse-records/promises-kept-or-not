@@ -8,7 +8,7 @@ import sqlite3
 import subprocess
 import threading
 import zipfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -186,6 +186,12 @@ def _capture(conn, monkeypatch, body, ctype="text/html", doc=DOC, day="2026-12-0
         def today(cls):
             return cls.fromisoformat(day)
     monkeypatch.setattr(cm, "date", Day)
+
+    class Now(datetime):                             # the log of sightings speaks of the same day
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromisoformat(f"{day}T12:00:00")
+    monkeypatch.setattr(cm, "datetime", Now)
     raw = body if isinstance(body, bytes) else body.encode()
     monkeypatch.setattr(cm.http, "get", lambda *a, **k: SimpleNamespace(
         content=raw, headers={"Content-Type": ctype}))

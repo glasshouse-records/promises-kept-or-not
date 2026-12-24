@@ -404,43 +404,51 @@ def record_accepted(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
                if _accepted(doc, p.stem.rsplit("__", 1)[1])]
     if not waiting:
         return 0
-    done.mkdir(exist_ok=True)
-    for path in waiting:
-        path.replace(done / path.name)
-        logger.info("%s/%s: the page of %s was accepted", inst_id, label, path.name.rsplit("__", 3)[2])
-    pages = {p.stem.rsplit("__", 1)[1]: p for p in done.glob(f"{inst_id}__{label}__*__*.*")
+    pages = {p.stem.rsplit("__", 1)[1]: p for p in [*done.glob(f"{inst_id}__{label}__*__*.*"), *waiting]
              if p.name.rsplit("__", 2)[0] == f"{inst_id}__{label}"}
+    now = [p.stem.rsplit("__", 1)[1] for p in waiting]
     first = min(p.name.rsplit("__", 3)[2] for p in waiting)
-    seen = []
+    seen, stored = [], set()
     for day, outcome, detail in conn.execute(
             "SELECT substr(attempted_at, 1, 10), outcome, detail FROM capture_attempts WHERE institution_id=? AND "
             "doc_label=? ORDER BY id", (inst_id, label)):
-        sha = "" if outcome == "unchanged" else next((s for s in pages if s in (detail or "")), None)
-        if sha is not None:
+        if outcome in ("unchanged", "new_version"):
+            seen.append((day, ""))
+            stored |= {day.replace("-", "")} if outcome == "new_version" else set()
+        elif sha := next((s for s in pages if s in (detail or "")), ""):
             seen.append((day, sha))
     logged = set(seen)                           # a page can be older than the log of sightings
     seen = [f for sha, p in pages.items() if (f := (p.name.rsplit("__", 3)[2], sha)) not in logged] + seen
-    # "unchanged" = the wording that was on file on that day, before anything was accepted now
-    on_file = conn.execute(f"SELECT {_DAY_SQL}, url, content_path, content_type FROM commitments WHERE institution_id=? "
-                           f"AND doc_label=? AND superseded=0 AND wayback_timestamp='' ORDER BY 1 DESC, id DESC",
-                           (inst_id, label)).fetchall()
+    # What the address showed on a day without a held-back page: the newest wording that was on file
+    # by then. Not what came in later for an earlier day (a Wayback copy, or a page accepted just now
+    # in a run that broke off).
+    on_file = [r for r in conn.execute(
+        f"SELECT {_DAY_SQL}, url, content_path, content_type, replace(substr(retrieval_date,1,10),'-',''), "
+        "substr(COALESCE(NULLIF(text_sha256,''), sha256),1,12) FROM commitments WHERE institution_id=? "
+        "AND doc_label=? AND superseded=0 ORDER BY 1 DESC, id DESC", (inst_id, label)) if r[5] not in now or r[0] in stored]
     n, last = 0, None
     for day, sha in sorted((s for s in seen if s[0] >= first), key=lambda s: s[0]):
         if sha:
             url, path = doc["url"], pages[sha]
             kind = {".pdf": "application/pdf", ".html": "text/html", ".txt": "text/plain"}.get(path.suffix, "")
         else:
-            row = next((r for r in on_file if r[0] <= day.replace("-", "")), None)
+            row = next((r for r in on_file if max(r[0], r[4]) <= day.replace("-", "")), None)
             if row is None or not Path(row[2]).is_file():
                 continue
             url, path, kind = row[1], Path(row[2]), row[3]
         if path != last:
-            n, last = n + record_snapshot(conn, inst_id, label, url, path.read_bytes(), kind, retrieval_date=day), path
+            n += record_snapshot(conn, inst_id, label, url, path.read_bytes(), kind, retrieval_date=day,
+                                 seen_that_day=True)
+            last = path
+    done.mkdir(exist_ok=True)                    # last: after a failure the next run does all of it again
+    for path in waiting:
+        path.replace(done / path.name)
+        logger.info("%s/%s: the page of %s was accepted", inst_id, label, path.name.rsplit("__", 3)[2])
     return n
 
 
 def same_as_neighbour(conn: sqlite3.Connection, institution_id: str, doc_label: str,
-                      text_sha: str, day: str) -> bool:
+                      text_sha: str, day: str, earlier_only: bool = False) -> bool:
     """Does the version before or after `day` already say exactly this? Only the neighbours
     count: a policy that goes back to an earlier wording has changed again, and comparing
     with every version ever seen kept the withdrawn wording "in force"."""
@@ -449,24 +457,25 @@ def same_as_neighbour(conn: sqlite3.Connection, institution_id: str, doc_label: 
     before = conn.execute(f"SELECT text_sha256 {where} {_DAY_SQL} <= ? "
                           f"ORDER BY {_DAY_SQL} DESC, id DESC LIMIT 1", args).fetchone()
     after = conn.execute(f"SELECT text_sha256 {where} {_DAY_SQL} > ? "
-                         f"ORDER BY {_DAY_SQL}, id LIMIT 1", args).fetchone()
+                         f"ORDER BY {_DAY_SQL}, id LIMIT 1", args).fetchone() if not earlier_only else None
     return any(r and r[0] == text_sha for r in (before, after))
 
 
 def record_snapshot(conn: sqlite3.Connection, institution_id: str, doc_label: str,
                     url: str, content: bytes, content_type: str = "",
                     wayback_timestamp: str = "",
-                    retrieval_date: str | None = None) -> bool:
+                    retrieval_date: str | None = None, seen_that_day: bool = False) -> bool:
     """Store one snapshot of a commitment document. Returns True if this is
     new content (a new version), False if already recorded. Whether the page IS the
-    policy is decided before, by `not_the_policy`."""
+    policy is decided before, by `not_the_policy`. `seen_that_day`: the wording counts from
+    `retrieval_date` even if the next version on file says the same."""
     sha, text_sha = version_identity(content, content_type, url)
     if text_sha:
         # The same words as the version next to it in time = not a new version, whatever
         # the bytes say and wherever the copy came from (live or Wayback).
         exists = same_as_neighbour(conn, institution_id, doc_label, text_sha,
                                    wayback_timestamp or retrieval_date
-                                   or date.today().isoformat())
+                                   or date.today().isoformat(), seen_that_day)
     else:
         # Unreadable (scanned PDF, extraction failure): fall back to bytes.
         # Over-counting is recoverable; merging two real policies is not.

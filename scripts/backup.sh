@@ -27,6 +27,7 @@ umask 077
 
 DATA="${GLASSHOUSE_DATA_DIR:-$(cd "$(dirname "$0")/.." && pwd)/data}"
 removed=""; if [ "${1:-}" = "--files-removed" ]; then removed=yes; shift; fi
+[ $# -le 1 ] || { echo "FAIL: write --files-removed first, then at most one drive" >&2; exit 1; }
 DEST="${1:-}"
 [ $# -eq 0 ] || [ -n "$DEST" ] || { echo "FAIL: the destination is empty" >&2; exit 1; }
 DAY="$(date -u +%Y-%m-%d)"
@@ -62,7 +63,7 @@ copy_off() {
 # all, and on their own, so that no fault elsewhere costs them their backup. A folder may be a link to
 # another disk: what is in it is saved. Whatever is missing or unreadable is named, compared with the
 # newest whole archive here or on the drive, on every run until it is back or said to be removed.
-files() { tar -tzf "$1" | grep -v '/$' | LC_ALL=C sort; }
+files() { tar -tzf "$1" > "$CHECK/list" && { grep -v '/$' "$CHECK/list" || true; } | LC_ALL=C sort; }
 wrong=""; drive=ok; MINE="$OUT/private-and-stories-$DAY-$(date -u +%H%M%S).tgz"
 while [ -e "$MINE" ]; do sleep 1; MINE="$OUT/private-and-stories-$DAY-$(date -u +%H%M%S).tgz"; done
 only=$(cd "$DATA" && for d in private desk outbox newsroom audit; do
@@ -71,7 +72,7 @@ only=$(cd "$DATA" && for d in private desk outbox newsroom audit; do
 if [ -n "$only" ]; then
   # shellcheck disable=SC2086
   COPYFILE_DISABLE=1 tar -chzf "$MINE.part" --exclude .DS_Store --exclude .localized --exclude '._*' \
-    -C "$DATA" $only 2> "$CHECK/tar" || wrong=" not everything could be read: $(head -1 "$CHECK/tar");"
+    -C "$DATA" $only 2> "$CHECK/tar" || wrong=" not everything could be read or written: $(head -1 "$CHECK/tar");"
   # shellcheck disable=SC2086
   want=$(cd "$DATA" && find -L $only -type f ! -name .DS_Store ! -name .localized ! -name '._*' -print0 2>/dev/null |
          tr -cd '\0' | wc -c | tr -d ' ') || true
@@ -90,20 +91,25 @@ for old in $(for f in "$OUT"/private-and-stories-*.tgz "${DEST:-$OUT}"/glasshous
   done
 done
 LC_ALL=C comm -13 "$CHECK/now" "$CHECK/before" > "$CHECK/lost"
-if [ -s "$CHECK/lost" ] && [ -z "$removed" ]; then
-  wrong="$wrong $(wc -l < "$CHECK/lost" | tr -d ' ') file(s) of the last backup are gone: $(head -3 "$CHECK/lost" | tr '\n' ' ');"
+if [ -s "$CHECK/lost" ] && [ -n "$removed" ]; then
+  echo "noted as removed: $(tr '\n' ' ' < "$CHECK/lost")"
+elif [ -s "$CHECK/lost" ] && [ -z "$wrong" ]; then
+  wrong=" $(wc -l < "$CHECK/lost" | tr -d ' ') file(s) of the last backup are gone: $(head -20 "$CHECK/lost" | tr '\n' ' ');"
 fi
 if [ -n "$wrong" ]; then
-  echo "FAIL: answers and stories:$wrong Is a disk not connected? Earlier archives stay as they are. If you" \
-       "removed the files yourself, run this again with --files-removed" >&2
+  echo "FAIL: answers and stories:$wrong Is a disk full or not connected? Earlier archives stay as they are. If you" \
+       "removed or renamed the files yourself, run this again with --files-removed" >&2
   whole="$MINE"; MINE="$OUT/INCOMPLETE-$(basename "$MINE")"; [ ! -e "$whole.part" ] || mv "$whole.part" "$MINE.part"
 fi
-if [ -s "$CHECK/now" ]; then
+if [ -s "$CHECK/now" ] || { [ -n "$removed" ] && [ -e "$MINE.part" ]; }; then
   mv "$MINE.part" "$MINE"
   [ -z "$DEST" ] || copy_off "$MINE" || drive=bad
 else rm -f "$MINE.part"; MINE=""; fi
 
 # 2. Policy archive.
+for f in commitments glasshouse.db; do
+  [ -e "$DATA/$f" ] || { echo "FAIL: $DATA/$f is not there. Answers and stories were saved; the policies and the ledger were not" >&2; exit 1; }
+done
 tar -chzf "$ARCH.part" -C "$DATA" commitments
 want=$(find -L "$DATA/commitments" -type f | wc -l | tr -d ' ')
 got=$(tar -tzf "$ARCH.part" | grep -vc '/$' || true)
@@ -138,12 +144,14 @@ if [ -s "$CHECK/bad" ] || [ -n "$wrong" ]; then      # save what can be saved, b
 fi
 mv "$ARCH.part" "$ARCH"; mv "$DUMP.part" "$DUMP"
 (cd "$OUT" && shasum -a 256 "$(basename "$ARCH")" "$(basename "$DUMP")" ${MINE:+"$(basename "$MINE")"} > "SHA256SUMS-$DAY")
-echo "ok: $got policy files, $(echo "$tables" | wc -w | tr -d ' ') tables -> $OUT (SHA256SUMS-$DAY)"
+said=ok; [ -z "$DEST" ] || said="saved here"            # the last line is "ok" only if all is well
+echo "$said: $got policy files, $(echo "$tables" | wc -w | tr -d ' ') tables -> $OUT (SHA256SUMS-$DAY)"
 
 # 4. Off-machine copy, verified at the destination.
 if [ -n "$DEST" ]; then
-  [ "$drive" = ok ] || exit 1         # said above
-  copy_off "$ARCH" "$DUMP" "$OUT/SHA256SUMS-$DAY" || exit 1
+  if [ "$drive" != ok ] || ! copy_off "$ARCH" "$DUMP" "$OUT/SHA256SUMS-$DAY"; then
+    echo "FAIL: there is no whole copy on the drive" >&2; exit 1
+  fi
   device() { df -P "$1" | awk 'NR==2{print $1}'; }
   whole() {      # the disk itself: another partition of it dies with it
     info="$(diskutil info "$1" 2>/dev/null || true)"

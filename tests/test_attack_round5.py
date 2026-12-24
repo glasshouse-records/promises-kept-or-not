@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import random
 import subprocess
 import tarfile
 
@@ -212,6 +213,12 @@ def test_lost_answers_are_reported_and_no_archive_is_ever_replaced(tmp_path, los
     if loss == "part of it gone":                                    # removed on purpose: said once
         assert _backup(data, "--files-removed", str(drive)).returncode == 0
         assert _backup(data, str(drive)).returncode == 0
+        for p in [*vault.rglob("*.txt"), *(data / "desk").rglob("*.*"), *(data / "outbox").glob("*"),
+                  *(data / "audit").rglob("*.csv")]:
+            p.unlink()
+        assert _backup(data, str(drive), "--files-removed").returncode != 0          # wrong order: said, not ignored
+        assert _backup(data, "--files-removed").returncode == 0      # also when nothing at all is left
+        assert _backup(data).returncode == 0
 
 
 def test_a_damaged_old_archive_or_a_full_drive_stops_nothing(tmp_path):
@@ -227,7 +234,8 @@ def test_a_damaged_old_archive_or_a_full_drive_stops_nothing(tmp_path):
     (drive / "glasshouse-backup").mkdir(parents=True)
     (drive / "glasshouse-backup").chmod(0o500)
     r = _backup(data, str(drive))
-    assert r.returncode != 0 and "drive full" in r.stderr
+    assert r.returncode != 0 and "drive full" in r.stderr and "ok" not in r.stdout      # HANDOVER: good = ends with ok
+    assert "ok" not in _backup(data, str(tmp_path / "not-there")).stdout
     assert list(out.glob("commitments-*.tgz")) and list(out.glob("ledger-*.gz"))
 
 
@@ -343,6 +351,59 @@ def test_two_accepted_wordings_in_turn_each_count_from_their_day(conn, monkeypat
     _saw(conn, monkeypatch, tmp_path, "2025-12-20", OTHER, accepted_captures=tags)
     days = [r[0] for r in conn.execute("SELECT retrieval_date FROM commitments ORDER BY 1")]
     assert days == ["2025-12-01", "2025-12-02", "2025-12-05", "2025-12-08", "2025-12-10"]
+
+
+PAGES = {"A": archive.A, "B": archive.B, "X": r4.REWRITE, "Y": OTHER}        # X and Y wait for a person
+
+
+def _in_force(conn, day):
+    text, = conn.execute(f"SELECT text_sha256 FROM commitments WHERE {cm._DAY_SQL} <= ? ORDER BY {cm._DAY_SQL} DESC, "
+                         "id DESC LIMIT 1", (day.replace("-", ""),)).fetchone()
+    return next(k for k, v in PAGES.items() if cm.version_identity(archive._page(v), "text/html", "https://m.example/p")[1] == text)
+
+
+@pytest.mark.parametrize("seed", [-1, *range(40)])
+def test_the_text_in_force_is_the_one_shown_that_day(conn, monkeypatch, tmp_path, seed):
+    """Any order of ordinary and held-back wordings, accepted in one run or in several."""
+    r = random.Random(seed)
+    shown = "AXBXXB" if seed < 0 else "A" + "".join(r.choice("AABXXY") for _ in range(r.randint(5, 9)))
+    tags = {k: cm.version_identity(archive._page(PAGES[k]), "text/html", "https://m.example/p")[1][:12] for k in "XY"}
+    accept_on = {k: len(shown) if seed < 0 else r.randint(shown.index(k) + 1, len(shown)) for k in "XY" if k in shown}
+    for i, k in enumerate(shown + "A"):
+        _saw(conn, monkeypatch, tmp_path, f"2025-12-{i + 1:02d}", PAGES[k],
+             accepted_captures=[tags[a] for a, on in accept_on.items() if on <= i])
+    got = "".join(_in_force(conn, f"2025-12-{i + 1:02d}") for i in range(len(shown)))
+    assert got == shown
+
+
+def test_an_archive_copy_put_in_later_does_not_change_what_was_seen(conn, monkeypatch, tmp_path):
+    archive._snap(conn, archive.B, "2025-12-01")
+    cm.record_snapshot(conn, "m", "p", "https://m.example/p", archive._page(archive.A), "text/html",
+                       wayback_timestamp="20251202000000", retrieval_date="2025-12-02")
+    for day, k in (("03", "A"), ("04", "X"), ("05", "A"), ("06", "A")):
+        _saw(conn, monkeypatch, tmp_path, f"2025-12-{day}", PAGES[k])
+    held, = cm.held_back("m", "p")
+    _saw(conn, monkeypatch, tmp_path, "2025-12-07", archive.A, accepted_captures=[held.stem.rsplit("__", 1)[1]])
+    assert "".join(_in_force(conn, f"2025-12-0{d}") for d in range(1, 7)) == "BAAXAA"
+
+
+def test_a_locked_ledger_loses_no_accepted_page(conn, monkeypatch, tmp_path):
+    archive._snap(conn, archive.A, "2025-12-01")
+    for day, k in (("02", "X"), ("03", "A"), ("04", "X")):
+        _saw(conn, monkeypatch, tmp_path, f"2025-12-{day}", PAGES[k])
+    held, = cm.held_back("m", "p")
+    tag = held.stem.rsplit("__", 1)[1]
+    real, calls = cm.record_snapshot, []
+
+    def locked(*a, **k):
+        calls.append(1)
+        if len(calls) == 2:
+            raise cm.sqlite3.OperationalError("database is locked")
+        return real(*a, **k)
+    monkeypatch.setattr(cm, "record_snapshot", locked)
+    _saw(conn, monkeypatch, tmp_path, "2025-12-05", PAGES["X"], accepted_captures=[tag])
+    _saw(conn, monkeypatch, tmp_path, "2025-12-06", PAGES["X"], accepted_captures=[tag])
+    assert "".join(_in_force(conn, f"2025-12-0{d}") for d in range(1, 7)) == "AXAXXX"
 
 
 def test_a_cleaning_run_keeps_what_a_person_accepted(conn, monkeypatch, tmp_path):
