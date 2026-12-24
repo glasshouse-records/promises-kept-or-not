@@ -146,7 +146,7 @@ def iter_vote_rows(xml_path: Path, max_tables: int | None = None,
         if max_tables and n_tables >= max_tables:
             if state is not None:
                 state["truncated"] = True      # a further table exists, unread
-            break
+            return
         base = VoteRow(
             issuer_name=_text_of(table, "issuerName"),
             cusip=_text_of(table, "cusip").upper(),
@@ -176,7 +176,7 @@ def iter_vote_rows(xml_path: Path, max_tables: int | None = None,
             del table.getparent()[0]
 
         n_tables += 1
-    del context
+    xmlsafe.require_whole(context, xml_path)
 
 
 def find_vote_table_exhibits(filing: Filing) -> list[str]:
@@ -543,7 +543,11 @@ def _reingest_legacy(conn: sqlite3.Connection, filing: Filing, institution_id: s
     """Re-parse one named legacy text filing. If its documents are not in the format the
     ledger recorded, nothing is written (the old record and rows stay)."""
     try:
-        fmt = legacy_iss.detect_format(legacy_pe.load_filing_texts(filing)[0])
+        docs = legacy_pe.load_filing_texts(filing)[0]
+        fmt = legacy_iss.detect_format(docs)
+        if legacy_period.in_filing_window(filing):     # keep a corrected header period
+            res = legacy_period.resolve(filing, docs)
+            filing = res.filing if res.accepted else filing
         if fam == "iss" and fmt in legacy_iss.PARSERS:
             n = legacy_iss.ingest_filing_from_sources(conn, filing, institution_id, today)
         elif fam == "proxyedge" and fmt == "proxyedge":

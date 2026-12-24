@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 from . import ledger
 from .http import DATA_DIR
@@ -26,11 +27,11 @@ _FRESHNESS_DAYS = {
 _AGENCY_SOURCE = {"Federal Reserve": "fed"}
 # A tracked policy page must be confirmed live at least this often. Capture is
 # a daily chore, so a FAILED attempt is reported the same day regardless; this
-# budget only catches the chore itself having stopped. 14 days matches the
-# tightest source budget above and outlasts a fortnight with the maintainer's
-# machine off, without letting a silent gap in the one record that cannot be
-# back-filled grow past two weeks.
-CAPTURE_BUDGET_DAYS = 14
+# budget catches the chore itself having stopped. It was 14 days until 2026-12, when 10 of
+# 21 days had no capture and nothing said so.
+CAPTURE_BUDGET_DAYS = 3
+BACKUP_BUDGET_DAYS = 14          # a copy on this disk
+OFF_MACHINE_BUDGET_DAYS = 35     # a copy somewhere else
 
 
 def _today() -> date:
@@ -114,13 +115,16 @@ def capture_health(conn: sqlite3.Connection, institution_id: str, doc_label: str
         (institution_id, doc_label)).fetchone()
     last_ok = conn.execute(
         "SELECT MAX(attempted_at) FROM capture_attempts WHERE institution_id=? "
-        "AND doc_label=? AND outcome != 'failed'", (institution_id, doc_label)).fetchone()[0]
+        "AND doc_label=? AND outcome NOT IN ('failed','needs_review')", (institution_id, doc_label)).fetchone()[0]
     confirmed = max((last_ok or "")[:10], newest_row or "")
     if last and last[1] == "failed":
         return (False, f"capture FAILED on {last[0][:10]} ({last[2] or 'no detail'}) for "
                 f"{last[3]}; last confirmed live {confirmed or 'never'}. Every uncaptured "
                 f"day is a permanent gap: find the document's current official URL and "
                 f"update config/institutions.yaml (keep the label).", "error")
+    if last and last[1] == "needs_review":
+        return (False, f"on {last[0][:10]} the page did not look like the policy ({last[2]}); "
+                f"last confirmed live {confirmed or 'never'}. Open {last[3]}", "error")
     if n == 0:
         return (False, "no live version ever fetched (wayback-only — live URL likely "
                 "rotted)", "warn")
@@ -135,7 +139,8 @@ def capture_health(conn: sqlite3.Connection, institution_id: str, doc_label: str
 
 def sai_needs_review(conn: sqlite3.Connection) -> list[tuple]:
     """(institution, label, detail) for SAI filings whose LATEST read was refused
-    as a length outlier: a genuine rewrite would otherwise be skipped unseen."""
+    as a length outlier or whose policy section was not found: a genuine rewrite would
+    otherwise be skipped unseen."""
     out = []
     for r in conn.execute(
             "SELECT institution_id, doc_label, url, detail, outcome FROM capture_attempts "
@@ -143,6 +148,32 @@ def sai_needs_review(conn: sqlite3.Connection) -> list[tuple]:
             " AND outcome='needs_review'"):
         out.append((r["institution_id"], r["doc_label"], f"{r['url']}: {r['detail']}"))
     return out
+
+
+def missed_days(conn: sqlite3.Connection, today: date, window: int = 21) -> list[str]:
+    """Days of the last `window` (today excluded) on which no policy page was read at all."""
+    seen = {r[0] for r in conn.execute("SELECT DISTINCT substr(attempted_at,1,10) FROM capture_attempts")}
+    if not seen:
+        return []
+    days = [(today - timedelta(days=n)).isoformat() for n in range(window, 0, -1)]
+    return [d for d in days if d >= min(seen) and d not in seen]
+
+
+def backup_health(today: date, data: Path = DATA_DIR) -> list[tuple[str, bool, str]]:
+    """(name, ok, detail) for the newest backup on this disk and the newest off it."""
+    def newest(paths) -> date | None:
+        return max((date.fromisoformat(p) for p in paths), default=None)
+    here = newest(p.name.removeprefix("SHA256SUMS-") for p in (data / "backups").glob("SHA256SUMS-*"))
+    log = data / "backups" / "off-machine.txt"
+    away = newest(ln.split()[0] for ln in log.read_text().splitlines() if ln) if log.is_file() else None
+    return [(name, d is not None and (today - d).days <= budget,
+             f"{what}: {f'{d} ({(today - d).days}d ago)' if d else 'none'}; at least every "
+             f"{budget} days: `{command}`")
+            for name, d, budget, what, command in (
+                ("backup:this-disk", here, BACKUP_BUDGET_DAYS, "newest backup", "scripts/backup.sh"),
+                ("backup:off-machine", away, OFF_MACHINE_BUDGET_DAYS,
+                 "newest backup on another device, which survives the loss of this computer",
+                 "scripts/backup.sh /Volumes/<your drive>"))]
 
 
 def diagnose(conn: sqlite3.Connection) -> dict:
@@ -232,9 +263,18 @@ def diagnose(conn: sqlite3.Connection) -> dict:
               f"{len(blocked_labels)} label(s) failing live capture are documented "
               f"blocked: {', '.join(blocked_labels)}")
 
+    gaps = missed_days(conn, today)
+    check("captures:every-day", len(gaps) <= 2,
+          f"{len(gaps)} of the last 21 days had no policy capture"
+          + (f" ({', '.join(gaps)}): is the computer on at the scheduled time?" if gaps else ""),
+          "error")
+    if not restored and conn.execute("SELECT 1 FROM commitments WHERE superseded=0 LIMIT 1").fetchone():
+        for name, ok, detail in backup_health(today):
+            check(name, ok, detail, "error")
+
     for inst_id, label, detail in sai_needs_review(conn):
-        check(f"sai-outlier:{inst_id}/{label}", False,
-              f"SAI section refused as a length outlier, needs a human look: {detail}", "warn")
+        check(f"needs-review:{inst_id}/{label}", False,
+              f"not recorded, needs a human look: {detail}", "warn")
 
     # 4. Ledger integrity (hard failures only; quarantine is healthy).
     from .ledger import integrity_check

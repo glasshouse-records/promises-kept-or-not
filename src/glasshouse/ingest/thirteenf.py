@@ -1,9 +1,9 @@
 """SEC Form 13-F ingestion — quarterly institutional holdings.
 
 Weakest finding class on its own (the index alibi applies to holdings),
-but required for "who holds it" event alerts and value-weighted claims.
-Parser logic carried from the predecessor project; values are full dollars
-since the SEC's 2024 Form 13-F amendment.
+needed to say who held a security at a quarter's end. The SEC asks for values in full
+dollars since January 2023; some filers still state thousands
+(`ledger.correct_13f_units` finds and converts those, with a note).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from lxml import etree
 
-from .. import http
+from .. import http, ledger
 from . import xmlsafe
 from .edgar import Filing, filing_directory, list_filings
 
@@ -80,7 +80,7 @@ def iter_holdings(xml_path: Path):
         info.clear()
         while info.getprevious() is not None:
             del info.getparent()[0]
-    del context
+    xmlsafe.require_whole(context, xml_path)
 
 
 def ingest_13f(conn: sqlite3.Connection, cik: str, *, institution_id: str | None = None,
@@ -103,8 +103,9 @@ def ingest_13f(conn: sqlite3.Connection, cik: str, *, institution_id: str | None
                 continue
             local = http.CACHE_DIR / "13f" / filing.accession_clean / url.rsplit("/", 1)[-1]
             http.download(url, local)
+            found = list(iter_holdings(local))
         except Exception as exc:
-            logger.warning("13-F %s download failed (%s) — will retry next run",
+            logger.warning("13-F %s could not be read (%s) — will retry next run",
                            filing.accession_number, exc)
             stats["skipped"] += 1
             continue
@@ -112,7 +113,7 @@ def ingest_13f(conn: sqlite3.Connection, cik: str, *, institution_id: str | None
             (filing.accession_number, h["issuer_name"], h["cusip"], h["title_class"],
              h["value_usd"], h["shares"], h["shares_type"], h["put_call"],
              h["discretion"], h["voting_sole"], h["voting_shared"], h["voting_none"])
-            for h in iter_holdings(local)
+            for h in found
         ]
         conn.execute(
             """INSERT INTO filings (accession, cik, institution_id, form_type, filing_date,
@@ -129,4 +130,6 @@ def ingest_13f(conn: sqlite3.Connection, cik: str, *, institution_id: str | None
         stats["filings"] += 1
         stats["holdings"] += len(rows)
         logger.info("13-F %s: %d holdings", filing.accession_number, len(rows))
+    if stats["filings"]:
+        ledger.correct_13f_units(conn)
     return stats

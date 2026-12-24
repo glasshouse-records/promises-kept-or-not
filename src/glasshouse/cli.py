@@ -16,14 +16,18 @@ import sys
 from . import ledger, registry
 
 
-def _conn():
+def _conn(create: bool = False):
+    if not create and not ledger.DB_PATH.is_file():
+        # A check run in the wrong folder used to create an empty ledger and report OK.
+        raise SystemExit(f"no ledger at {ledger.DB_PATH.resolve()}: run this from the project "
+                         "folder, or `glasshouse init-db` to start a new one")
     conn = ledger.connect()
     registry.sync_to_ledger(conn)
     return conn
 
 
 def cmd_init_db(_args) -> int:
-    conn = _conn()
+    conn = _conn(create=True)
     n = conn.execute("SELECT COUNT(*) FROM institutions").fetchone()[0]
     print(f"ledger ready at {ledger.DB_PATH} ({n} institutions registered)")
     return 0
@@ -262,6 +266,8 @@ def cmd_doctor(args) -> int:
 def cmd_dedupe(_args) -> int:
     conn = _conn()
     n = ledger.dedupe_votes(conn)
+    for acc in ledger.correct_13f_units(conn):
+        print(f"  13-F {acc}: values were filed in thousands, converted to dollars and noted")
     total, dup = conn.execute(
         f"SELECT COUNT(*), COALESCE(SUM(is_duplicate), 0) FROM votes "
         f"WHERE {ledger.NON_LEGACY_VOTE_SQL}").fetchone()
@@ -300,7 +306,7 @@ def cmd_integrity(_args) -> int:
             hard_fail = True
     if problems["quarantined"]:
         print(f"\n  note: {len(problems['quarantined'])} quarantined rows are barred "
-              f"from publication (see PENDING_VERIFICATION.md) but valid as leads.")
+              f"from publication but valid as leads.")
     return 1 if hard_fail else 0
 
 

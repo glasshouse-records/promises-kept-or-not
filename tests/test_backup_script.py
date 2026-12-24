@@ -21,6 +21,8 @@ def _fixture(tmp_path):
     db.executescript("""
         CREATE TABLE findings (id INTEGER PRIMARY KEY, reviewer_note TEXT);
         INSERT INTO findings (reviewer_note) VALUES ('checked against N-PX by hand');
+        CREATE TABLE commitments (id INTEGER PRIMARY KEY, content_path TEXT);
+        INSERT INTO commitments (content_path) VALUES ('data/commitments/blackrock/v0.pdf');
         CREATE TABLE votes (id INTEGER PRIMARY KEY, how_voted TEXT);
         INSERT INTO votes (how_voted) VALUES ('FOR');
     """)
@@ -61,3 +63,34 @@ def test_offsite_copy_is_verified_and_a_missing_drive_fails_loudly(tmp_path):
     assert len(list((dest / "glasshouse-backup").iterdir())) == 3   # archive, dump, sums
     r = _run(data, str(tmp_path / "not-mounted"))
     assert r.returncode != 0 and "not a directory" in r.stderr
+
+
+def test_a_policy_file_the_ledger_names_but_nobody_has_fails_the_backup(tmp_path):
+    data = _fixture(tmp_path)
+    (data / "commitments" / "blackrock" / "v0.pdf").unlink()
+    r = _run(data)
+    assert r.returncode != 0 and "missing policy file" in r.stderr
+
+
+def test_a_cleanly_closed_ledger_can_be_backed_up_and_restored(tmp_path):
+    data = _fixture(tmp_path)
+    db = sqlite3.connect(data / "glasshouse.db")
+    db.execute("PRAGMA journal_mode = WAL")
+    db.execute("INSERT INTO findings (reviewer_note) VALUES ('second')")
+    db.commit()
+    db.close()
+    assert not (data / "glasshouse.db-wal").exists()
+    r = _run(data)
+    assert r.returncode == 0, r.stderr
+    dump = next((data / "backups").glob("*.sql.gz"))
+    back = sqlite3.connect(":memory:")
+    back.executescript(subprocess.run(["gunzip", "-c", str(dump)], capture_output=True,
+                                      text=True).stdout)
+    assert back.execute("SELECT COUNT(*) FROM findings").fetchone()[0] == 2
+
+
+def test_a_copy_on_the_same_disk_does_not_count_as_off_machine(tmp_path):
+    data = _fixture(tmp_path)
+    (tmp_path / "usb").mkdir()
+    r = _run(data, str(tmp_path / "usb"))
+    assert "SAME DISK" in r.stdout and not (data / "backups" / "off-machine.txt").exists()

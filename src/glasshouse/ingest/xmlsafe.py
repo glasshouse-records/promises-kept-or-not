@@ -53,3 +53,12 @@ def repaired(path: Path, *, chunk_size: int = 1 << 20) -> Path:
     logger.warning("%s: repaired %d bare '&' (unescaped ampersand) before parsing",
                    path, fixed)
     return out
+
+
+def require_whole(context, path: Path) -> None:
+    """Raise if the parser had to recover from damage. In recover mode lxml reads a cut-off
+    or broken file as far as it can and only notes it in `error_log`: without this, half a
+    filing passed for the whole one."""
+    if len(context.error_log):
+        raise ValueError(f"{Path(path).name} is damaged ({context.error_log[0].message.strip()}, "
+                         f"line {context.error_log[0].line}); nothing of it is recorded")

@@ -67,10 +67,10 @@ def test_unpromoted_stay_out_promoted_get_in(tmp_path):
 # Reads that must see ALL rows, or that take their WHERE from publish.PUBLIC_TABLES
 # (which already embeds the predicate). Keyed by (file, distinctive substring).
 ALLOW = [
-    ("ledger.py", "SELECT MIN(v.id) FROM votes v"),          # dedupe: must see every row
+    ("ledger.py", "ORDER BY v.id) AS nth"),     # dedupe: must see every row
     ("ledger.py", "SELECT COALESCE(MAX(id), 0) FROM votes"),  # id watermark for dedupe/integrity
     ("ledger.py", "SELECT COUNT(*) FROM votes v JOIN filings f"),  # integrity checks
-    ("ledger.py", "FROM votes WHERE is_duplicate = 0 AND accession IN"),  # integrity
+    ("ledger.py", "isin FROM votes WHERE accession = ?"),     # dedupe: every row of a filing
     ("ledger.py", "SELECT v.id, v.accession FROM votes v"),   # integrity / dedupe
     ("ledger.py", "EXISTS (SELECT 1 FROM votes v WHERE v.accession = f.accession)"),  # integrity: any row
     ("engine.py", "SELECT MAX(id) FROM votes"),               # index watermark vs ledger growth
@@ -78,7 +78,6 @@ ALLOW = [
     ("release.py", "FROM votes v LEFT JOIN filings f"),       # {where} = PUBLIC_TABLES (has predicate)
     ("release.py", "SELECT COUNT(*) FROM votes {where}"),     # {where} = PUBLIC_TABLES
     ("dataset.py", "SELECT * FROM votes {PUBLIC_TABLES"),     # PUBLIC_TABLES (has predicate)
-    ("diff.py", "SELECT COUNT(*) FROM votes WHERE id > ?"),   # raw ledger growth since last run
     ("cli.py", "SELECT COUNT(*) FROM votes"),                 # raw row count diagnostics
     ("audit.py", "FROM votes WHERE {cond}"),                  # {cond} = PUBLIC_TABLES + stratum
     ("audit.py", "FROM votes WHERE id IN ("),                 # ... AND {cond}: same predicate

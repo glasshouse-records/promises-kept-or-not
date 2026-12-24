@@ -70,7 +70,7 @@ def iter_positions(xml_path: Path):
         sec.clear()
         while sec.getprevious() is not None:
             del sec.getparent()[0]
-    del context
+    xmlsafe.require_whole(context, xml_path)
 
 
 def ingest_nport(conn: sqlite3.Connection, cik: str, *,
@@ -88,8 +88,9 @@ def ingest_nport(conn: sqlite3.Connection, cik: str, *,
         local = http.CACHE_DIR / "nport" / filing.accession_clean / "primary_doc.xml"
         try:
             http.download(url, local)
+            found = list(iter_positions(local))
         except Exception as exc:
-            logger.warning("NPORT %s download failed (%s) — will retry next run",
+            logger.warning("NPORT %s could not be read (%s) — will retry next run",
                            filing.accession_number, exc)
             stats["skipped"] += 1
             continue
@@ -102,7 +103,7 @@ def ingest_nport(conn: sqlite3.Connection, cik: str, *,
         rows = [
             (filing.accession_number, p["issuer_name"], p["cusip"], p["title_class"],
              p["value_usd"], p["shares"], "SH", "", "", 0, 0, 0)
-            for p in iter_positions(local)
+            for p in found
         ]
         conn.executemany(
             """INSERT INTO holdings (accession, issuer_name, cusip, title_class, value_usd,

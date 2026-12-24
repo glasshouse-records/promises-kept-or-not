@@ -137,18 +137,18 @@ def test_doctor_errors_when_the_last_confirmed_capture_is_over_budget(conn, monk
     conn.commit()
     commitments.record_snapshot(conn, "alpha", "policy", "https://alpha.example/policy.html",
                                 _page("v1"), "text/html", retrieval_date="2026-06-11")
-    within = _check(conn, monkeypatch, date(2026, 11, 15))
+    within = _check(conn, monkeypatch, date(2026, 11, 4))
     assert within["ok"] is True
-    over = _check(conn, monkeypatch, date(2026, 11, 16))
+    over = _check(conn, monkeypatch, date(2026, 11, 5))
     assert over["ok"] is False and over["severity"] == "error"
-    assert "2026-11-01" in over["detail"] and "15d" in over["detail"]
+    assert "2026-11-01" in over["detail"] and "4d" in over["detail"]
 
 
 def test_a_ledger_with_no_attempt_log_falls_back_to_the_snapshot_date(conn, monkeypatch):
     # Ledgers from before the log existed: the newest live row is all we know.
     commitments.record_snapshot(conn, "alpha", "policy", "https://alpha.example/policy.html",
                                 _page("v1"), "text/html", retrieval_date="2026-06-11")
-    assert _check(conn, monkeypatch, date(2026, 6, 20))["ok"] is True
+    assert _check(conn, monkeypatch, date(2026, 6, 13))["ok"] is True
     stale = _check(conn, monkeypatch, date(2026, 11, 17))
     assert stale["ok"] is False and stale["severity"] == "error"
 

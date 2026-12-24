@@ -27,6 +27,7 @@ exit 0
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "backup.sh").write_text('echo backup >> calls.txt\n')
     shutil.copy(ROOT / "scripts" / "routine.sh", tmp_path / "scripts" / "routine.sh")
     bin_dir = tmp_path / ".venv" / "bin"
     bin_dir.mkdir(parents=True)
@@ -48,6 +49,12 @@ def test_routine_runs_every_step_when_nothing_else_is_writing(project: Path) -> 
     calls = (project / "calls.txt").read_text()
     assert "ingest commitments" in calls and "doctor" in calls
     assert "ingest enforcement --source fed" in calls
+    assert "backup" in calls                       # none yet, so one is made
+    (project / "data" / "backups").mkdir()
+    (project / "data" / "backups" / "SHA256SUMS-2099-01-01").touch()
+    (project / "calls.txt").write_text("")
+    _run(project)
+    assert "backup" not in (project / "calls.txt").read_text()     # a fresh one is enough
 
 
 def test_routine_refuses_to_run_beside_another_writing_job(project: Path) -> None:

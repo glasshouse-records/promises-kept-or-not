@@ -172,14 +172,20 @@ def record_version(conn: sqlite3.Connection, institution_id: str, doc_label: str
     # Version identity ignores ALL whitespace: HTML inline tags leave spacing
     # artefacts ("Issuer -specific", '" excessive "') that are not edits.
     text_sha = hashlib.sha256("".join(section.split()).encode()).hexdigest()
-    live = conn.execute(
-        "SELECT MIN(public_by) FROM commitments WHERE institution_id=? AND doc_label=? "
-        "AND text_sha256=? AND superseded=0", (institution_id, doc_label, text_sha)).fetchone()[0]
-    if live is not None and live <= filing_date:
-        return False   # this text is already on file from this or an earlier filing
+    rows = conn.execute(
+        "SELECT public_by, text_sha256 FROM commitments WHERE institution_id=? AND doc_label=? "
+        "AND superseded=0 ORDER BY public_by, id", (institution_id, doc_label)).fetchall()
+    before = [r for r in rows if r[0] <= filing_date]
+    if before and before[-1][1] == text_sha:
+        return False   # the version in force then already says this
+    after = next((r for r in rows if r[0] > filing_date), None)
+    # A stored file with these very bytes is reused when its row is retired, or when it is
+    # the next version (this filing printed that text first).
     same_bytes = conn.execute(
         "SELECT id FROM commitments WHERE institution_id=? AND doc_label=? AND sha256=? "
-        "AND wayback_timestamp=''", (institution_id, doc_label, sha)).fetchone()
+        "AND wayback_timestamp='' AND (superseded=1 OR public_by=?) ORDER BY superseded",
+        (institution_id, doc_label, sha,
+         after[0] if after and after[1] == text_sha else None)).fetchone()
     if same_bytes:
         # The stored file IS this filing's text (identical bytes), so the row may be
         # revived or moved to cite this filing: url and file stay consistent.
@@ -301,15 +307,8 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                 ).hexdigest()[:16]
                 have = {r[0] for r in conn.execute(
                     "SELECT url FROM capture_attempts WHERE institution_id=? AND doc_label=? "
-                    "AND outcome='unchanged' AND detail=?", (inst_id, label, "sai-read:" + sig))}
-                if not have:
-                    # Never read under THESE settings: rows from an older
-                    # extraction are stale. Supersede (never delete) and rebuild.
-                    old = supersede_label(conn, inst_id, label)
-                    if old:
-                        logger.info("%s/%s: settings changed, superseded %d SAI row(s)",
-                                    inst_id, label, old)
-                batch, urls = [], []
+                    "AND detail LIKE ?", (inst_id, label, f"sai-read:{sig}%"))}
+                batch, urls, unread = [], [], 0
                 for f in found:
                     url = f"{f.directory_url}/{f.primary_document}"
                     if url in have:
@@ -318,6 +317,7 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                         raw = http.get(url, timeout=180).content.decode("utf-8", "replace")
                     except Exception as exc:
                         logger.warning("%s/%s: fetch failed %s: %s", inst_id, label, url, exc)
+                        unread += 1
                         continue
                     # Keep only the extracted section (or None), not the 2-5 MB page.
                     batch.append({"accession": f.accession_number, "filing_date": f.filing_date,
@@ -325,20 +325,37 @@ def fetch_sai_appendices(conn: sqlite3.Connection, institutions: dict[str, dict]
                                   "section": extract_section(cm.html_to_text(raw), cfg["start"],
                                                              cfg["end"], copies, pages, patterns, sequence)})
                     urls.append(url)
+                if not have:
+                    # Never read under THESE settings: rows of an older extraction are
+                    # stale. Retire them (never delete) only once the new reading is
+                    # complete: a typo or a failed download used to empty the history.
+                    n_old = conn.execute(
+                        "SELECT COUNT(*) FROM commitments WHERE institution_id=? AND doc_label=? "
+                        "AND via=? AND superseded=0", (inst_id, label, VIA)).fetchone()[0]
+                    n_new = sum(b["section"] is not None for b in batch)
+                    if n_old and (unread or n_new < n_old):
+                        raise RuntimeError(
+                            f"the settings changed, but only {n_new} of at least {n_old} "
+                            f"editions could be read with them ({unread} download(s) failed); "
+                            "the history on file is kept")
+                    if n_old:
+                        supersede_label(conn, inst_id, label)
+                        logger.info("%s/%s: settings changed, superseded %d SAI row(s)",
+                                    inst_id, label, n_old)
                 flagged: list[str] = []
                 n = ingest_filings(conn, inst_id, label,
                                    [b for b in batch if b["section"] is not None],
                                    cfg["start"], cfg["end"], copies, pages, flagged, patterns, sequence,
                                    accepted_outliers=[a for a in cfg.get("accepted_outliers") or []
                                                       if isinstance(a, dict)])
-                for b in batch:
-                    if b["section"] is None:
-                        logger.info("%s/%s: no clean section in %s (%s); nothing recorded",
-                                    inst_id, label, b["accession"], b["url"])
+                missing = {b["url"] for b in batch if b["section"] is None}
                 for url in urls:
                     if url in flagged:
                         continue   # already logged as needs_review: read again next run
-                    cm.log_attempt(conn, inst_id, label, url, "unchanged", "sai-read:" + sig)
+                    cm.log_attempt(conn, inst_id, label, url,
+                                   "needs_review" if url in missing else "unchanged",
+                                   "sai-read:" + sig + (" no policy section found between the "
+                                                        "configured markers" if url in missing else ""))
             except Exception as exc:
                 logger.warning("%s/%s: SAI listing failed: %s", inst_id, label, exc)
                 cm.log_attempt(conn, inst_id, label, listing, "failed", f"sai listing failed: {exc}")

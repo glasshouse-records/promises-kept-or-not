@@ -26,6 +26,9 @@ mkdir -p "$OUT"
 
 ARCH="$OUT/commitments-$DAY.tgz"
 DUMP="$OUT/ledger-irreplaceable-$DAY.sql.gz"
+# A cleanly closed ledger has no -wal file, and sqlite3 -readonly cannot open it then.
+DB="file:$DATA/glasshouse.db?mode=ro"
+[ -s "$DATA/glasshouse.db-wal" ] || DB="$DB&immutable=1"
 BIG="'votes','holdings','fund_series','filings','enforcement_actions'"
 
 # 1. Policy archive.
@@ -34,15 +37,20 @@ want=$(find "$DATA/commitments" -type f | wc -l | tr -d ' ')
 got=$(tar -tzf "$ARCH" | grep -vc '/$' || true)
 [ "$want" = "$got" ] || { echo "FAIL: archive has $got files, expected $want" >&2; exit 1; }
 
+# Every file the ledger names must be in the archive: a count alone cannot see a lost file.
+sqlite3 "$DB" "SELECT content_path FROM commitments WHERE content_path != ''" | while read -r f; do
+  [ -f "$DATA/commitments/${f#*commitments/}" ] || { echo "FAIL: missing policy file $f" >&2; exit 1; }
+done
+
 # 2. Irreplaceable ledger tables, verified by restoring into a scratch db.
-tables=$(sqlite3 -readonly "$DATA/glasshouse.db" \
+tables=$(sqlite3 "$DB" \
   "SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ($BIG) AND name NOT LIKE 'sqlite_%'")
 # shellcheck disable=SC2086
-sqlite3 -readonly "$DATA/glasshouse.db" ".dump $(echo $tables)" | gzip -9 > "$DUMP"
+sqlite3 "$DB" ".dump $(echo $tables)" | gzip -9 > "$DUMP"
 CHECK="$(mktemp -d)"; trap 'rm -rf "$CHECK"' EXIT
 gunzip -c "$DUMP" | sqlite3 "$CHECK/r.db"
 for t in $tables; do
-  a=$(sqlite3 -readonly "$DATA/glasshouse.db" "SELECT count(*) FROM \"$t\"")
+  a=$(sqlite3 "$DB" "SELECT count(*) FROM \"$t\"")
   b=$(sqlite3 "$CHECK/r.db" "SELECT count(*) FROM \"$t\"")
   [ "$a" = "$b" ] || { echo "FAIL: $t restored $b rows, ledger has $a" >&2; exit 1; }
 done
@@ -57,5 +65,10 @@ if [ -n "$DEST" ]; then
   cp "$ARCH" "$DUMP" "$OUT/SHA256SUMS-$DAY" "$D/"
   (cd "$D" && shasum -a 256 -c "SHA256SUMS-$DAY" >/dev/null) \
     || { echo "FAIL: copy at $D does not match its checksums" >&2; exit 1; }
-  echo "ok: copied and verified at $D"
+  if [ "$(df -P "$DEST" | awk 'NR==2{print $1}')" = "$(df -P "$DATA" | awk 'NR==2{print $1}')" ]; then
+    echo "ok: copied and verified at $D, but this is the SAME DISK: it does not count as off-machine"
+  else
+    echo "$DAY $D" >> "$OUT/off-machine.txt"      # read by \`glasshouse doctor\`
+    echo "ok: copied and verified at $D"
+  fi
 fi

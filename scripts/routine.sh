@@ -20,11 +20,13 @@ step() { echo "== $*" >>"$log"; "$@" >>"$log" 2>&1 || echo "step failed: $*" >>"
 step .venv/bin/glasshouse ingest commitments
 step .venv/bin/glasshouse ingest enforcement --source fed
 step .venv/bin/glasshouse integrity
+# A backup on this disk at least every two weeks (the doctor asks for one on another device).
+[ -n "$(find data/backups -name 'SHA256SUMS-*' -mtime -13 2>/dev/null)" ] || step bash scripts/backup.sh
 # The doctor exits non-zero when it finds errors, so its exit code cannot tell
 # "found problems" from "crashed". A run that printed no verdict line crashed.
 doc=$(.venv/bin/glasshouse doctor 2>&1)
 echo "$doc" | grep -qE "\[(ok |ERR|WRN)\]" || echo "doctor produced no report (crashed?): $(echo "$doc" | tail -1)" >>"$log.errors"
-echo "$doc" | grep -E "\[ERR\]" | grep -v "queue:" >>"$log.errors"
+echo "$doc" | grep -E "\[ERR\]" >>"$log.errors"
 echo "$doc" | grep -E "\[WRN\] source:" >>"$log.errors"   # a source past its freshness budget
 # A changed policy is news; a capture that failed today is a hole in the one
 # record that cannot be back-filled. Both are surfaced, each once.

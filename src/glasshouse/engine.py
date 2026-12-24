@@ -320,20 +320,18 @@ LEGACY_UNCATEGORISED = (
 SPLIT_FLOOR = 0.05    # the minority side must carry at least this share to be a split
 
 
-def position_from_shares(for_: float, against: float, n_abstain: int) -> str:
-    """A manager's position on one proposal, weighted by SHARES (or by lines
-    where no share counts were filed). Funds routinely file a sliver the other
-    way — securities on loan, a sub-account — so the minority side must reach
-    5% before the position is called SPLIT rather than FOR or AGAINST."""
-    decided = for_ + against
-    if decided <= 0:
-        return "ABSTAIN" if n_abstain else "NONE"
+def position_from_shares(for_: float, against: float, abstain: float) -> str:
+    """A manager's position on one proposal, weighted by SHARES (or by lines where no share
+    counts were filed). Funds routinely file a sliver the other way, so one answer is the
+    position when all other answers together stay under 5%; otherwise it is SPLIT. Shares
+    that abstained count: 289,272 abstaining and 127 FOR is an ABSTAIN, not a FOR."""
+    total = for_ + against + abstain
+    if total <= 0:
+        return "NONE"
     # "at least 5%" makes a split: a minority of exactly SPLIT_FLOOR is SPLIT
-    # (found by mutation testing 2026-12-04: `>=`/`<=` here called it FOR/AGAINST).
-    if against / decided < SPLIT_FLOOR:
-        return "FOR"
-    if for_ / decided < SPLIT_FLOOR:
-        return "AGAINST"
+    for answer, size in (("FOR", for_), ("AGAINST", against), ("ABSTAIN", abstain)):
+        if (total - size) / total < SPLIT_FLOOR:
+            return answer
     return "SPLIT"
 
 
@@ -360,6 +358,14 @@ _ROLLBACK_DEI = re.compile(
     r"\b(?:remov\w*|abolish\w*|eliminat\w*|end(?:ing)?|cease|ceasing|rescind\w*)\b[^.]{0,40}?"
     + _DEI + r"|cost[\s-]?benefit\s+analysis\s+of\s+" + _DEI
     + r"|" + _DEI + r"\s+risks?\b", re.IGNORECASE)
+# Requests that name a theme in order to question it, or whose title does not say which
+# side they are on. Counting them as support for the theme would turn a vote around.
+_ROLLBACK_OTHER = re.compile(
+    r"\bcorporate\s+equality\s+index\b"          # every such proposal asks to leave it
+    r"|\bhumanitarian\s+risks?\s+due\s+to\s+climate"
+    r"|\breturn\s+on\s+investment\s+of\s+(?:[\w'’]+\s+){0,3}?emissions?"
+    r"|\bcongruen\w+\s+of\s+security\b[^.]{0,40}\bclimate"
+    r"|\bimpact\s+of\s+climate\s+commitments?\b", re.IGNORECASE)
 _NOT_ROLLBACK = re.compile(
     r"\bclimate\b.{0,25}\brisks?\b.{0,25}\b(retirement|401|pension|beneficiar)", re.IGNORECASE)
 
@@ -373,7 +379,8 @@ def is_rollback(description: str) -> bool:
     return bool(proposal_is_oppositional(description or "")
                 or _ROLLBACK_EXTRA.search(description or "")
                 or _ROLLBACK_COST.search(description or "")
-                or _ROLLBACK_DEI.search(description or ""))
+                or _ROLLBACK_DEI.search(description or "")
+                or _ROLLBACK_OTHER.search(description or ""))
 
 
 def _iso(value, name: str) -> str | None:
@@ -700,7 +707,7 @@ def _grouped(led: sqlite3.Connection, which: str,
             seen_adv.append(adv)
             g = groups[key] = {"row": v, "adviser": adv, "era": era,
                                "extra": len(seen_adv) > 1, "isins": set(), "for": 0, "against": 0, "abstain": 0, "other": 0,
-                               "n": 0, "with_m": 0, "against_m": 0, "sf": 0.0, "sa": 0.0, "freq": 0,
+                               "n": 0, "with_m": 0, "against_m": 0, "sf": 0.0, "sa": 0.0, "sb": 0.0, "freq": 0,
                                "lines": []}
         # N-PX's "management recommendation" element records whether THIS vote
         # went with (FOR) or against (AGAINST) management — not what management
@@ -723,6 +730,7 @@ def _grouped(led: sqlite3.Connection, which: str,
             g["sa"] += sh
         elif hv == "ABSTAIN":
             g["abstain"] += 1
+            g["sb"] += sh
         else:
             g["other"] += 1
 
@@ -806,15 +814,15 @@ def _multi_group(led: sqlite3.Connection, rules: dict, doc_rules: dict) -> dict[
 def _weight_basis(g: dict) -> str:
     """'lines' for the 2022-23 legacy era (no share counts are ever filed there);
     for XML, 'shares' when share counts weighted the position, else 'xml-no-shares'
-    (a pre-existing XML case, e.g. abstain-only, that must not read as legacy)."""
+    (a line that states no count, which must not read as legacy)."""
     if g.get("era") == "legacy":
         return "lines"
-    return "shares" if g["sf"] + g["sa"] > 0 else "xml-no-shares"
+    return "shares" if g["sf"] + g["sa"] + g["sb"] > 0 else "xml-no-shares"
 
 
 def _position(g: dict) -> str:
-    if g["sf"] + g["sa"] > 0:
-        return position_from_shares(g["sf"], g["sa"], g["abstain"])
+    if g["sf"] + g["sa"] + g["sb"] > 0:
+        return position_from_shares(g["sf"], g["sa"], g["sb"])
     return position_from_shares(g["for"], g["against"], g["abstain"])
 
 
@@ -974,9 +982,10 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     eng.executemany("INSERT INTO pay_votes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", prows)
     del pgroups
 
-    # Policy text: one row per distinct TEXT version (earliest capture wins —
-    # that is the date the wording is first demonstrably public).
-    seen: set[tuple] = set()
+    # Policy text: one row per change of TEXT (the earliest capture of each stretch: the
+    # date that wording is first demonstrably public). A wording that returns is a version.
+    latest: dict[tuple, str] = {}
+    n_versions = 0
     sid = 0
     for c in led.execute(
         """SELECT id, institution_id, doc_label, url, sha256, identity_sha256, content_path,
@@ -1004,10 +1013,11 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         if not ih:
             logger.warning("%s/%s capture %s: no identity hash and no readable text; "
                            "treated as unreadable", c["institution_id"], c["doc_label"], c["id"])
-        ident = (c["institution_id"], c["doc_label"], "text:" + ih if ih else "unreadable:" + c["sha256"])
-        if ident in seen:
+        doc, ident = (c["institution_id"], c["doc_label"]), ih or "unreadable:" + c["sha256"]
+        if latest.get(doc) == ident:
             continue
-        seen.add(ident)
+        latest[doc] = ident
+        n_versions += 1
         sents = sentences(text)
         wb = c["wayback_timestamp"] or ""
         captured = (f"{wb[:4]}-{wb[4:6]}-{wb[6:8]}" if wb
@@ -1042,7 +1052,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         "director_items": len(drows),
         "pay_items": len(prows),
         "multi_adviser_institutions": ",".join(sorted(split)),
-        "policy_versions": len(seen),
+        "policy_versions": n_versions,
         "policy_sentences": sid,
         "ledger_max_vote_id": led.execute("SELECT MAX(id) FROM votes").fetchone()[0],
         **({"restored_from": restored["source"][len("restore:"):]} if restored else {}),
@@ -1066,6 +1076,8 @@ class Engine:
                 f"{engine_path} not built — run `glasshouse engine build` first")
         self.db = _ro(Path(engine_path))
         self.ledger = _ro(Path(ledger_path))
+        for conn in (self.db, self.ledger):
+            conn.create_function("names_company", 2, _names_company, deterministic=True)
         self._names = {r["id"]: r["display_name"] for r in
                        self.ledger.execute("SELECT id, display_name FROM institutions")}
 
@@ -1231,8 +1243,8 @@ class Engine:
             w.append("proposal_fts MATCH ?")
             p.append(query)
         if company:
-            w.append("(p.issuer_name LIKE ? OR p.cusip = ?)")
-            p += [f"%{company}%", company.upper()]
+            w.append("(names_company(p.issuer_name, ?) OR p.cusip = ?)")
+            p += [company, company.upper()]
         if year:
             w.append("p.year = ?")
             p.append(int(year))
@@ -1284,7 +1296,9 @@ class Engine:
     def _basis(self, table: str, alias: str, join: str, w: str, p: list) -> list[str]:
         """A caveat when the rows an answer draws on mix weight bases: 2022-23 legacy
         decisions are line-weighted (no share counts filed), July 2023+ are share-weighted.
-        A rate or year-to-year change across both compares unlike things. Empty otherwise."""
+        A rate or year-to-year change across both compares unlike things. A `company` filter
+        adds the names it matched. Empty otherwise."""
+        note = self._matched(table, alias, join, w, p)
         by_year: dict = defaultdict(dict)
         for r in self.db.execute(
                 f"SELECT {alias}.year y, {alias}.weight_basis b, COUNT(*) n FROM {table} {alias} "
@@ -1292,15 +1306,26 @@ class Engine:
             by_year[r["y"]][r["b"]] = r["n"]
         bases = {b for bs in by_year.values() for b in bs}
         if "lines" not in bases or len(bases) < 2:   # only the legacy era mixes bases
-            return []
+            return note
         detail = "; ".join(f"{y}: " + ", ".join(f"{n} {b}-weighted" for b, n in sorted(bs.items()))
                            for y, bs in sorted(by_year.items(), key=lambda kv: kv[0] or 0))
-        return [f"{MIXED_BASIS}: these results mix line-weighted decisions (2022-23 legacy "
+        return [*note, f"{MIXED_BASIS}: these results mix line-weighted decisions (2022-23 legacy "
                 "filings print no share counts: the position counts each fund line once) with "
                 f"share-weighted decisions (July 2023 onward) [{detail}]. Rates, positions and "
                 "year-to-year changes are NOT comparable across the two bases: a fund holding "
                 "one share counts like one holding a million. Compare within one basis, or "
                 "narrow with since=/until=."]
+
+    def _matched(self, table: str, alias: str, join: str, w: str, p: list) -> list[str]:
+        """Which issuers a `company` filter matched: a name can fit several companies."""
+        if "names_company(" not in w:
+            return []
+        names = [r[0] for r in self.db.execute(
+            f"SELECT DISTINCT UPPER({alias}.issuer_name) FROM {table} {alias} {join} "
+            f"WHERE {w} ORDER BY 1", p)]
+        return [f"The company filter matched {len(names)} issuer name(s): "
+                f"{'; '.join(names[:12])}{' ...' if len(names) > 12 else ''}. Check that they "
+                "are the company you mean."]
 
     def _weighting(self, table: str, alias: str, join: str, w: str, p: list) -> list[str]:
         """What weights the positions in THESE rows, stated from the rows themselves:
@@ -1570,6 +1595,8 @@ class Engine:
         """The latest version demonstrably public on `date` (ISO). For an
         institution whose funds are voted by several advisers, name the document
         (`doc_label`) or the `adviser`: picking one for you would be a guess."""
+        if not _iso(date, "date"):
+            raise ValueError("policy_in_force needs a date, YYYY-MM-DD")
         iid = self._inst(institution)
         info = self.advisers_of(iid)
         if info["multi"] and not (adviser or doc_label):
@@ -1922,11 +1949,12 @@ class Engine:
                     if a["year"] == b["year"] or not (ta | tb):
                         continue
                     j = len(ta & tb) / len(ta | tb)
+                    if a["oppositional"] != b["oppositional"] or not _same_subject(a, b):
+                        continue        # "adopt" one year, "rescind" the next: opposite asks
                     if j > score or (j == score and best is not None
                                      and a["meeting_date"] > best["meeting_date"]):
                         best, score = a, j
-                if best is not None and score >= 0.6 and best["position"] != b["position"] \
-                        and (set(best["themes"].split(",")) & set(b["themes"].split(","))):
+                if best is not None and score >= 0.6 and best["position"] != b["position"]:
                     out.append({"from": self._prop(best), "to": self._prop(b),
                                 "title_similarity": round(score, 2)})
         f2a = sum(1 for x in out if x["from"]["position"] == "FOR")
@@ -1956,8 +1984,8 @@ class Engine:
             w.append("d.adviser = ?")
             p.append(sc)
         if company:
-            w.append("(d.issuer_name LIKE ? OR d.cusip = ?)")
-            p += [f"%{company}%", company.upper()]
+            w.append("(names_company(d.issuer_name, ?) OR d.cusip = ?)")
+            p += [company, company.upper()]
         if year:
             w.append("d.year = ?")
             p.append(int(year))
@@ -2076,7 +2104,8 @@ class Engine:
 
     def _dcaveats(self, w: str, p: list) -> list[str]:
         """The director caveats plus the weighting actually present in these rows."""
-        return [*self._DIRECTOR_CAVEATS, *self._weighting("director_votes", "d", "", w, p)]
+        return [*self._DIRECTOR_CAVEATS, *self._matched("director_votes", "d", "", w, p),
+                *self._weighting("director_votes", "d", "", w, p)]
 
     def _dtotal(self, w: str, p: list, table="director_votes") -> dict:
         years = self._dyears(w, p, table)
@@ -2733,7 +2762,8 @@ class Engine:
             "ORDER BY p.meeting_date DESC, p.ballot_key, p.institution_id LIMIT ?",
             p + [limit]).fetchall()
         return _env("company", {"name": name, "year": year},
-                    {"proposals": [self._prop(r) for r in rows]}, [])
+                    {"proposals": [self._prop(r) for r in rows]},
+                    self._matched("proposals", "p", join, w, p))
 
     def holdings(self, institution: str, company: str) -> dict:
         """A manager's reported 13-F position in a company, by filing."""
@@ -2742,9 +2772,9 @@ class Engine:
             """SELECT h.issuer_name, h.cusip, SUM(h.value_usd) value_usd, SUM(h.shares) shares,
                       f.accession, f.period_of_report, f.source_url
                FROM holdings h JOIN filings f ON f.accession = h.accession
-               WHERE f.institution_id=? AND (h.issuer_name LIKE ? OR h.cusip=?)
+               WHERE f.institution_id=? AND (names_company(h.issuer_name, ?) OR h.cusip=?)
                GROUP BY f.accession, h.cusip ORDER BY f.period_of_report DESC LIMIT 20""",
-            (iid, f"%{company}%", company.upper()))]
+            (iid, company, company.upper()))]
         return _env("holdings", {"institution": iid, "company": company}, rows,
                     ["13-F positions. An index fund holds a stock because the index does; "
                      "a holding alone says nothing about the manager's view."])
@@ -2936,7 +2966,7 @@ def _series_position(lines) -> str:
     counts as AGAINST."""
     f = a = 0
     sf = sa = 0.0
-    n_other = 0
+    b, sb = 0, 0.0
     for ln in lines:
         hv = (ln["how_voted"] or "").strip().upper()
         sh = ln.get("shares") or 0.0
@@ -2944,11 +2974,25 @@ def _series_position(lines) -> str:
             f, sf = f + 1, sf + sh
         elif hv in ("AGAINST", "WITHHOLD"):
             a, sa = a + 1, sa + sh
-        else:
-            n_other += 1
-    pos = (position_from_shares(sf, sa, n_other) if sf + sa > 0
-           else position_from_shares(f, a, n_other))
+        elif hv == "ABSTAIN":
+            b, sb = b + 1, sb + sh
+    pos = (position_from_shares(sf, sa, sb) if sf + sa + sb > 0
+           else position_from_shares(f, a, b))
     return pos if pos in ("FOR", "AGAINST", "SPLIT") else "OTHER"
+
+
+def _same_subject(a, b) -> bool:
+    """Do two proposals share a theme (or does neither have one)?"""
+    ta, tb = ({t for t in r["themes"].split(",") if t} for r in (a, b))
+    return bool(ta & tb) or not (ta or tb)
+
+
+def _names_company(issuer: str | None, wanted: str) -> bool:
+    """Are the words of `wanted` in the issuer's name, in order and whole? "FORD" is
+    Ford Motor, not Hartford or Ashford."""
+    def words(t):
+        return " " + " ".join(re.findall(r"[^\W_]+", (t or "").casefold())) + " "
+    return words(wanted).strip() != "" and words(wanted) in words(issuer)
 
 
 def _clean(**kw) -> dict:

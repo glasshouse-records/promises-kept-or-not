@@ -127,9 +127,9 @@ def test_xml_group_without_share_counts_is_not_a_legacy_basis():
     """An XML decision with no share counts (e.g. abstain-only) must not trigger the
     legacy mixed-basis caveat: only the 2022-23 legacy era is 'lines'."""
     from glasshouse import engine
-    xml_no_shares = {"era": "xml", "sf": 0.0, "sa": 0.0}
-    xml_shares = {"era": "xml", "sf": 10.0, "sa": 0.0}
-    legacy = {"era": "legacy", "sf": 0.0, "sa": 0.0}
+    xml_no_shares = {"era": "xml", "sf": 0.0, "sa": 0.0, "sb": 0.0}
+    xml_shares = {"era": "xml", "sf": 10.0, "sa": 0.0, "sb": 0.0}
+    legacy = {"era": "legacy", "sf": 0.0, "sa": 0.0, "sb": 0.0}
     assert engine._weight_basis(legacy) == "lines"
     assert engine._weight_basis(xml_shares) == "shares"
     assert engine._weight_basis(xml_no_shares) == "xml-no-shares"

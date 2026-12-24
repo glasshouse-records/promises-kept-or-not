@@ -28,7 +28,13 @@ from html import unescape
 from pathlib import Path
 
 from .. import http
-from ..contradictions import IDENTITY_VERSION, identity_hash_from_file
+from ..contradictions import (
+    IDENTITY_VERSION,
+    body_spec,
+    bound_body,
+    extract_text,
+    identity_hash_from_file,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -249,6 +255,71 @@ def dating_is_consistent(doc_created_at: str, wayback_timestamp: str) -> bool:
     return created <= captured
 
 
+MIN_KEPT_VOCABULARY = 0.25     # across 435 real successive versions the lowest was 0.34
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z]{4,}", (text or "").lower()))
+
+
+def not_the_policy(conn: sqlite3.Connection, institution_id: str, doc_label: str,
+                   content: bytes, content_type: str = "", url: str = "") -> str:
+    """Why this page is probably not the policy ('' = nothing speaks against it).
+
+    A captcha, sign-in or "back soon" page also answers "200 OK", and stored as a version it
+    would read as if the manager had withdrawn its whole policy. A real rewrite keeps much of
+    the old vocabulary; such a page keeps almost none. Judged against the latest readable
+    version, so the first capture of a new document is never held back."""
+    text = policy_text(content, content_type, url, quiet=True)
+    spec = body_spec(institution_id, doc_label)
+    if spec and text:
+        text = bound_body(text, spec) or ""
+        if not text:
+            return "the markers of the policy's text are not on the page"
+    now = _words(text)
+    if not now:
+        return ""             # unreadable: filed as such, never read as a policy
+    for (path,) in conn.execute(
+            "SELECT content_path FROM commitments WHERE institution_id=? AND doc_label=? "
+            f"AND superseded=0 ORDER BY {_DAY_SQL} DESC, id DESC", (institution_id, doc_label)):
+        before = _words(extract_text(Path(path))) if path and Path(path).is_file() else set()
+        if before:
+            kept = len(before & now) / len(before)
+            return "" if kept >= MIN_KEPT_VOCABULARY else (
+                f"it keeps only {kept:.0%} of the words of the last version on file")
+    return ""
+
+
+def hold_back(institution_id: str, doc_label: str, content: bytes, content_type: str,
+              url: str) -> Path:
+    """Keep a refused page: if it was the policy after all, it cannot be fetched again."""
+    name = (f"{institution_id}__{doc_label}__{date.today().isoformat()}__"
+            f"{hashlib.sha256(content).hexdigest()[:8]}{_ext_for(content_type, url)}")
+    dest = COMMITMENTS_DIR / "held-back" / name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(content)
+    return dest
+
+
+# The day a version was demonstrably public, as YYYYMMDD.
+_DAY_SQL = ("COALESCE(NULLIF(substr(wayback_timestamp,1,8),''), "
+            "NULLIF(replace(public_by,'-',''),''), replace(substr(retrieval_date,1,10),'-',''))")
+
+
+def same_as_neighbour(conn: sqlite3.Connection, institution_id: str, doc_label: str,
+                      text_sha: str, day: str) -> bool:
+    """Does the version before or after `day` already say exactly this? Only the neighbours
+    count: a policy that goes back to an earlier wording has changed again, and comparing
+    with every version ever seen kept the withdrawn wording "in force"."""
+    where = "FROM commitments WHERE institution_id=? AND doc_label=? AND superseded=0 AND"
+    args = (institution_id, doc_label, day.replace("-", "")[:8])
+    before = conn.execute(f"SELECT text_sha256 {where} {_DAY_SQL} <= ? "
+                          f"ORDER BY {_DAY_SQL} DESC, id DESC LIMIT 1", args).fetchone()
+    after = conn.execute(f"SELECT text_sha256 {where} {_DAY_SQL} > ? "
+                         f"ORDER BY {_DAY_SQL}, id LIMIT 1", args).fetchone()
+    return any(r and r[0] == text_sha for r in (before, after))
+
+
 def record_snapshot(conn: sqlite3.Connection, institution_id: str, doc_label: str,
                     url: str, content: bytes, content_type: str = "",
                     wayback_timestamp: str = "",
@@ -262,13 +333,11 @@ def record_snapshot(conn: sqlite3.Connection, institution_id: str, doc_label: st
         return False
     sha, text_sha = version_identity(content, content_type, url)
     if text_sha:
-        # Same words already on file for this document = not a new version,
-        # whatever the bytes say. Deliberately NOT scoped to wayback_timestamp:
-        # a Wayback capture that reproduces text we already hold is the same
-        # version of the policy, filed from a different place.
-        exists = conn.execute(
-            "SELECT 1 FROM commitments WHERE institution_id=? AND doc_label=? "
-            "AND text_sha256=?", (institution_id, doc_label, text_sha)).fetchone()
+        # The same words as the version next to it in time = not a new version, whatever
+        # the bytes say and wherever the copy came from (live or Wayback).
+        exists = same_as_neighbour(conn, institution_id, doc_label, text_sha,
+                                   wayback_timestamp or retrieval_date
+                                   or date.today().isoformat())
     else:
         # Unreadable (scanned PDF, extraction failure): fall back to bytes.
         # Over-counting is recoverable; merging two real policies is not.
@@ -543,7 +612,24 @@ def fetch_live(conn: sqlite3.Connection, institutions: dict[str, dict]) -> dict[
                                   f"{inst_id}/{label}: live URL served an error page "
                                   "(rotted URL?) — not captured")
                 continue
-            is_new = record_snapshot(conn, inst_id, label, url, resp.content, ctype)
+            why = not_the_policy(conn, inst_id, label, resp.content, ctype, url)
+            sha = hashlib.sha256(resp.content).hexdigest()
+            if why and sha not in (doc.get("accepted_captures") or []):
+                kept = hold_back(inst_id, label, resp.content, ctype, url)
+                log_attempt(conn, inst_id, label, url, "needs_review",
+                            f"{why}; kept as {kept.name}; if it is the policy, add {sha} to "
+                            "accepted_captures")
+                logger.warning("%s/%s: the page does not look like the policy (%s) — not "
+                               "captured, kept as %s", inst_id, label, why, kept)
+                failed += 1
+                continue
+            try:
+                is_new = record_snapshot(conn, inst_id, label, url, resp.content, ctype)
+            except (OSError, sqlite3.Error) as exc:
+                conn.rollback()          # one document must not cost the others their day
+                failed += _failed(conn, doc, inst_id, label, url, f"could not be stored: {exc}",
+                                  f"{inst_id}/{label} could not be stored: {exc}")
+                continue
             log_attempt(conn, inst_id, label, url, "new_version" if is_new else "unchanged")
             key = f"{inst_id}/{label}"
             if is_new and not _new_wording(conn, inst_id, label):
@@ -595,6 +681,11 @@ def _wayback_one(conn: sqlite3.Connection, inst_id: str, label: str, url: str,
             # Wayback serves some large PDFs cut at 1 MiB; a stub is not a version of the policy.
             logger.warning("wayback %s@%s: PDF capture truncated (%d bytes, no end marker) - skipped",
                            label, ts, len(resp.content))
+            continue
+        why = not_the_policy(conn, inst_id, label, resp.content, snap.get("mimetype", ""), url)
+        if why:
+            logger.warning("wayback %s@%s: does not look like the policy (%s) - skipped",
+                           label, ts, why)
             continue
         if record_snapshot(conn, inst_id, label, url, resp.content,
                            snap.get("mimetype", ""), wayback_timestamp=ts,

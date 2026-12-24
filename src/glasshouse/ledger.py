@@ -11,7 +11,9 @@ Invariants (enforced by `integrity_check`, run in CI):
 
 from __future__ import annotations
 
+import re
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -262,7 +264,7 @@ CREATE TABLE IF NOT EXISTS commitments (
     -- NEVER deleted (an id, once published, must never point at other text);
     -- readers and the release skip superseded rows.
     superseded        INTEGER NOT NULL DEFAULT 0,
-    UNIQUE (institution_id, doc_label, sha256, wayback_timestamp)
+    UNIQUE (institution_id, doc_label, sha256, wayback_timestamp, retrieval_date, public_by)
 );
 
 -- Every live capture ATTEMPT, including the ones that found nothing new and
@@ -329,7 +331,7 @@ def connect(db_path: Path | str = DB_PATH) -> sqlite3.Connection:
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    """Additive migrations for ledgers created before a column existed."""
+    """Migrations for ledgers created before a column or a rule existed."""
     cols = {r[1] for r in conn.execute("PRAGMA table_info(entities)")}
     if "country" not in cols:
         conn.execute("ALTER TABLE entities ADD COLUMN country TEXT DEFAULT ''")
@@ -401,66 +403,70 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "superseded" not in {r[1] for r in conn.execute("PRAGMA table_info(commitments)")}:
         conn.execute("ALTER TABLE commitments ADD COLUMN superseded INTEGER NOT NULL DEFAULT 0")
         conn.commit()
+    old = conn.execute("SELECT sql FROM sqlite_master WHERE name='commitments'").fetchone()[0]
+    if "wayback_timestamp, retrieval_date, public_by)" not in old:
+        # A page may return to earlier bytes on a later day. SQLite cannot alter a UNIQUE:
+        # rebuild this small table, every row and id unchanged, in one transaction.
+        new = re.search(r"CREATE TABLE IF NOT EXISTS commitments \(.*?\n\);", SCHEMA, re.S).group()
+        cols = ", ".join(r[1] for r in conn.execute("PRAGMA table_info(commitments)"))
+        conn.executescript(
+            "PRAGMA foreign_keys = OFF; BEGIN;"
+            + new.replace("IF NOT EXISTS commitments", "commitments_new")
+            + f"INSERT INTO commitments_new ({cols}) SELECT {cols} FROM commitments;"
+            "DROP TABLE commitments; ALTER TABLE commitments_new RENAME TO commitments;"
+            "COMMIT; PRAGMA foreign_keys = ON;")
+        conn.commit()
     # Every analytic join goes votes→filings on accession; 2.8M rows pay for
     # this index many times per site build (found in review).
     conn.execute("CREATE INDEX IF NOT EXISTS idx_votes_accession ON votes(accession)")
     conn.commit()
-    conn.commit()
 
 
 def dedupe_votes(conn: sqlite3.Connection, ciks: list[str] | None = None) -> int:
-    """Mark exact-duplicate vote rows (same filer and period, security, meeting,
-    proposal, series, direction, AND share count), plus lines a later N-PX/A
-    restates (`_supersede_amended`), so analytics never sum the
-    same shares twice. Found in the wild 2026-06-11: ~105k redundant rows
-    (e.g. the same voteRecord repeated x2/x4 within one exhibit, likely one
-    copy per share class). Rows are marked, never deleted — the ledger
-    preserves filings as filed; queries filter on is_duplicate = 0.
+    """Flag every vote line that must not be counted: first the lines a later N-PX/A replaces
+    (`_superseded_ids`), then exact repeats among what is left (same filer, period, security,
+    meeting, proposal, series, direction AND share count: filers repeat a voteRecord once per
+    share class, or file one exhibit twice). In that order the result does not depend on
+    which filing was read first. Lines are flagged, never deleted.
 
-    `ciks` scopes the run to those filers. That is exact, not approximate: the
-    duplicate key includes the filer's CIK, so no group spans two filers. A
-    scoped run advances the coverage watermark only when every vote newer than
-    the previous watermark belongs to the scoped filers; the full run (about
-    3 minutes on the 21.8M-row ledger) always does."""
-    scope, args = "", []
+    Known limit: two ballot items with the same printed text and the same shares cannot be
+    told from a repeat, so they count once. The manager's direction is not affected.
+
+    `ciks` scopes the run to those filers; exact, because no comparison spans two filers. A
+    scoped run advances the coverage watermark only when every vote newer than the previous
+    watermark belongs to the scoped filers. Only flags that change are written."""
     if ciks is not None:
         ciks = sorted({str(c) for c in ciks})
         if not ciks:
             return 0
-        scope = f"f.cik IN ({','.join('?' * len(ciks))})"
-        args = ciks
+    marks = ",".join("?" * len(ciks or ()))
+    scope, args = (f"WHERE cik IN ({marks})", ciks) if ciks is not None else ("", [])
     prev = conn.execute("SELECT COALESCE(MAX(max_vote_id), 0) FROM dedupe_runs").fetchone()[0]
-    if scope:
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS repeated (id INTEGER PRIMARY KEY)")
+    conn.execute("DELETE FROM repeated")
+    for cik, period in conn.execute(
+            f"SELECT DISTINCT cik, period_of_report FROM filings {scope}", args).fetchall():
+        conn.executemany("INSERT INTO repeated VALUES (?)", _superseded_ids(conn, cik, period))
         conn.execute(
-            f"UPDATE votes SET is_duplicate = 0 WHERE accession IN "
-            f"(SELECT accession FROM filings f WHERE {scope})", args)
-    else:
-        conn.execute("UPDATE votes SET is_duplicate = 0")
-    # Scope: one filer's reporting period. Two real shapes found 2026-06-11:
-    # the same voteRecord repeated within one exhibit (x2/x4, one copy per
-    # share class), and the same series' votes filed in TWO exhibits of the
-    # same period (~100k rows). Both collapse to one row per natural key.
-    where = f"WHERE {scope}" if scope else ""
-    outer = (f"accession IN (SELECT accession FROM filings f WHERE {scope}) AND "
-             if scope else "")
-    cur = conn.execute(
-        f"""UPDATE votes SET is_duplicate = 1 WHERE {outer}id NOT IN (
-               SELECT MIN(v.id) FROM votes v
-               JOIN filings f ON f.accession = v.accession
-               {where}
-               GROUP BY f.cik, f.period_of_report, v.issuer_name, v.cusip,
-                        v.meeting_date, v.vote_description, v.vote_series,
-                        v.how_voted, v.shares_voted, COALESCE(v.proposal_number, ''))""",
-                     args + args)
-    marked = cur.rowcount + _supersede_amended(conn, ciks)
+            """INSERT INTO repeated SELECT id FROM (
+                 SELECT v.id, ROW_NUMBER() OVER (
+                   PARTITION BY v.issuer_name, v.cusip, v.meeting_date, v.vote_description,
+                                v.vote_series, v.how_voted, v.shares_voted,
+                                COALESCE(v.proposal_number, '') ORDER BY v.id) AS nth
+                 FROM votes v JOIN filings f ON f.accession = v.accession
+                 WHERE f.cik = ? AND f.period_of_report IS ?
+                   AND v.id NOT IN (SELECT id FROM repeated)) WHERE nth > 1""", (cik, period))
+    marked = conn.execute("SELECT COUNT(*) FROM repeated").fetchone()[0]
+    conn.execute("UPDATE votes SET is_duplicate = 1 WHERE is_duplicate = 0 "
+                 "AND id IN (SELECT id FROM repeated)")
+    conn.execute(f"UPDATE votes SET is_duplicate = 0 WHERE is_duplicate != 0 "
+                 f"AND accession IN (SELECT accession FROM filings {scope}) "
+                 f"AND id NOT IN (SELECT id FROM repeated)", args)
     from datetime import datetime
     top = conn.execute("SELECT COALESCE(MAX(id), 0) FROM votes").fetchone()[0]
-    covers_all = True
-    if scope:
-        covers_all = conn.execute(
-            f"SELECT COUNT(*) FROM votes v JOIN filings f ON f.accession = v.accession "
-            f"WHERE v.id > ? AND f.cik NOT IN ({','.join('?' * len(ciks))})",
-            [prev, *ciks]).fetchone()[0] == 0
+    covers_all = ciks is None or conn.execute(
+        f"SELECT COUNT(*) FROM votes v JOIN filings f ON f.accession = v.accession "
+        f"WHERE v.id > ? AND f.cik NOT IN ({marks})", [prev, *ciks]).fetchone()[0] == 0
     if covers_all:
         conn.execute("INSERT INTO dedupe_runs (run_at, max_vote_id, marked) VALUES (?,?,?)",
                      (datetime.now().astimezone().isoformat(timespec="seconds"), top, marked))
@@ -468,44 +474,85 @@ def dedupe_votes(conn: sqlite3.Connection, ciks: list[str] | None = None) -> int
     return marked
 
 
-def _supersede_amended(conn: sqlite3.Connection, ciks: list[str] | None) -> int:
-    """Mark lines that a later N-PX/A of the same filer and period restates.
+RESTATED_SHARE = 0.5    # an N-PX/A repeating more than this share of a filing's items restates it
 
-    Found 2026-11-19: First Trust's 2026 N-PX/A restated share counts, so the
-    original lines were not exact duplicates and stayed live (56,840 lines;
-    Morgan Stanley 290 in 2025). Supersession is per ballot item (issuer,
-    cusip, meeting, proposal, series): a line is marked when an N-PX/A filed
-    later (filing_date, then accession) carries the same item, so an amendment
-    that only adds missing records leaves the original's other lines alone.
-    Two original N-PX of one period never supersede each other."""
-    scope, args = "", []
-    if ciks is not None:
-        scope = f" AND cik IN ({','.join('?' * len(ciks))})"
-        args = list(ciks)
-    pairs = conn.execute(
-        f"SELECT DISTINCT cik, period_of_report FROM filings "
-        f"WHERE form_type = 'N-PX/A'{scope}", args).fetchall()
-    marked = 0
-    for cik, period in pairs:
-        filings = conn.execute(
-            "SELECT accession, form_type FROM filings WHERE cik = ? AND period_of_report IS ? "
-            "AND form_type IN ('N-PX', 'N-PX/A') ORDER BY filing_date, accession",
-            (cik, period)).fetchall()
-        rank = {acc: i for i, (acc, _form) in enumerate(filings)}
-        amended = {acc for acc, form in filings if form == "N-PX/A"}
-        rows = conn.execute(
-            f"SELECT id, accession, issuer_name, cusip, meeting_date, vote_description, "
-            f"vote_series, COALESCE(proposal_number, '') FROM votes WHERE is_duplicate = 0 AND accession IN "
-            f"({','.join('?' * len(rank))})", list(rank)).fetchall()
-        latest: dict[tuple, int] = {}
-        for r in rows:
-            if r[1] in amended:
-                key = tuple(r[2:])
-                latest[key] = max(latest.get(key, -1), rank[r[1]])
-        ids = [(r[0],) for r in rows if rank[r[1]] < latest.get(tuple(r[2:]), -1)]
-        conn.executemany("UPDATE votes SET is_duplicate = 1 WHERE id = ?", ids)
-        marked += len(ids)
-    return marked
+
+def _superseded_ids(conn: sqlite3.Connection, cik: str, period: str | None) -> list[tuple[int]]:
+    """Lines of one filer and period that a later N-PX/A replaces.
+
+    An amendment always replaces the same ballot item (issuer, cusip, meeting, proposal,
+    series). If it repeats more than RESTATED_SHARE of an earlier filing's items it restates
+    that filing, and then replaces every fund meeting it gives at least as many lines for,
+    even where it corrected the CUSIP, the company name or the wording (Invesco 2024: one
+    Exxon vote shipped under two CUSIPs). An amendment that only adds items leaves the others alone, and a line of a
+    meeting the restatement does not contain stays. Two original N-PX of one period never
+    replace each other."""
+    filings = conn.execute(
+        "SELECT accession, form_type FROM filings WHERE cik = ? AND period_of_report IS ? "
+        "AND form_type IN ('N-PX', 'N-PX/A') ORDER BY filing_date, accession",
+        (cik, period)).fetchall()
+    if not any(f[1] == "N-PX/A" for f in filings):
+        return []
+    lines = {acc: conn.execute(
+        "SELECT id, issuer_name, cusip, meeting_date, vote_description, vote_series, "
+        "COALESCE(proposal_number, ''), isin FROM votes WHERE accession = ?",
+        (acc,)).fetchall() for acc, _form in filings}
+
+    def meetings(r) -> list[tuple]:
+        names = (r[2], r[7], re.sub(r"[^a-z0-9]", "", (r[1] or "").lower()))
+        return [(r[5], r[3], kind, n) for kind, n in enumerate(names) if n]
+
+    out: set[int] = set()
+    for later, (acc, form) in enumerate(filings):
+        if form != "N-PX/A":
+            continue
+        items = {tuple(r[1:7]) for r in lines[acc]}
+        meets = Counter(m for r in lines[acc] for m in meetings(r))
+        for earlier, _form in filings[:later]:
+            old = {tuple(r[1:7]) for r in lines[earlier]}
+            restates = len(old & items) > RESTATED_SHARE * len(old)
+            had = Counter(m for r in lines[earlier] for m in meetings(r))
+            out |= {r[0] for r in lines[earlier] if tuple(r[1:7]) in items
+                    or (restates and any(meets[m] >= had[m] for m in meetings(r)))}
+    return [(i,) for i in sorted(out)]
+
+
+def _thousands_filings(conn: sqlite3.Connection) -> dict[str, tuple[float, int]]:
+    """13-F filings whose values are in thousands, not dollars: {accession: (ratio, n)}.
+    The implied price (value / shares) of n >= 20 securities is compared with the median of
+    the other filers of the same quarter; an error of units shows as a ratio of 1/1000."""
+    from collections import defaultdict
+    from statistics import median
+    prices: dict = defaultdict(dict)
+    for acc, period, cusip, value, shares in conn.execute(
+            "SELECT h.accession, f.period_of_report, h.cusip, SUM(h.value_usd), SUM(h.shares) "
+            "FROM holdings h JOIN filings f ON f.accession = h.accession "
+            "WHERE f.form_type LIKE '13F%' AND h.shares_type = 'SH' AND IFNULL(h.put_call,'') = '' "
+            "AND h.shares > 0 AND h.value_usd > 0 GROUP BY h.accession, h.cusip"):
+        prices[(period, cusip)][acc] = value / shares
+    ratios: dict = defaultdict(list)
+    for by_filer in prices.values():
+        for acc, price in by_filer.items():
+            others = [p for a, p in by_filer.items() if a != acc]
+            if others:
+                ratios[acc].append(price / median(others))
+    return {a: (median(r), len(r)) for a, r in ratios.items()
+            if len(r) >= 20 and 0.0005 < median(r) < 0.002}
+
+
+def correct_13f_units(conn: sqlite3.Connection) -> list[str]:
+    """Convert filings that state thousands to the dollars the SEC asks for, and say so in
+    `filings.notes`. Found 2026-12-23: T. Rowe Price Investment Management, 643 rows."""
+    done = []
+    for acc, (ratio, n) in _thousands_filings(conn).items():
+        conn.execute("UPDATE holdings SET value_usd = value_usd * 1000 WHERE accession = ?", (acc,))
+        conn.execute(
+            "UPDATE filings SET notes = TRIM(IFNULL(notes,'') || ' ' || ?) WHERE accession = ?",
+            (f"value_usd is the filed value x 1000: the filing states thousands of dollars "
+             f"(implied prices {ratio:.4f} of other filers' for {n} shared securities).", acc))
+        done.append(acc)
+    conn.commit()
+    return done
 
 
 def duplicate_flags_stale(conn: sqlite3.Connection) -> str:
@@ -665,6 +712,10 @@ def promotion_blockers(conn: sqlite3.Connection) -> list[str]:
     if bad:
         out.append(f"{bad} legacy vote row(s) have a management_recommendation outside "
                    "FOR/AGAINST/'' (legacy_bad_management_recommendation)")
+    thousands = _thousands_filings(conn)
+    if thousands:
+        out.append(f"13-F filing(s) {', '.join(sorted(thousands))} state values in thousands: "
+                   "run `glasshouse dedupe`, which corrects and notes them")
     return out
 
 
