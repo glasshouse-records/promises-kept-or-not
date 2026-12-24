@@ -771,6 +771,15 @@ _PRIVATE = re.compile(r"/Users/|/Volumes/|/private/|/var/folders/|/home/\w|~/\w|
                       r"|\btel\.? ?:? ?\+?\d[\d /-]{7,}|\b0\d{2} \d{3} \d{2} \d{2}\b", re.IGNORECASE)
 
 
+# The same, looser, in small letters and each beginning with a fixed text: 100 million vote lines in
+# minutes instead of an hour. Only pieces of a file where one of them fits are read line by line.
+_MAYBE_PRIVATE = [re.compile(p) for p in (
+    r"/users/", r"/volumes/", r"/private/", r"/var/folders/", r"/home/", r"~/", r":\\+users", r"file://", r"@[\w-]+\.",
+    r"\.local\b", r"localhost", r"127\.0\.0\.1", r"192\.168\.", r"10\.\d{1,3}\.\d{1,3}\.", r"\+[1-9]\d(?:[ ()./-]?\d){8}",
+    r"00[1-9]\d[ ()./-](?:[ ()./-]?\d){8}", r"\(\d{3}\) ?\d{3}-", r"tel\.? ?:? ?\+?\d[\d /-]{7}",
+    r"0\d{2} \d{3} \d{2} \d{2}")]
+
+
 # What companies print in their own ballot items: the mailbox of an office, not of a person.
 _OFFICE = re.compile(r"(?:^|[._-])(?:secretary|secretarial|corporate|investors?|compliance)(?=[._@-])", re.IGNORECASE)
 _AS_FILED = ("votes.", "proposal_decisions.", "director_decisions.", "pay_decisions.")
@@ -792,10 +801,15 @@ def private_text(d: Path) -> list[str]:
             continue                    # the parquet files hold the same rows as the csv files
         opened = gzip.open if f.suffix == ".gz" else open
         with opened(f, "rt", encoding="utf-8") as fh:
-            for n, line in enumerate(fh, 1):
-                if found := _private_in(line, f.name.startswith(_AS_FILED)):
-                    out.append(f"{f.relative_to(d)}:{n} {found!r}")
-                    break
+            before, found = 0, ""
+            while not found and (piece := fh.read(1 << 22) + fh.readline()):
+                small = piece.lower()
+                if any(p.search(small) for p in _MAYBE_PRIVATE):
+                    for n, line in enumerate(piece.split("\n"), before + 1):
+                        if found := _private_in(line, f.name.startswith(_AS_FILED)):
+                            out.append(f"{f.relative_to(d)}:{n} {found!r}")
+                            break
+                before += piece.count("\n")
     return out
 
 

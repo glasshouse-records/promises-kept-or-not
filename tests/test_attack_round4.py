@@ -344,3 +344,14 @@ def test_an_office_in_a_filing_is_no_private_address(tmp_path, file, text, found
     from glasshouse.release import private_text
     (tmp_path / file).write_text(f"id,text\n1,{text}\n")
     assert private_text(tmp_path) == ([f"{file}:2 {found!r}"] if found else [])
+
+
+@pytest.mark.parametrize("text", [
+    "/Users/x", "/VOLUMES/x", "/private/x", "/var/folders/x", "/home/x", "~/x", r"C:\Users\x", "file://x", "a@b.org",
+    "host.local", "localhost", "127.0.0.1", "192.168.1.20", "10.0.0.7", "+41 44 123 45 67", "0041 44 123 45 67",
+    "(212) 555-0100", "Tel. 044 123 45 67", "044 123 45 67"])
+def test_the_quick_look_misses_nothing_the_exact_rule_finds(tmp_path, text):
+    from glasshouse.release import _PRIVATE, private_text
+    assert _PRIVATE.search(f" {text} ")
+    (tmp_path / "votes.csv").write_text("1,ordinary\n" * 500_000 + f"2, {text} \n" + "3,ordinary\n" * 10)
+    assert [x.split()[0] for x in private_text(tmp_path)] == ["votes.csv:500001"]
