@@ -16,12 +16,12 @@ from types import SimpleNamespace
 import pytest
 import test_archive_truth as archive
 import test_explorer as page
-from test_explorer import offline_vendor  # noqa: F401  (tests never reach the network)
 
 from glasshouse import doctor, engine, explorer, ledger
 from glasshouse.ingest import commitments as cm
 from glasshouse.ingest.fed import may_be_a_person
 
+offline_vendor = page.offline_vendor        # no test reaches the network
 ROOT = Path(__file__).resolve().parent.parent
 REWRITE = "Voting proxies. " + " ".join(f"Our stewards follow the new rule {w} when they vote on it." for w in (
     "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta"))
@@ -180,11 +180,12 @@ def test_the_backup_holds_answers_stories_and_signatures(tmp_path):
 def _annual(tmp_path, audit_check: int):
     """annual.sh with stand-ins for everything that takes hours; they answer as the real tools do."""
     spec = importlib.util.find_spec("glasshouse.audit").origin
-    for d in ("scripts", "config", ".venv/bin", ".venv-release/bin", "data"):
+    for d in ("bin", "scripts", "config", ".venv/bin", ".venv-release/bin", "data"):
         (tmp_path / d).mkdir(parents=True, exist_ok=True)
     (tmp_path / "config/institutions.yaml").write_text("institutions: {m: {}}\n")
     (tmp_path / "scripts/annual.sh").write_text((ROOT / "scripts/annual.sh").read_text())
     stubs = {".venv/bin/glasshouse": "exit 0", "scripts/gates.sh": "exit 0", "scripts/release_env.sh": "exit 0",
+             "bin/lockf": 'shift 2; exec "$@"',
              ".venv-release/bin/glasshouse": 'mkdir -p "data/releases/v$3"; cd "data/releases/v$3"; echo x > f;'
                                              ' shasum -a 256 f > MANIFEST.sha256; echo made >> ../../../made',
              ".venv/bin/python": f"""case "$*" in
@@ -200,10 +201,10 @@ audit.main(sys.argv[1:])" "$@";;
         (tmp_path / name).chmod(stat.S_IRWXU)
     import sys
     return subprocess.run(["bash", "scripts/annual.sh", "--run"], cwd=tmp_path, capture_output=True, text=True,
-                          env={**os.environ, "REAL": sys.executable, "MIN_FREE_GB": "0"})
+                          env={**os.environ, "REAL": sys.executable, "MIN_FREE_GB": "0",
+                               "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"})
 
 
-@pytest.mark.skipif(not Path("/usr/bin/lockf").exists(), reason="the yearly run is for the owner's Mac")
 def test_the_yearly_run_reaches_its_end_and_stops_at_a_bad_sample(tmp_path):
     good = _annual(tmp_path / "good", 0)
     assert good.returncode == 0 and "07 release: ok" in good.stdout, good.stdout + good.stderr

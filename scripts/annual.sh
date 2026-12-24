@@ -97,7 +97,7 @@ OWNER'S CHECKLIST (nothing below runs by itself)
       cp v$VERSION/{MANIFEST.sha256,README.md,DATASHEET.md,COVERAGE.json} upload-$VERSION/
       (cd upload-$VERSION && shasum -a 256 glasshouse-v$VERSION.zip > glasshouse-v$VERSION.zip.sha256)
     Upload those 6 files; remove the previous version's imported files from the draft.
- 3. Update the description from .zenodo.json (version $VERSION, new coverage figures).
+ 3. Update `version` in .zenodo.json to $VERSION and take the description from there.
  4. After the new DOI exists, update DOI references in: README.md, .zenodo.json,
     CITATION.cff, docs/CORRECTIONS.md (grep -rn 'zenodo' README.md docs .zenodo.json).
  5. Copy data/audit/$DATE/ACCURACY.md to docs/ACCURACY.md if the audit is good.

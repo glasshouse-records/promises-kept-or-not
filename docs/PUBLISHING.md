@@ -30,7 +30,7 @@ cd data/releases/v$(date +%F) && sha256sum -c MANIFEST.sha256 && cd -
 cat data/releases/v$(date +%F)/DATASHEET.md
 ```
 
-Edit [`.zenodo.json`](../.zenodo.json): the counts, the corrections and `version`. The creator stays
+Edit [`.zenodo.json`](../.zenodo.json): `version`, and the paragraph on errors once a corrected version is out. The creator stays
 "Glasshouse": no personal name, ORCID or affiliation. Zenodo also shows the name of the uploading
 account, so check the account's public profile first.
 
