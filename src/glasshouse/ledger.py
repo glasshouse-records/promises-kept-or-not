@@ -307,7 +307,8 @@ CREATE TABLE IF NOT EXISTS dedupe_runs (
     id          INTEGER PRIMARY KEY,
     run_at      TEXT NOT NULL,
     max_vote_id INTEGER NOT NULL,
-    marked      INTEGER NOT NULL
+    marked      INTEGER NOT NULL,
+    rules       TEXT               -- dedupe_rules() of that run
 );
 
 """
@@ -339,6 +340,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     fcols = {r[1] for r in conn.execute("PRAGMA table_info(filings)")}
     if "partial" not in fcols:
         conn.execute("ALTER TABLE filings ADD COLUMN partial INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
+    if "rules" not in {r[1] for r in conn.execute("PRAGMA table_info(dedupe_runs)")}:
+        conn.execute("ALTER TABLE dedupe_runs ADD COLUMN rules TEXT")
         conn.commit()
     vcols = {r[1] for r in conn.execute("PRAGMA table_info(votes)")}
     if "is_duplicate" not in vcols:
@@ -430,6 +434,15 @@ UNUSABLE_FILINGS = {
 }
 
 
+def dedupe_rules() -> str:
+    """Fingerprint of the rules that set `is_duplicate`. Flags set by other rules are stale."""
+    import hashlib
+    import inspect
+    parts = [inspect.getsource(dedupe_votes), inspect.getsource(_superseded_ids), _PERIOD_ISO,
+             NON_LEGACY_VOTE_SQL, repr(RESTATED_SHARE), repr(sorted(UNUSABLE_FILINGS))]
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
+
+
 def dedupe_votes(conn: sqlite3.Connection, ciks: list[str] | None = None) -> int:
     """Flag every vote line that must not be counted: first the lines a later N-PX/A replaces
     (`_superseded_ids`), then exact repeats among what is left (same filer, period, security,
@@ -486,8 +499,11 @@ def dedupe_votes(conn: sqlite3.Connection, ciks: list[str] | None = None) -> int
         f"SELECT COUNT(*) FROM votes v JOIN filings f ON f.accession = v.accession "
         f"WHERE v.id > ? AND f.cik NOT IN ({marks})", [prev, *ciks]).fetchone()[0] == 0
     if covers_all:
-        conn.execute("INSERT INTO dedupe_runs (run_at, max_vote_id, marked) VALUES (?,?,?)",
-                     (datetime.now().astimezone().isoformat(timespec="seconds"), top, marked))
+        # A run over some filers leaves the others' flags to the rules of the run before.
+        before = conn.execute("SELECT rules FROM dedupe_runs ORDER BY id DESC LIMIT 1").fetchone()
+        conn.execute("INSERT INTO dedupe_runs (run_at, max_vote_id, marked, rules) VALUES (?,?,?,?)",
+                     (datetime.now().astimezone().isoformat(timespec="seconds"), top, marked,
+                      dedupe_rules() if ciks is None or before is None else before[0]))
     conn.commit()
     return marked
 
@@ -596,6 +612,10 @@ def duplicate_flags_stale(conn: sqlite3.Connection) -> str:
     if covered is None or covered < top:
         return (f"duplicate flags may be stale: the last dedupe covered votes up to id "
                 f"{covered}, the ledger's max vote id is {top}. Run `glasshouse dedupe`.")
+    has_rules = "rules" in {r[1] for r in conn.execute("PRAGMA table_info(dedupe_runs)")}
+    last = has_rules and conn.execute("SELECT rules FROM dedupe_runs ORDER BY id DESC LIMIT 1").fetchone()[0]
+    if last != dedupe_rules():
+        return "duplicate flags were set by older rules. Run `glasshouse dedupe`."
     return ""
 
 

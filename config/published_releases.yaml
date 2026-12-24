@@ -1,5 +1,1 @@
-# Every release that is public: version and the sha256 of its MANIFEST.sha256. The explorer shows a
-# DOI only for these files, and `glasshouse release` never builds one of these versions again.
-# After publishing on Zenodo: download MANIFEST.sha256 from the record and run
-#   shasum -a 256 MANIFEST.sha256
-"2026-12-05": 350e16d88f14fb5972d868e3a7c67c0474f85729a5256a67609171c3314ba15f
+"2026-12-05": 4ed24f370113eb8406246533d1c0fc41876e3cd7b81a207a4aa653032107b29a

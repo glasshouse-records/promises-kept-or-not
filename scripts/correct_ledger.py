@@ -114,7 +114,9 @@ def main(argv: list[str]) -> int:
     swap, argv = "--use" in argv, [a for a in argv if a != "--use"]
     source = Path(argv[0]) if argv else ledger.DB_PATH
     if not source.is_file():
-        print(f"no ledger at {source}")
+        old = source.with_name("glasshouse.before-correction.db")
+        print(f"no ledger at {source}" + (f". The swap was cut short: rename {old} back to {source.name}, then "
+                                         "run this with --use again" if old.is_file() else ""))
         return 1
     copy, part = source.with_name("glasshouse.corrected.db"), source.with_name("glasshouse.part.db")
     if swap:

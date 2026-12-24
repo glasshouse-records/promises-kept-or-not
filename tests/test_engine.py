@@ -181,7 +181,7 @@ def test_management_field_means_vote_versus_management(eng):
     not what management recommended. Reading it as the recommendation made
     'voted for where management opposed' equal its own denominator."""
     r = eng.voting_record("alpha", query="climate transition")["result"]
-    assert r["against_management"] == {"count": 1, "of": 3}
+    assert r["against_management"] == {"count": 1, "of": 3, "not_stated_or_mixed": 0}
 
 
 def test_reversals_finds_the_same_proposal_voted_differently_next_year(eng):

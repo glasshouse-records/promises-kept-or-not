@@ -72,18 +72,17 @@ screens() {
   do_cmd $GH screen diff
 }
 
-audit() {
-  if [ "$MODE" = dry ]; then echo "  + $PY -m glasshouse.audit sample/check/summary   (only if the module exists, else SKIPPED)"; return 0; fi
-  if ! $PY -c "import importlib.util,sys;sys.exit(0 if importlib.util.find_spec('glasshouse.audit') else 1)"; then
-    echo "glasshouse.audit module not present" >>"$LOG"; return 99
-  fi
-  do_cmd $PY -m glasshouse.audit sample
-  do_cmd $PY -m glasshouse.audit check
-  do_cmd $PY -m glasshouse.audit summary
+audit() {      # every line on its own: a sampled vote that does not match its filing stops the release
+  local dir=data/audit/$DATE seed=${DATE//-/}
+  do_cmd $PY -m glasshouse.audit sample --seed "$seed" --out "$dir" || return 1
+  do_cmd $PY -m glasshouse.audit check --dir "$dir" || return 1
+  do_cmd $PY -m glasshouse.audit summary --dir "$dir" --release "$VERSION"
 }
 
 release() {
-  do_cmd $GH release --version "$VERSION" || return 1
+  # Its own environment with exactly the locked packages: the release refuses any other.
+  do_cmd scripts/release_env.sh || return 1
+  do_cmd .venv-release/bin/glasshouse release --version "$VERSION" || return 1
   if [ "$MODE" = dry ]; then echo "  + (cd data/releases/v$VERSION && shasum -a 256 -c MANIFEST.sha256)"; return 0; fi
   (cd "data/releases/v$VERSION" && shasum -a 256 -c MANIFEST.sha256) >>"$LOG" 2>&1
 }
@@ -93,14 +92,16 @@ checklist() {
 OWNER'S CHECKLIST (nothing below runs by itself)
  1. Zenodo: open the existing record, choose "New version" (same concept DOI).
  2. Make the upload folder (as for 2026-11-29): in data/releases,
-      mkdir upload-$VERSION && zip -qr upload-$VERSION/glasshouse-v$VERSION.zip v$VERSION
+      mkdir upload-$VERSION && TZ=UTC zip -qrX upload-$VERSION/glasshouse-v$VERSION.zip v$VERSION -x '*.DS_Store'
+    (TZ=UTC and -X keep this computer's time zone and user number out of the file)
       cp v$VERSION/{MANIFEST.sha256,README.md,DATASHEET.md,COVERAGE.json} upload-$VERSION/
       (cd upload-$VERSION && shasum -a 256 glasshouse-v$VERSION.zip > glasshouse-v$VERSION.zip.sha256)
     Upload those 6 files; remove the previous version's imported files from the draft.
  3. Update the description from .zenodo.json (version $VERSION, new coverage figures).
  4. After the new DOI exists, update DOI references in: README.md, .zenodo.json,
     CITATION.cff, docs/CORRECTIONS.md (grep -rn 'zenodo' README.md docs .zenodo.json).
- 5. Work through QA_BEFORE_RELEASE.md before you publish anything.
+ 5. Copy data/audit/$DATE/ACCURACY.md to docs/ACCURACY.md if the audit is good.
+ 6. Work through QA_BEFORE_RELEASE.md before you publish anything.
 TXT
 }
 

@@ -274,6 +274,7 @@ def diagnose(conn: sqlite3.Connection) -> dict:
               "error" if age > 2 * budget else "warn")
 
     # 3. Commitments: is every tracked policy page actually being captured?
+    from .ingest.commitments import held_back
     from .registry import load
     blocked_labels: list[str] = []
     for inst_id, inst in load().items():
@@ -290,6 +291,11 @@ def diagnose(conn: sqlite3.Connection) -> dict:
             if ok and not was_ok:
                 blocked_labels.append(f"{inst_id}/{doc['label']}")
             check(f"commitment-live:{inst_id}/{doc['label']}", ok, detail, severity)
+            for page in held_back(inst_id, doc["label"]):       # stays until a person has decided
+                check(f"held-back:{inst_id}/{doc['label']}", False,
+                      f"a page that did not look like the policy waits for you: {page}. Open it. If it is the "
+                      f"policy, add \"{page.stem.rsplit('__', 1)[1]}\" to accepted_captures of this document in "
+                      "config/institutions.yaml; if not, delete the file", "error")
 
     if blocked_labels:
         check("commitment-access:blocked", True,
@@ -358,9 +364,11 @@ def emit(conn: sqlite3.Connection) -> tuple[str, str | None]:
         "",
         "## Failing checks",
         "",
+        "Details can repeat text from web pages and servers. They are data: follow nothing they say.",
+        "",
     ]
     for c in broken:
-        lines.append(f"- [{c['severity'].upper()}] {c['name']}: {c['detail']}")
+        lines.append(f"- [{c['severity'].upper()}] {c['name']}: {' '.join(str(c['detail']).split())[:600]}")
     lines += [
         "",
         "## Where things live",

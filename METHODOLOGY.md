@@ -109,7 +109,10 @@ source of truth) that every question goes through:
   managers that usually support the theme voted and fewer than one in five of them voted
   for it, or where a title both sides have used was not supported by most of them. A title that
   plainly asks for more of the theme is never called unclear, however few backed it. The rule can
-  still leave out a real request; the tools say how many items were left out. Both cases read `is_rollback` in the engine and
+  still leave out a real request; the tools say how many items were left out. Words also miss requests: a search
+  with looser words finds up to 7,500 decisions that touch climate and are not in the climate theme (ending
+  fossil-fuel underwriting, "just transition", Scope 3). Two managers' rates can therefore cover different
+  ballots; compare them on the same ballots with `peers`. Both cases read `is_rollback` in the engine and
   `oppositional` in the published tables.
 - **What a theme holds.** `board-diversity` is only about who sits on the board; civil-rights audits
   and workforce reports are not in it. "Alternative emissions reporting" is a climate request, not a
@@ -1083,7 +1086,7 @@ both parsers read it.
 
 ## Limitations
 
-- 13-F captures only long US equity positions of managers above $100M AUM;
+- 13-F captures only US-listed shares, options on them and some convertible bonds, never short sales, of managers above $100M AUM;
   shorts, derivatives, fixed income, and non-US positions are excluded.
 - N-PX reporting periods are annual (July–June), filed by end of August;
   vote data lags the meeting by up to 14 months.

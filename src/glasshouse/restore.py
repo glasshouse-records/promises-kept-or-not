@@ -110,6 +110,8 @@ def _load_table(conn, bundle: Path, table: str) -> int:
                            "`pip install -e \".[release]\"` (pyarrow)") from exc
     path = bundle / "facts" / f"{table}.parquet"
     if not path.is_file():
+        if path.with_suffix(".csv").is_file() or path.with_suffix(".csv.gz").is_file():
+            raise RestoreError(f"this bundle has {table} only as CSV: download the Parquet files too")
         return 0
     have = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
     pf = pq.ParquetFile(path)

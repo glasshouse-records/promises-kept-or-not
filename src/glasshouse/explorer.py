@@ -143,21 +143,26 @@ def build(release: Path, out: Path, draft: bool = False) -> list[Path]:
                                          "(see its MANIFEST.sha256)")
         sources[name] = src
     _check_directions(sources["proposal_decisions"])
-    out.mkdir(parents=True, exist_ok=True)
-    written = []
+    # Built beside the old page and moved in at the end, the page itself last: a build that breaks
+    # off never leaves this release's data under another one's DOI.
+    new = out.with_name(out.name + ".building")
+    shutil.rmtree(new, ignore_errors=True)
+    new.mkdir(parents=True)
     for name, src in sources.items():
-        dst = out / f"{name}.parquet"
-        shutil.copyfile(src, dst)
-        written.append(dst)
-    written += _write_vendor(out / "vendor")
-    licences = out / "LICENCES.txt"
-    shutil.copyfile(LICENCES, licences)
-    written.append(licences)
-    version = release.resolve().name
-    page = out / "index.html"
-    page.write_text(render_index(version, draft), encoding="utf-8")
-    written.append(page)
-    return written
+        shutil.copyfile(src, new / f"{name}.parquet")
+    _write_vendor(new / "vendor")
+    shutil.copyfile(LICENCES, new / "LICENCES.txt")
+    hashes = {name: published[f"facts/{name}.parquet"] for name in sources}
+    (new / "index.html").write_text(render_index(release.resolve().name, draft, hashes), encoding="utf-8")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "index.html").unlink(missing_ok=True)
+    shutil.rmtree(out / "vendor", ignore_errors=True)
+    names = sorted((p.name for p in new.iterdir()), key=lambda n: n == "index.html")
+    for name in names:
+        (new / name).replace(out / name)
+    new.rmdir()
+    return [p for name in names for p in (sorted((out / name).rglob("*")) if name == "vendor" else [out / name])
+            if p.is_file()]
 
 
 def _check_directions(proposals: Path) -> None:
@@ -319,7 +324,7 @@ def _dataset_jsonld() -> tuple[str, str]:
     return text, _h.escape(description, quote=True)
 
 
-def render_index(release_version: str, draft: bool = False) -> str:
+def render_index(release_version: str, draft: bool = False, hashes: dict[str, str] | None = None) -> str:
     ld, meta = _dataset_jsonld()
     html = _HTML.replace("@@JSONLD@@", "{}" if draft else ld).replace("@@META_DESCRIPTION@@", meta)
     if draft:
@@ -334,6 +339,7 @@ def render_index(release_version: str, draft: bool = False) -> str:
         "@@DOI@@": current_doi(),
         "@@REPO@@": html_escape(str(_citation()["repository-code"]).rstrip("/"), quote=True),
         "@@RELEASE@@": release_version,
+        "@@SHA256@@": json.dumps(hashes or {}),
         "@@CATCH_ALL@@": json.dumps(sorted(_catch_all())),
     }.items():
         html = html.replace(key, val)
@@ -546,6 +552,8 @@ queries run locally with DuckDB-WASM @@WASM_VERSION@@</footer>
 <script type="module">
 import * as duckdb from "./vendor/duckdb-browser.mjs";
 
+// The published files this page was made for. Others, from a half upload or an old cache, are refused.
+const SHA256 = @@SHA256@@;
 // Every parquet file this page queries (all shipped beside index.html).
 const FILES = {
   institutions: "institutions.parquet",
@@ -651,7 +659,7 @@ const BASIS = {
 };
 
 async function fetchFile(name, label) {
-  const res = await fetch(FILES[name]);
+  const res = await fetch(FILES[name] + "?v=" + (SHA256[name] || "").slice(0, 12));
   if (!res.ok) throw new Error("could not load " + FILES[name] + " (HTTP " + res.status + ")");
   const total = Number(res.headers.get("content-length") || 0);
   const reader = res.body.getReader(); const chunks = []; let got = 0;
@@ -663,6 +671,10 @@ async function fetchFile(name, label) {
   }
   const buf = new Uint8Array(got); let o = 0;
   for (const c of chunks) { buf.set(c, o); o += c.length; }
+  if (crypto.subtle && SHA256[name]) {
+    const sum = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (sum !== SHA256[name]) throw new Error(FILES[name] + " is not the file of this release. The page is being updated: please try again in some minutes");
+  }
   await db.registerFileBuffer(FILES[name], buf);
   await conn.query("CREATE OR REPLACE VIEW " + name + " AS SELECT * FROM read_parquet(" + q(FILES[name]) + ")");
 }

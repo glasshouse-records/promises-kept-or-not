@@ -36,7 +36,7 @@ _ORGANISATION = re.compile(
     r"\b(?:\w*bank|banka|banking center|bankcentre|bank(?:ers|shares|corp|group)\w*|\w*banc|banc[ao]|banque"
     r"|\w*bancorp\w*|\w*banc(?:shares?|group)|\w+corp|corp(?:oration)?|incorporated|inc|company|companies"
     r"|trust|holdings|group|financial|limited|co|capital|credit|investments?|branch|s\.?p\.?a|l\.?p"
-    r"|l\.?l\.?c|plc|ltd|association|s\.?a|a\.?g|n\.?[av]|bcci)\b|^morgan stanley,", re.IGNORECASE)
+    r"|l\.?l\.?c|plc|ltd|association|s\.?a|a\.?g|n\.?[av]|bcci)\b|^morgan stanley\b", re.IGNORECASE)
 _BANK_NAME = re.compile(r"Bank[A-Z]|BANK[A-Z]+,|\bBanks(?: of |, [^,]+, [A-Z])")
 _PERSON = re.compile(r"\b(?:Jr|Sr|Mr|Mrs|Ms|Dr)\b\.?|,\s*(?:an? )?(?i:former|employee of|officer|director"
                      r"|president|chairman|chief)\b")
@@ -48,8 +48,16 @@ _ACTION = re.compile(
     r"|Civil Money Penalty(?:,? *\$?[\d.,]*\d(?: million)?(?: & \$[\d,]*\d)*)?", re.IGNORECASE)
 
 
+# "First Last, City, ST": CO and NV are states there, not "Company" and "N.V.".
+_PLACE = re.compile(r",([^,]+),\s*(?:[A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)?)\.?$")
+_SURNAME = re.compile(r"[A-Z][a-z]+(?: [A-Z]\.?)? [A-Z][a-z]+bank")      # John Eubank, Mary Q. Fairbank
+
+
 def may_be_a_person(name: str) -> bool:
-    return bool(_PERSON.search(name)) or not (_ORGANISATION.search(name) or _BANK_NAME.search(name))
+    place = _PLACE.search(name)          # "Jane Doe, Denver, CO", not "Higher One, Incorporated, New Haven"
+    who = name[:place.start()] if place and not _ORGANISATION.search(place[1]) else name
+    return bool(_PERSON.search(name) or _SURNAME.fullmatch(who)) or not (
+        _ORGANISATION.search(who) or _BANK_NAME.search(name))
 
 
 def _action(text: str) -> str:

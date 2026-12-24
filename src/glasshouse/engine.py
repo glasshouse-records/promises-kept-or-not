@@ -117,7 +117,7 @@ CREATE TABLE pay_votes (          -- say-on-pay: management's SECTION 14A items
     issuer_name    TEXT, cusip TEXT,
     meeting_date   TEXT, year INTEGER,
     description    TEXT,            -- the ballot line as filed
-    kind           TEXT NOT NULL,   -- approval (FOR/AGAINST) | frequency (1/2/3 years: not for/against)
+    kind           TEXT NOT NULL,   -- approval (FOR/AGAINST) | merger (payments in a takeover) | frequency (1/2/3 years: not for/against)
     position       TEXT NOT NULL,   -- as director_votes.position
     n_lines INTEGER, n_for INTEGER, n_against INTEGER, n_other INTEGER,
     meeting_key    TEXT,
@@ -872,7 +872,8 @@ def _grouped(led: sqlite3.Connection, which: str,
             seen_adv.append(adv)
             g = groups[key] = {"row": v, "adviser": adv, "era": era,
                                "extra": len(seen_adv) > 1, "isins": set(), "for": 0, "against": 0, "abstain": 0, "other": 0,
-                               "n": 0, "with_m": 0, "against_m": 0, "sf": 0.0, "sa": 0.0, "sb": 0.0, "freq": 0,
+                               "n": 0, "with_m": 0, "against_m": 0, "with_m_sh": 0.0, "against_m_sh": 0.0,
+                               "sf": 0.0, "sa": 0.0, "sb": 0.0, "freq": 0,
                                "lines": []}
         # N-PX's "management recommendation" element records whether THIS vote
         # went with (FOR) or against (AGAINST) management — not what management
@@ -881,9 +882,11 @@ def _grouped(led: sqlite3.Connection, which: str,
         if keep_lines:
             g["lines"].append((v["vseries"], v["how_voted"], v["shares_voted"]))
         mr = (v["mr"] or "").strip().upper()
-        g["with_m"] += mr == "FOR"
-        g["against_m"] += mr == "AGAINST"
         hv = (v["how_voted"] or "").strip().upper()
+        if mr in ("FOR", "AGAINST") and hv in ("FOR", "AGAINST", "WITHHOLD", "ABSTAIN"):
+            side = "with_m" if mr == "FOR" else "against_m"
+            g[side] += 1
+            g[side + "_sh"] += v["shares_voted"] or 0.0
         g["freq"] += hv in _FREQ_VOTES
         g["n"] += 1
         sh = v["shares_voted"] or 0.0
@@ -994,6 +997,19 @@ def _position(g: dict) -> str:
     return position_from_shares(g["for"], g["against"], g["abstain"])
 
 
+_PUT_CALL = "UPPER(TRIM(IFNULL(h.put_call, '')))"
+_UNITS = "UPPER(TRIM(IFNULL(h.shares_type, '')))"
+
+
+def _against_management(g: dict) -> str:
+    """WITH, AGAINST or MIXED, weighted exactly as the position is: a sliver of the shares voted
+    the other way must not hide a vote against management. '' when no line states it."""
+    by_shares = g["with_m_sh"] + g["against_m_sh"] > 0
+    side = position_from_shares(*((g["with_m_sh"], g["against_m_sh"]) if by_shares
+                                  else (g["with_m"], g["against_m"])), 0)
+    return {"FOR": "WITH", "AGAINST": "AGAINST", "SPLIT": "MIXED"}.get(side, "")
+
+
 def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
           institutions: dict | None = None) -> dict:
     """Rebuild the derived index from the ledger. Reads the ledger read-only.
@@ -1096,8 +1112,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
                          or re.sub(r"[^a-z0-9]", "", (v["issuer_name"] or "").lower())[:24]})
         rows.append((pid, v["iid"], v["issuer_name"], (v["cusip"] or "").strip().upper(), md,
                      year, desc, v["category_type"],
-                     ("MIXED" if g["with_m"] and g["against_m"] else
-                      "AGAINST" if g["against_m"] else "WITH" if g["with_m"] else ""),
+                     _against_management(g),
                      _position(g),
                      g["n"], g["for"],
                      g["against"], g["abstain"] + g["other"],
@@ -1301,14 +1316,15 @@ class Engine:
                              f"known ids: {', '.join(sorted(self._names))}")
         return hits[0]
 
-    def _company_sql(self, alias: str, wanted: str) -> tuple[str, list]:
-        """The rows of the one company `wanted` names; ValueError when it fits several."""
+    def _company_sql(self, alias: str, wanted: str, also: list = ()) -> tuple[str, list]:
+        """The rows of the one company `wanted` names; ValueError when it fits several. `also`:
+        more companies to look among than those voted on."""
         if not self._companies:
             self._companies = [
                 (r[0] or "", _issuer_code(r[1]), r[2]) for t in
                 ("proposals", "director_votes", "pay_votes") if self._has(t) for r in
                 self.db.execute(f"SELECT issuer_name, cusip, COUNT(*) FROM {t} GROUP BY 1, 2")]
-        names, codes = _find_company(wanted, self._companies)
+        names, codes = _find_company(wanted, [*self._companies, *also])
         marks = ",".join("?" * len(codes))
         return (f"({alias}.issuer_name IN ({','.join('?' * len(names))}) OR {alias}.cusip IN "
                 f"({marks}) OR (LENGTH({alias}.cusip) = 9 AND substr({alias}.cusip, 1, 6) IN "
@@ -1878,6 +1894,8 @@ class Engine:
         join, w, p = self._where(institution=institution, theme=theme, query=query,
                                  company=company, year=year, position=position,
                                  include_rollback=include_rollback, adviser=adviser)
+        _, left_out = self._left_out(include_rollback, institution=institution, theme=theme, query=query,
+                                     company=company, year=year, adviser=adviser)
         total = self.db.execute(
             f"SELECT COUNT(*) FROM proposals p {join} WHERE {w}", p).fetchone()[0]
         rows = self.db.execute(
@@ -1890,7 +1908,7 @@ class Engine:
                     {"matching": total,
                                                    "shown": [self._prop(r) for r in rows]},
                     ["SPLIT means the manager's own funds voted both ways on the same item.",
-                     *self._pooled(institution, adviser),
+                     *self._pooled(institution, adviser), *left_out,
                      *self._basis("proposals", "p", join, w, p)])
 
     def voting_record(self, institution: str, theme=None, query=None, company=None,
@@ -1909,26 +1927,19 @@ class Engine:
         for r in rows:
             years[r["year"]].append(r)
         decided = [b for b in ballots if b["position"] in ("FOR", "AGAINST")]
-        mr = {"agm": sum(1 for b in decided if b["mgmt_rec"] == "AGAINST"),
-              "decided": len(decided)}
-        unclear = {}
-        if theme and not include_rollback:
-            join2, w2, p2 = self._where(institution=institution, theme=theme, query=query, company=company,
-                                        include_rollback=True, since=since, until=until, adviser=adviser)
-            left = collapse_ballots([r for r in self.db.execute(
-                f"SELECT p.* FROM proposals p {join2} WHERE {w2} AND p.oppositional = 1", p2)
-                if not is_rollback(r["description"])])
-            unclear = {"direction_unclear": {"items": len(left), **{
-                k.lower(): sum(b["position"] == k for b in left) for k in ("FOR", "AGAINST")}}}
+        stated = [b["mgmt_rec"] for b in decided if b["mgmt_rec"] in ("WITH", "AGAINST")]
+        unclear, left_out = self._left_out(include_rollback, institution=institution, theme=theme, query=query,
+                                           company=company, since=since, until=until, adviser=adviser)
         return _env("voting_record", _clean(institution=institution, theme=theme, query=query,
                                             company=company, since=since, until=until,
                                             include_rollback=include_rollback,
                                             adviser=adviser),
-                    {"overall": self._tally(rows, True), **unclear,
+                    {"overall": self._tally(rows, True), **({"direction_unclear": unclear} if unclear else {}),
                      "by_year": {y: self._tally(rs, True) for y, rs in sorted(years.items(),
                                  key=lambda kv: kv[0] or 0)},
                      "against_management": {
-                         "count": mr["agm"] or 0, "of": mr["decided"] or 0},
+                         "count": stated.count("AGAINST"), "of": len(stated),
+                         "not_stated_or_mixed": len(decided) - len(stated)},
                      **_collapse_note(len(raw), ballots)},
                     [*self._pooled(institution, adviser),
                      *self._basis("proposals", "p", join, w, p),
@@ -1944,10 +1955,25 @@ class Engine:
                      "Rates on fewer than ~20 proposals are anecdote, not pattern.",
                      "Year-to-year change can reflect which proposals were filed, not a "
                      "change of stance. Use peers() to compare on identical proposals."]
-                    + ([] if include_rollback or not theme else
-                       ["Proposals asking to roll the theme back are excluded, and so are those in "
-                        "`direction_unclear`: few of the theme's usual supporters backed them, so the "
-                        "title may hide the opposite request. Say so beside the rate."]))
+                    + ["`against_management` counts only ballots where the filing says whether the vote "
+                       "went with or against management (`of`); the others are in `not_stated_or_mixed`."]
+                    + left_out)
+
+    def _left_out(self, include_rollback=False, **where) -> tuple[dict, list[str]]:
+        """What a theme's rates leave out because of its direction: the ballots of unclear direction
+        by position, and the sentence that every tool using the theme prints."""
+        if not where.get("theme") or include_rollback:
+            return {}, []
+        join, w, p = self._where(include_rollback=True, **where)
+        left = collapse_ballots(self.db.execute(
+            f"SELECT p.* FROM proposals p {join} WHERE {w} AND p.oppositional = 1", p).fetchall())
+        unclear = [b for b in left if not is_rollback(b["row"]["description"])]
+        n = {"items": len(unclear), **{k.lower(): sum(b["position"] == k for b in unclear)
+                                       for k in ("FOR", "AGAINST")}}
+        return n, [f"Left out of every count here: {len(left) - len(unclear)} votes on proposals asking to "
+                   f"roll the theme back, and {n['items']} whose direction is unclear ({n['for']} FOR, "
+                   f"{n['against']} AGAINST): few of the theme's usual supporters backed them, so the title "
+                   "may hide the opposite request. Say so beside a rate."]
 
     def peers(self, theme=None, query=None, year=None, min_managers: int = 3,
               since=None, until=None, institution=None, adviser=None) -> dict:
@@ -1969,13 +1995,18 @@ class Engine:
         for b in ballots:
             r = b["row"]
             key = find(r["ballot_key"])
-            if b["position"] in ("FOR", "AGAINST"):
+            if by_ballot[key].get(r["ent"], b["position"]) != b["position"] and b["position"] in (
+                    "FOR", "AGAINST"):          # one item, worded twice, voted both ways
+                del by_ballot[key][r["ent"]]
+                mixed[key][r["ent"]] += 1
+            elif b["position"] in ("FOR", "AGAINST") and not mixed[key][r["ent"]]:
                 by_ballot[key][r["ent"]] = b["position"]
             elif b["position"] == "MIXED":
                 mixed[key][r["ent"]] += 1
             else:
                 undecided[key][r["ent"]] += 1
-        shared = {k: v for k, v in by_ballot.items() if len(v) >= min_managers}
+        shared = {k: v for k, v in by_ballot.items()       # firms, not their advisers and groups
+                  if len({e.split("/")[0] for e in v}) >= min_managers}
         same = defaultdict(lambda: {"rates": [], "managers": set()})
         out = defaultdict(lambda: {"shared_proposals": 0, "for": 0, "with_majority": 0,
                                    "alone_against": 0, "alone_for": 0,
@@ -2023,6 +2054,8 @@ class Engine:
                      "managers": table, "peer_median": peer_median,
                      **_collapse_note(len(raw), ballots)},
                     [*_ENTITY_NOTE, SHARE_CLASS_CAVEAT, *self._basis("proposals", "p", join, w, p),
+                     *self._left_out(theme=theme, query=query, year=year, since=since, until=until,
+                                     institution=institution, adviser=adviser)[1],
                      "`peer_median.rule` states which rows enter the peer median; cite "
                      "`peer_median.rate`, never a median computed by hand from `managers`.",
                      "Proposals are matched across managers by company, meeting date and "
@@ -2074,7 +2107,9 @@ class Engine:
         rows = self.db.execute("SELECT * FROM proposals WHERE ballot_key=? "
                                "ORDER BY institution_id, adviser", (r["ballot_key"],)).fetchall()
         return _env("ballot", {"proposal_id": proposal_id}, [self._prop(x) for x in rows],
-                    _ENTITY_NOTE if any(x["adviser"] for x in rows) else [])
+                    [*(_ENTITY_NOTE if any(x["adviser"] for x in rows) else []),
+                     "Only votes filed under this wording. A manager that worded the item differently is "
+                     "missing here, so an absent name does not mean it did not vote: see company()."])
 
     # -- 4. say against do
     def say_vs_do(self, institution: str, query: str, theme: str | None = None,
@@ -2150,6 +2185,7 @@ class Engine:
                                         adviser=adviser), out,
                     [*self._notes(iid), *uncovered,
                      *_scope_notes(scoped, unscoped),
+                     *self._left_out(institution=iid, theme=theme, adviser=sc)[1],
                      *self._basis("proposals", "p", jb, wb, pb), SHARE_CLASS_CAVEAT,
                      *[g for g in (_authored_gap(v) for v in vers) if g],
                      *([f"Scoped to adviser {sc}: only that adviser's policy documents and "
@@ -2217,6 +2253,8 @@ class Engine:
                                         company=company, adviser=adviser), out,
                     [*self._pooled(institution, adviser),
                      SHARE_CLASS_CAVEAT, *self._basis("proposals", "p", join, w, p),
+                     *self._left_out(institution=institution, theme=theme, query=query, company=company,
+                                     adviser=adviser)[1],
                      "Matched on company and the proposal title's significant words. The "
                      "two proposals can differ in substance or sponsor behind a similar "
                      "title, and the company may have changed what it discloses: read "
@@ -3023,19 +3061,35 @@ class Engine:
                     self._matched("proposals", "p", join, w, p))
 
     def holdings(self, institution: str, company: str) -> dict:
-        """A manager's reported 13-F position in a company, by filing."""
+        """A manager's reported position in a company, by filing. Shares owned, shares under
+        call and put options, and bonds stand apart: a put gains when the price falls."""
         iid = self._inst(institution)
-        sql, args = self._company_sql("h", company)
-        rows = [dict(r) for r in self.ledger.execute(
-            f"""SELECT h.issuer_name, h.cusip, SUM(h.value_usd) value_usd, SUM(h.shares) shares,
+        held = [(r[0] or "", _issuer_code(r[1]), r[2]) for r in self.ledger.execute(
+            "SELECT h.issuer_name, h.cusip, COUNT(*) FROM filings f JOIN holdings h ON h.accession = f.accession "
+            "WHERE f.institution_id = ? GROUP BY 1, 2", (iid,))]
+        sql, args = self._company_sql("h", company, held)
+        kinds = {"shares": "{pc} = '' AND {t} <> 'PRN'", "call_option": "{pc} = 'CALL'",
+                 "put_option": "{pc} = 'PUT'", "bond": "{pc} = '' AND {t} = 'PRN'"}
+        cols = ", ".join(
+            f"SUM(CASE WHEN {when.format(pc=_PUT_CALL, t=_UNITS)} THEN h.{col} END) AS {name}"
+            for kind, when in kinds.items() for col, name in (
+                ("shares", {"shares": "shares", "bond": "bond_principal_usd"}.get(kind, kind + "_shares")),
+                ("value_usd", f"{kind}_value_usd")))
+        rows = [{k: v for k, v in dict(r).items() if v is not None} for r in self.ledger.execute(
+            f"""SELECT h.issuer_name, h.cusip, {cols},
                       f.accession, f.period_of_report, f.source_url
                FROM holdings h JOIN filings f ON f.accession = h.accession
                WHERE f.institution_id=? AND {sql}
                GROUP BY f.accession, h.cusip ORDER BY f.period_of_report DESC LIMIT 20""",
             (iid, *args))]
         return _env("holdings", {"institution": iid, "company": company}, rows,
-                    ["13-F positions. An index fund holds a stock because the index does; "
-                     "a holding alone says nothing about the manager's view."])
+                    ["As reported in 13-F or N-PORT filings. An index fund holds a stock because the "
+                     "index does; a holding alone says nothing about the manager's view.",
+                     "`shares` are shares owned. Options (`call_option_*`, `put_option_*`: the shares they "
+                     "refer to and those shares' value) and bonds are separate: never add them up. "
+                     "A put gains when the price falls.",
+                     *([] if rows else ["Nothing found. The record holds few filings, mostly one quarter "
+                                        "(see coverage()), so this is not evidence that nothing was held."])])
 
     # -- 6. checking
     def policy_pieces(self, commitment_id: int) -> list[str]:
@@ -3213,7 +3267,7 @@ def collapse_ballots(rows, prefer: dict | None = None) -> list[dict]:
     for members in groups.values():
         members.sort(key=lambda r: (-(prefer or {}).get(r["ballot_key"], 0), r["proposal_id"]))
         pos = {m["position"] for m in members}
-        mg = {m["mgmt_rec"] for m in members}
+        mg = {m["mgmt_rec"] for m in members} - {""} or {""}
         out.append({"row": members[0], "rows": members, "n_rows": len(members),
                     "position": pos.pop() if len(pos) == 1 else "MIXED",
                     "mgmt_rec": mg.pop() if len(mg) == 1 else "MIXED"})

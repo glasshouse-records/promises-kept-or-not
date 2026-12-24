@@ -11,6 +11,8 @@
 #                        and releases publish only their hashes.
 #   - the ledger's small tables: human review decisions and notes (findings,
 #     triage), capture records, curated entities. Dumped as SQL.
+#   - data/private/ and data/desk/: answers of firms, stories, signatures. They are not
+#     encrypted in the backup: keep the drive as safe as the computer.
 # The big tables (votes, holdings, fund_series, filings, enforcement_actions)
 # are re-downloadable from public sources and are left out on purpose: they are
 # ~17 GB and a backup nobody can afford to copy is a backup that doesn't happen.
@@ -35,7 +37,7 @@ DB="file:$DATA/glasshouse.db?mode=ro"
 # work that was never done on those)
 BIG="'votes','holdings','fund_series','filings','enforcement_actions','dedupe_runs','ingest_runs'"
 
-CHECK="$(mktemp -d)"; trap 'rm -rf "$CHECK" "$ARCH.part" "$DUMP.part"' EXIT
+CHECK="$(mktemp -d)"; trap 'rm -rf "$CHECK" "$ARCH.part" "$DUMP.part" "${MINE:-none}.part"' EXIT
 
 # 1. Policy archive.
 tar -czf "$ARCH.part" -C "$DATA" commitments
@@ -50,6 +52,17 @@ sqlite3 -separator '|' "$DB" "SELECT sha256, content_path FROM commitments WHERE
 while IFS='|' read -r sha f; do echo "$sha  commitments/${f#*commitments/}"; done > "$CHECK/sums"
 (cd "$CHECK" && shasum -a 256 -c sums 2>/dev/null | grep -v ': OK$' > bad) || true
 rm -rf "$CHECK/commitments"
+
+# The answers of firms, and the stories with the owner's signatures: they exist only here.
+MINE="$OUT/private-and-stories-$DAY.tgz"; rm -f "$MINE.part"
+only=$(cd "$DATA" && for d in private desk; do [ ! -d "$d" ] || echo "$d"; done)
+# shellcheck disable=SC2086
+if [ -n "$only" ]; then
+  tar -czf "$MINE.part" -C "$DATA" $only
+  # shellcheck disable=SC2086
+  want=$(cd "$DATA" && find $only -type f | wc -l | tr -d ' ')
+  [ "$want" = "$(tar -tvzf "$MINE.part" | grep -c '^-' || true)" ] || { echo "FAIL: $MINE is not whole" >&2; exit 1; }
+else MINE=""; fi
 
 # 2. Irreplaceable ledger tables, verified by restoring into a scratch db.
 tables=$(sqlite3 "$DB" \
@@ -70,21 +83,22 @@ if [ -s "$CHECK/bad" ]; then      # save what can be saved, but never as a good 
   exit 1
 fi
 mv "$ARCH.part" "$ARCH"; mv "$DUMP.part" "$DUMP"
-(cd "$OUT" && shasum -a 256 "$(basename "$ARCH")" "$(basename "$DUMP")" > "SHA256SUMS-$DAY")
+[ -z "$MINE" ] || mv "$MINE.part" "$MINE"
+(cd "$OUT" && shasum -a 256 "$(basename "$ARCH")" "$(basename "$DUMP")" ${MINE:+"$(basename "$MINE")"} > "SHA256SUMS-$DAY")
 echo "ok: $got policy files, $(echo "$tables" | wc -w | tr -d ' ') tables -> $OUT (SHA256SUMS-$DAY)"
 
 # 3. Off-machine copy, verified at the destination.
 if [ -n "$DEST" ]; then
   [ -d "$DEST" ] || { echo "FAIL: $DEST is not a directory (drive not mounted?)" >&2; exit 1; }
   D="$DEST/glasshouse-backup"; mkdir -p "$D"
-  for f in "$ARCH" "$DUMP" "$OUT/SHA256SUMS-$DAY"; do
+  for f in "$ARCH" "$DUMP" ${MINE:+"$MINE"} "$OUT/SHA256SUMS-$DAY"; do
     n="$(basename "$f")"
     if ! cp "$f" "$D/$n.part" || ! cmp -s "$f" "$D/$n.part"; then
       rm -f "$D/$n.part"
       echo "FAIL: copy at $D is not whole (drive full?); earlier backups there are untouched" >&2; exit 1
     fi
   done
-  for f in "$ARCH" "$DUMP" "$OUT/SHA256SUMS-$DAY"; do mv "$D/$(basename "$f").part" "$D/$(basename "$f")"; done
+  for f in "$ARCH" "$DUMP" ${MINE:+"$MINE"} "$OUT/SHA256SUMS-$DAY"; do mv "$D/$(basename "$f").part" "$D/$(basename "$f")"; done
   device() { df -P "$1" | awk 'NR==2{print $1}'; }
   whole() {      # the disk itself: another partition of it dies with it
     info="$(diskutil info "$1" 2>/dev/null || true)"

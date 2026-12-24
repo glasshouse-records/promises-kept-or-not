@@ -323,9 +323,10 @@ def not_the_policy(conn: sqlite3.Connection, institution_id: str, doc_label: str
     other documents, and is not suddenly half as long as the one nearest in time (`day`,
     YYYYMMDD; today if empty).
     A refused page is kept, and a person can accept it."""
-    if conn.execute("SELECT 1 FROM commitments WHERE institution_id=? AND doc_label=? AND sha256=? "
-                    "AND superseded=0", (institution_id, doc_label,
-                                         hashlib.sha256(content).hexdigest())).fetchone():
+    raw, words = version_identity(content, content_type, url, quiet=True)
+    on_file = conn.execute("SELECT sha256, text_sha256, content_path FROM commitments WHERE institution_id=? "
+                           "AND doc_label=? AND superseded=0", (institution_id, doc_label)).fetchall()
+    if any(r[0] == raw or words and r[1] == words for r in on_file):
         return ""                       # exactly a page already on file
     if looks_like_error_page(content, content_type):
         return "it reads like an error page"
@@ -350,7 +351,8 @@ def not_the_policy(conn: sqlite3.Connection, institution_id: str, doc_label: str
             length = length or len(old)
             kept = max(kept, _shared(before, now))
     if not length:
-        return ""
+        lost = on_file and not any(r[2] and Path(r[2]).is_file() for r in on_file)
+        return "the files of the earlier versions are not on this computer, so nobody compared it" if lost else ""
     if kept < MIN_SHARED_PHRASES:
         return f"it shares only {kept:.0%} of its phrases with any version on file"
     closer, label = _closest_other(conn, institution_id, doc_label, now)
@@ -362,13 +364,43 @@ def not_the_policy(conn: sqlite3.Connection, institution_id: str, doc_label: str
 
 
 def hold_back(institution_id: str, doc_label: str, content: bytes, content_type: str,
-              url: str) -> Path:
-    """Keep a refused page: if it was the policy after all, it cannot be fetched again."""
-    name = (f"{institution_id}__{doc_label}__{date.today().isoformat()}__"
-            f"{hashlib.sha256(content).hexdigest()[:8]}{_ext_for(content_type, url)}")
-    dest = COMMITMENTS_DIR / "held-back" / name
+              url: str, sha: str, broken: bool = False) -> Path:
+    """Keep a refused page: if it was the policy after all, it cannot be fetched again. The name
+    carries the first day it was seen; the same text seen again is not kept twice."""
+    folder = COMMITMENTS_DIR / "held-back" / ("broken" if broken else "")
+    known = sorted(folder.glob(f"{institution_id}__{doc_label}__*__{sha[:12]}.*"))
+    if known:
+        return known[0]
+    dest = folder / (f"{institution_id}__{doc_label}__{date.today().isoformat()}__{sha[:12]}"
+                     f"{_ext_for(content_type, url)}")
     http.write_whole(dest, content)
     return dest
+
+
+def held_back(institution_id: str, doc_label: str) -> list[Path]:
+    """Pages that wait for a person's decision, oldest first."""
+    return sorted((COMMITMENTS_DIR / "held-back").glob(f"{institution_id}__{doc_label}__*__*.*"))
+
+
+def _accepted(doc: dict, sha12: str) -> bool:
+    """Did a person add this page's hash (its first 12 signs or all) to `accepted_captures`?"""
+    return any(str(a).startswith(sha12) for a in doc.get("accepted_captures") or [])
+
+
+def record_accepted(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
+    """Store the held-back pages a person has accepted, under the day they were seen: between that
+    day and the acceptance the older text must not pass for the policy in force."""
+    n = 0
+    for path in held_back(inst_id, doc["label"]):
+        _, _, day, tail = path.name.rsplit("__", 3)
+        if not _accepted(doc, tail.split(".")[0]):
+            continue
+        ctype = {".pdf": "application/pdf", ".html": "text/html", ".txt": "text/plain"}.get(path.suffix, "")
+        n += record_snapshot(conn, inst_id, doc["label"], doc["url"], path.read_bytes(), ctype, retrieval_date=day)
+        (path.parent / "accepted").mkdir(exist_ok=True)
+        path.replace(path.parent / "accepted" / path.name)
+        logger.info("%s/%s: the page of %s was accepted and is on file", inst_id, doc["label"], day)
+    return n
 
 
 # The day a version was demonstrably public, as YYYYMMDD.
@@ -656,7 +688,8 @@ def fetch_live(conn: sqlite3.Connection, institutions: dict[str, dict]) -> dict[
                 continue   # no URL of its own: ingest.sai_appendix reads it from EDGAR
             key = f"{inst_id}/{doc['label']}"
             try:
-                new_versions[key] = _capture(conn, inst_id, doc)
+                accepted = record_accepted(conn, inst_id, doc)
+                new_versions[key] = max(_capture(conn, inst_id, doc), int(accepted > 0))
             except _NotCaptured as exc:
                 failed += _failed(conn, doc, inst_id, doc["label"], doc["url"], str(exc),
                                   f"{key} {exc} — not captured", exc.outcome)
@@ -668,6 +701,14 @@ def fetch_live(conn: sqlite3.Connection, institutions: dict[str, dict]) -> dict[
         logger.warning("%d tracked policy page(s) were NOT captured today; an uncaptured "
                        "day cannot be back-filled — run `glasshouse doctor`", failed)
     return new_versions
+
+
+def _fault(exc: Exception) -> str:
+    """What went wrong, in our words. A server's own words stay out: the doctor's task list is
+    given to an agent that can run commands."""
+    said = re.match(r"(\d{3}) (?:Client|Server) Error", str(exc))
+    code = getattr(getattr(exc, "response", None), "status_code", None) or said and said[1]
+    return f"error {code} from the server" if code else type(exc).__name__
 
 
 class _NotCaptured(Exception):
@@ -683,7 +724,7 @@ def _capture(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
         try:
             resp = http.get(url, timeout=60)
         except Exception as exc:
-            raise _NotCaptured(f"fetch failed: {exc}") from exc
+            raise _NotCaptured(f"fetch failed: {_fault(exc)}") from exc
         ctype = resp.headers.get("Content-Type", "")
         short = breaks_off(resp.content, ctype, url, resp.headers.get("Content-Length"))
         if not short:                 # else one honest retry: usually it is transient
@@ -697,11 +738,11 @@ def _capture(conn: sqlite3.Connection, inst_id: str, doc: dict) -> int:
     # never has the same bytes twice, and could not be accepted.
     raw, text = version_identity(resp.content, ctype, url, quiet=True)
     sha = text or raw
-    accepted = {raw, text} & set(doc.get("accepted_captures") or [])
+    accepted = _accepted(doc, raw[:12]) or bool(text) and _accepted(doc, text[:12])
     if why and not accepted:
         bad = bool(short) or looks_like_error_page(resp.content, ctype)
-        kept = hold_back(inst_id, label, resp.content, ctype, url)
-        raise _NotCaptured(f"{why}; kept as {kept.name}; if it is the policy, add {sha} to "
+        kept = hold_back(inst_id, label, resp.content, ctype, url, sha, bad)
+        raise _NotCaptured(f"{why}; kept as {kept.name}; if it is the policy, add {sha[:12]} to "
                            "accepted_captures", "failed" if bad else "needs_review")
     is_new = record_snapshot(conn, inst_id, label, url, resp.content, ctype)
     log_attempt(conn, inst_id, label, url, "new_version" if is_new else "unchanged")
@@ -736,6 +777,9 @@ def _wayback_one(conn: sqlite3.Connection, inst_id: str, label: str, url: str,
     except Exception as exc:
         logger.warning("%s/%s wayback history failed: %s", inst_id, label, exc)
         return 0
+    if len(history) >= max_versions:
+        logger.warning("%s/%s: the archive may hold more than the %d copies read here; newer ones may be "
+                       "missing", inst_id, label, max_versions)
     for snap in history:
         ts = snap["timestamp"]
         raw_url = f"https://web.archive.org/web/{ts}id_/{url}"

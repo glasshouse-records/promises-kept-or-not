@@ -30,8 +30,8 @@ FAILED or SKIPPED. It stops at the first FAILED.
 | 03 | `dedupe` (mandatory after every ingest), then `integrity` | minutes |
 | 04 | `engine build` | about 25 minutes (`data/engine-2026-11-2*.log`) |
 | 05 | `screen all --save`, then `screen diff` | minutes |
-| 06 | Accuracy audit (`glasshouse.audit`); prints SKIPPED if that module is absent | depends on the audit |
-| 07 | `release --version <today>`, then checks `MANIFEST.sha256` | tens of minutes (the bundle is about 3 GB) |
+| 06 | Accuracy audit: 600 random lines against their SEC filings; one that does not match stops the run | about an hour |
+| 07 | `scripts/release_env.sh` (an environment with exactly the locked packages), `release --version <today>`, then checks `MANIFEST.sha256` | tens of minutes (the bundle is about 3 GB) |
 | 08 | Prints the owner's checklist | instant |
 
 The engine build must never overlap an ingest or a release. The script runs

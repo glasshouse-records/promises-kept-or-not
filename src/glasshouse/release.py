@@ -317,7 +317,8 @@ NEW_TABLES: dict[str, dict] = {
         "cusip": "security CUSIP, as filed",
         "meeting_date": "meeting date, ISO YYYY-MM-DD", "year": "meeting year",
         "description": "proposal text as filed",
-        "category": "N-PX category_type of the item, as filed", "mgmt_rec": "vote vs management: WITH | AGAINST | MIXED | ''",
+        "category": "N-PX category_type of the item, as filed", "mgmt_rec": "vote vs management, share-weighted like "
+            "`position`: WITH | AGAINST | MIXED (5% or more each way) | '' (the filing does not say)",
         "position": "FOR | AGAINST | ABSTAIN | SPLIT | NONE (share-weighted)",
         "n_lines": "ballot lines folded into the decision", "n_for": "lines FOR",
         "n_against": "lines AGAINST or WITHHOLD", "n_other": "lines ABSTAIN or with another code",
@@ -361,15 +362,16 @@ NEW_TABLES: dict[str, dict] = {
                         "NULL if none, malformed or lines disagree"},
     "pay_decisions": {"_": "DERIVED. One row per management say-on-pay item (N-PX category "
         "SECTION 14A SAY-ON-PAY VOTES) per manager and adviser, rebuilt from `votes` by "
-        "src/glasshouse/engine.py. Not a ledger table. Both kinds are shipped: `approval` "
-        "items are FOR/AGAINST; `frequency` items (1, 2 or 3 years) are NOT for/against, so "
-        "exclude kind = 'frequency' from any opposition count or rate.",
+        "src/glasshouse/engine.py. Not a ledger table. Three kinds are shipped. Count only "
+        "kind = 'approval' (the yearly vote on pay) in an opposition rate: `merger` items are payments "
+        "in a takeover, and `frequency` items (1, 2 or 3 years) are not for/against at all.",
         "pay_id": "engine row id; not stable across rebuilds",
         "institution_id": "→ institutions.id", "issuer_name": "company voted on, as filed",
         "cusip": "security CUSIP, as filed",
         "meeting_date": "meeting date, ISO YYYY-MM-DD", "year": "meeting year",
         "description": "the ballot line as filed",
-        "kind": "approval = a FOR/AGAINST vote on pay; frequency = a say-on-pay frequency "
+        "kind": "approval = the yearly FOR/AGAINST vote on pay; merger = a FOR/AGAINST vote on payments "
+                "in a takeover (golden parachutes), opposed far more often; frequency = a say-on-pay frequency "
                 "item (1/2/3 years), where `position` and n_for/n_against do not mean "
                 "support or opposition: exclude it from opposition counts",
         "position": "FOR | AGAINST (incl. WITHHOLD) | ABSTAIN | SPLIT | NONE (share-weighted); "
@@ -570,10 +572,10 @@ CODE_LISTS_MD = """\
 for one item, folded from its fund lines and weighted by `shares_voted` (by line count where no
 shares were filed):
 
-- `FOR`: FOR carries at least 95% of the FOR plus AGAINST shares.
-- `AGAINST` (includes WITHHOLD): FOR carries 5% or less of the FOR plus AGAINST shares.
-- `SPLIT`: in between: the minority side carries at least 5% of the shares voted, so the manager's own funds voted both ways. The 5% floor exists because funds routinely file a sliver the other way (0.2 to 2.5% of shares at State Street).
-- `ABSTAIN`: no FOR or AGAINST line, at least one ABSTAIN line. ABSTAIN lines do not count toward the 5% floor.
+- `FOR`, `AGAINST` (includes WITHHOLD) or `ABSTAIN`: this answer carries more than 95% of all FOR, AGAINST and
+  ABSTAIN shares together. 289,272 shares abstaining and 127 FOR is an ABSTAIN.
+- `SPLIT`: no answer does; the others together carry 5% or more. The 5% floor exists because funds routinely file
+  a sliver the other way (0.2 to 2.5% of shares at State Street).
 - `NONE`: no FOR, AGAINST, WITHHOLD or ABSTAIN line (only "other" codes, e.g. a frequency vote).
 
 **How SPLIT and NONE are treated in every rate shown in this documentation and the README
@@ -642,7 +644,7 @@ whose policy a document is). Real keys (BIS, BAIS, VPM, TRPA, ...) are defined b
 
 MANIFEST.sha256 covers every file in the bundle except itself (`shasum -a 256 -c MANIFEST.sha256`
 reports damage or change to any other file). To be plain: nothing signs it; there is no signature, and the
-manifest's own hash is not published anywhere else, so it proves the files match the manifest,
+manifest's own hash is in the project's `config/published_releases.yaml`; compare it. Alone it proves the files match the manifest,
 not who made either. Anyone able to alter the files could alter the manifest too.
 """
 
@@ -819,9 +821,8 @@ def _build_release(conn: sqlite3.Connection, root: Path | str | None = None,
     if wrong:
         raise UnlockedPackagesError(
             f"{len(wrong)} installed packages are not the locked versions, e.g. "
-            f"{'; '.join(wrong[:3])}. Build the release in its own environment: python3.12 -m venv "
-            ".venv-release && .venv-release/bin/pip install --require-hashes -r "
-            "requirements/ci.txt && .venv-release/bin/pip install --no-deps --no-build-isolation -e .")
+            f"{'; '.join(wrong[:3])}. Build the release in its own environment: scripts/release_env.sh, "
+            "then .venv-release/bin/glasshouse release")
     if bad := unfit(conn):
         raise UnfitDataError("the data is not fit to publish: " + "; ".join(bad))
     blockers = ledger.promotion_blockers(conn)
