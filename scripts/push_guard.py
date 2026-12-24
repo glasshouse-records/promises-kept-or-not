@@ -4,9 +4,9 @@
     python3 scripts/push_guard.py install     # once per clone; keeps an older hook as pre-push.old
     python3 scripts/push_guard.py check       # what would a push of this branch reveal?
 
-Git calls it before every push. It looks through everything new: file contents (binary files
-too, and what is inside .gz, .zip and Office files), file names, commit messages, authors, tags
-and branch names. It searches for this computer's login and full name, the names and addresses in
+Git calls it before every push. It asks the server what it already has and looks through everything
+else: file contents (binary files too, and what is inside .gz, .zip and Office files; not inside
+pictures and PDFs), file names, commit messages, authors, tags and branch names. It searches for this computer's login and full name, the names and addresses in
 Git's settings for this user, and every line of the private list <git folder>/private-words. A
 full name does not cover the surname alone: add it there, like an old user name. Commits and tags
 must carry the time zone +0000. If anything goes wrong while checking, the push is refused.
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import getpass
 import gzip
+import html
 import io
 import os
 import pwd
@@ -26,6 +27,7 @@ import unicodedata
 import zipfile
 import zlib
 from pathlib import Path
+from urllib.parse import unquote_to_bytes
 
 ZERO = "0" * 40
 UNPACKED_MAX = 300_000_000       # a bigger packed file is refused, not skipped
@@ -44,13 +46,13 @@ def private_words() -> list[str]:
     """Never printed: a refusal names the place, not the word."""
     words = {getpass.getuser(), pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0]}
     for key in ("user.name", "user.email"):
-        got = subprocess.run(["git", "config", "--global", "--get-all", key], capture_output=True,
-                             text=True)
-        words |= set(got.stdout.splitlines())
+        for where in (["--global", "--includes"], []):
+            got = subprocess.run(["git", "config", *where, "--get-all", key], capture_output=True, text=True)
+            words |= set(got.stdout.splitlines())
     extra = git_dir() / "private-words"
     if extra.is_file():
         words |= set(extra.read_text().splitlines())
-    public = {"glasshouse", "root", "runner"}
+    public = {"glasshouse", "records@glasshouse.invalid", "root", "runner"}
     return sorted(w.strip() for w in words
                   if len(w.strip()) >= 3 and w.strip().lower() not in public)
 
@@ -93,6 +95,10 @@ def pattern(words: list[str]) -> tuple[re.Pattern, re.Pattern | None]:
 def layers(body: bytes, depth: int = 3) -> list[bytes]:
     """The object itself and, if it is a packed file, what is inside. A damaged one is only itself."""
     out = [body]
+    if b"%" in body and b"\0" not in body:                      # Jane%20Doe, J%C3%B6rg
+        out.append(unquote_to_bytes(body))
+    if b"&" in body and b"\0" not in body:                      # J&ouml;rg
+        out.append(html.unescape(body.decode("utf-8", "replace")).encode())
     try:
         if body[:2] == b"\x1f\x8b":
             inside = [gzip.GzipFile(fileobj=io.BytesIO(body)).read(UNPACKED_MAX)]
@@ -110,6 +116,17 @@ def layers(body: bytes, depth: int = 3) -> list[bytes]:
     return out + ([y for x in inside for y in layers(x, depth - 1)] if depth else inside)
 
 
+def on_server(remote: str) -> list[str]:
+    """What this very server says it has now. The local origin/* only remember what it once had:
+    after a name was removed there, they would let it through again. No answer: all is checked."""
+    asked = subprocess.run(["git", "ls-remote", remote], capture_output=True, text=True,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}) if remote else None
+    if asked is None or asked.returncode:
+        return []
+    tips = {ln.split()[0] for ln in asked.stdout.splitlines() if ln.strip()}
+    return [t for t in sorted(tips) if not subprocess.run(["git", "cat-file", "-e", t], capture_output=True).returncode]
+
+
 def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") -> list[str]:
     """refs: (name, object id). What a push of them to `remote` would reveal, without quoting it."""
     if not words:
@@ -123,8 +140,7 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
             if private(name.encode())]
     if not tips:
         return out
-    # Only what this very server already has is skipped: another one may be private.
-    known = ["--not", f"--remotes={remote}"] if remote and "/" not in remote else []
+    known = ["--not", *had] if (had := on_server(remote)) else []
     listed = git("rev-list", "--objects", *tips, *known).splitlines()
     ids = [ln.split(b" ", 1)[0] for ln in listed]
     names = {ln.split(b" ", 1)[0]: ln.split(b" ", 1)[1] for ln in listed if b" " in ln}
@@ -150,10 +166,19 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
 
 
 def install() -> None:
-    hook = git_dir() / "hooks" / "pre-push"
+    home = git_dir()
+    hook = Path(git("rev-parse", "--path-format=absolute", "--git-path", "hooks").decode().strip()) / "pre-push"
+    if home not in hook.parents:
+        raise SystemExit("NOT installed: Git's setting core.hooksPath makes this clone ignore its own hooks. "
+                         "Remove it with: git config --unset core.hooksPath (or --global --unset)")
+    # The branch that is checked out may not hold this file (gh-pages does not): then the copy counts.
+    copy = home / "push_guard.py"
+    copy.write_text(Path(__file__).read_text())
     text = ('#!/bin/sh\n# Glasshouse push guard. No guard, no push.\n'
-            'exec python3 "$(git rev-parse --show-toplevel)/scripts/push_guard.py" hook "$1"\n')
-    if hook.is_file() and hook.read_text() != text:
+            'guard="$(git rev-parse --show-toplevel)/scripts/push_guard.py"\n'
+            '[ -f "$guard" ] || guard="$(git rev-parse --path-format=absolute --git-common-dir)/push_guard.py"\n'
+            'exec python3 "$guard" hook "$2"\n')
+    if hook.is_file() and hook.read_text() != text and "Glasshouse push guard" not in hook.read_text():
         hook.replace(hook.with_name("pre-push.old"))
     hook.parent.mkdir(exist_ok=True)
     hook.write_text(text)

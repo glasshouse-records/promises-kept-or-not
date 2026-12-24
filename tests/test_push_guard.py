@@ -100,6 +100,7 @@ def test_a_guard_that_cannot_run_refuses(repo):
     _commit(run)
     assert run("git", "push", "origin", "main").returncode != 0
     (work / "scripts/push_guard.py").unlink()
+    (work / ".git/push_guard.py").unlink()
     _commit(run)
     assert run("git", "push", "origin", "main").returncode != 0
 
@@ -123,7 +124,8 @@ def _zip(text: str) -> bytes:
     FOREIGN.upper().encode(), unicodedata.normalize("NFD", FOREIGN).encode(), FOREIGN.encode("latin-1"),
     b'"J\\u00f6rg Quarzmann"', b"Joerg Quarzmann", b"Jorg.Quarzmann@example.org", "Quarzmann, Jörg".encode(),
     b"Zebrafinch, Quillon", b"signed: Liu", gzip.compress(SECRET.encode()), _zip(SECRET),
-    gzip.compress(_zip(SECRET))])
+    gzip.compress(_zip(SECRET)), b"/Users/Quillon%20Zebrafinch/", b"J%C3%B6rg%20Quarzmann",
+    b"J&ouml;rg Quarzmann"], ids=[f"spelling{n}" for n in range(15)])
 def test_other_spellings_and_packed_files(repo, data):
     work, run, _ = repo
     (work / "notes.bin").write_bytes(data)
@@ -160,3 +162,69 @@ def test_what_the_server_would_receive_is_what_is_checked(repo, tmp_path):
     run("git", "replace", bad, "HEAD", check=True)
     run("git", "reset", "-q", "--hard", bad, check=True)
     assert run("git", "push", "origin", "main").returncode != 0        # a stand-in hides nothing
+
+
+def test_a_name_removed_from_the_server_does_not_come_back(repo):
+    """origin/feature still remembers it here; the server, after the clean-up, does not have it."""
+    work, run, _ = repo
+    run("git", "checkout", "-qb", "feature", check=True)
+    (work / "old.txt").write_text(SECRET)
+    _commit(run)
+    run("git", "push", "--no-verify", "-q", "origin", "feature", check=True)
+    run("git", "--git-dir", "../remote.git", "update-ref", "-d", "refs/heads/feature", check=True)
+    assert "origin/feature" in run("git", "branch", "-r").stdout
+    assert run("git", "push", "origin", "feature").returncode != 0
+
+
+def test_hooks_that_git_ignores_are_not_called_installed(repo, tmp_path):
+    work, run, _ = repo
+    run("git", "config", "core.hooksPath", str(tmp_path / "elsewhere"), check=True)
+    r = run(sys.executable, "scripts/push_guard.py", "install")
+    assert r.returncode != 0 and "NOT installed" in r.stderr
+
+
+def test_names_git_reads_from_an_included_file_count(repo, tmp_path):
+    work, run, env = repo
+    (tmp_path / "home/.gitconfig").write_text("[include]\n path = who\n")
+    (tmp_path / "home/who").write_text("[user]\n name = Wilbur Quagga\n")
+    (work / "a.txt").write_text("by Wilbur Quagga")
+    _commit(run)
+    assert run("git", "push", "origin", "main").returncode != 0
+
+
+def _page(work, extra=""):
+    page = work / "data/_site/explore"
+    page.mkdir(parents=True, exist_ok=True)
+    (page / "index.html").write_text(f"<html>{extra}a page")
+    (page / "x.parquet").write_bytes(b"PAR1")
+    (work / ".gitignore").write_text("data/\n")
+    (work / "scripts/commit_page.sh").write_text((SCRIPT.parent / "commit_page.sh").read_text())
+    return page
+
+
+def test_the_search_page_is_published_without_a_name(repo):
+    """The way described before made a second repository: no guard, the computer's name and zone."""
+    work, run, env = repo
+    page = _page(work)
+    mine = {k: v for k, v in env.items() if not k.startswith("GIT_AUTHOR") and not k.startswith("GIT_COMM")}
+    mine |= {"TZ": "Asia/Kathmandu", "GIT_AUTHOR_NAME": SECRET, "GIT_COMMITTER_EMAIL": "zebrafinch-dev@x.invalid"}
+    r = run("sh", "scripts/commit_page.sh", env=mine)
+    assert r.returncode == 0, r.stderr
+    seen = run("git", "log", "--format=%an %ae %cn %ce %ai", "gh-pages").stdout
+    assert seen.count("\n") == 1 and "ebrafinch" not in seen and "+0000" in seen
+    assert run("git", "ls-tree", "-r", "--name-only", "gh-pages").stdout.split() == ["index.html", "x.parquet"]
+    assert run("git", "push", "--force", "origin", "gh-pages").returncode == 0
+    run("git", "checkout", "-qf", "gh-pages", check=True)              # a branch without the guard's file
+    assert run("git", "push", "origin", "gh-pages:again").returncode == 0
+    (page / "index.html").write_text(f"<html>{SECRET}")
+    run("git", "checkout", "-qf", "main", check=True)
+    _page(work, SECRET)
+    run("sh", "scripts/commit_page.sh", check=True)
+    assert run("git", "push", "--force", "origin", "gh-pages").returncode != 0
+
+
+def test_a_draft_page_is_not_prepared_for_publication(repo):
+    work, run, _ = repo
+    _page(work, '<meta name="robots" content="noindex">')
+    r = run("sh", "scripts/commit_page.sh")
+    assert r.returncode != 0 and "draft" in r.stdout
