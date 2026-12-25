@@ -91,3 +91,15 @@ def test_no_swap_while_a_program_has_the_ledger_open(tmp_path, capsys):
     assert script.main(["--use", str(src)]) == 1 and "open" in capsys.readouterr().out
     c.close()
     assert script.main(["--use", str(src)]) == 0
+
+
+def test_a_disk_that_is_too_full_is_named_before_anything_is_written(tmp_path, capsys, monkeypatch):
+    """2026-12-25: the real ledger has 18 GB and the disk had 13 GB free."""
+    src, c = _ready(tmp_path)
+    (tmp_path / "glasshouse.corrected.db").unlink()
+    size = sum(p.stat().st_size for p in tmp_path.glob("glasshouse.db*"))
+    monkeypatch.setattr(script.shutil, "disk_usage", lambda _: (0, 0, size))      # the copy, and no room to work
+    before = sorted(p.name for p in tmp_path.iterdir())
+    assert script.main([str(src)]) == 1 and "free" in capsys.readouterr().out
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+    c.close()

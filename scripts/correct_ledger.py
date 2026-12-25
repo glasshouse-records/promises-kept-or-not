@@ -14,6 +14,7 @@ Penalties need no step here: publish.py leaves out every row that is not on an o
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -127,6 +128,12 @@ def main(argv: list[str]) -> int:
     # A closed, complete copy, also while a routine is writing to the original.
     for leftover in source.parent.glob("glasshouse.part.db*"):
         leftover.unlink()
+    # The copy, and as much as half of it again while its rows are being changed.
+    need = sum(p.stat().st_size for p in source.parent.glob(f"{source.name}*")) * 3 // 2
+    if (free := shutil.disk_usage(source.parent)[2]) < need:
+        print(f"the disk is too full: this needs {need / 1e9:.0f} GB free, there are {free / 1e9:.0f} GB. "
+              "Nothing was written")
+        return 1
     subprocess.run(["sqlite3", str(source), f".backup '{part}'"], check=True)
     for what, result in correct(part).items():
         print(f"  {what}: {result if not isinstance(result, list) else len(result)}"

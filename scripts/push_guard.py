@@ -7,8 +7,9 @@
 Git calls it before every push. It asks the server what it already has and looks through everything
 else: file contents (binary files too, and what is inside .gz, .zip and Office files; not inside
 pictures, PDFs, parquet and other packings), file names, commit messages, authors, tags and branch names. It searches for this computer's login, full name and own name, the names and addresses in
-Git's settings for this user, and every line of the private list <git folder>/private-words. A
-full name does not cover the surname alone: add it there, like an old user name. Commits and tags
+Git's settings for this user, and every line of the private list <git folder>/private-words: add old
+user names there, and the first name or surname alone, unless it is a common word or part of company
+names (it would then stop every push; `check` shows that). Commits and tags
 must carry the time zone +0000 and no signature: a signing key names its owner. If anything goes wrong while checking, the push is refused.
 """
 
@@ -218,8 +219,9 @@ def install() -> None:
     hook.write_text(HOOK)
     hook.chmod(0o755)
     print(f"installed. {len(private_words())} private words known on this computer. A full name does not cover "
-          f"the surname alone: write it, and any old user name, into {home / 'private-words'}, one per line "
-          "(3 letters or more)")
+          f"its parts alone: write any old user name, and a first name or surname that is rare, into "
+          f"{home / 'private-words'}, one per line (3 letters or more). Then run `check`: a name that also "
+          "occurs in company names stops every push, leave it out")
 
 
 def main(argv: list[str]) -> int:
