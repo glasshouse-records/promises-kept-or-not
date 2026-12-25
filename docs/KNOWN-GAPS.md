@@ -14,6 +14,8 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 - A policy version is dated by when it was demonstrably public. Editions between two captures
   can be missing. Texts printed in a fund's SAI are often dated later than the manager's own
   website edition.
+- Vanguard's website has refused this project's program (error 403) at both of its US policy pages on
+  every attempt since 2026-12-21. The last capture is of 2026-12-18; a later change would not be seen here.
 - The 2022-23 voting year comes from text and HTML filings (`legacy_format` set). It has no
   share counts and is incomplete.
 
