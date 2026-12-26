@@ -15,7 +15,7 @@ votes, texts and dates. It makes no claim about why anyone voted or wrote anythi
 Latest published version: 2026-12-05,
 [doi:10.5281/zenodo.25390585](https://doi.org/10.5281/zenodo.25390585)
 (all versions: [10.5281/zenodo.24321606](https://doi.org/10.5281/zenodo.24321606)).
-Browser explorer: <https://glasshouse-records.github.io/promises-kept-or-not/>.
+Browser explorer: offline since 2026-12-26, until a corrected version is published.
 Code: <https://github.com/glasshouse-records/promises-kept-or-not>.
 
 The project was built with AI agents. The votes, dates, texts and amounts in the dataset are read

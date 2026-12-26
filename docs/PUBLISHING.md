@@ -116,7 +116,8 @@ checklist.
    build refuses a dated release that `CITATION.cff` does not name):
    `PYTHONPATH=src .venv/bin/python -m glasshouse.explorer --release data/releases/v<DATE> --out data/_site/explore`
    (`--draft` to look at a version before it is published; the page then says so),
-   check it in a browser, then run `sh scripts/commit_page.sh`. It makes the single commit of the
+   check it in a browser, then run `sh scripts/commit_page.sh`. (The page was unpublished on 2026-12-26;
+   pushing `gh-pages` puts it online again, so push only a corrected version.) It makes the single commit of the
    local branch `gh-pages`, without your name or time zone, and prints the push command for you.
    Never make a git repository inside `data/_site/explore`: it would bypass the push guard.
    The build downloads DuckDB-WASM's npm tarball once (cached in `data/cache/vendor/`)
