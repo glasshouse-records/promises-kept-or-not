@@ -59,7 +59,8 @@ up to 50 GB per record. This is the canonical path for a citable dataset.
    states the time zone and user number of your computer. Upload it with MANIFEST.sha256 beside it.
 3. Metadata: **Upload type** = Dataset, **License** = CC-BY-4.0. Copy the
    title/description/keywords from `.zenodo.json`.
-4. **Publish.** Zenodo issues a DOI immediately. Use the *concept DOI* (the
+4. Under **Visibility**, set the files to **Public**: the versions before the first corrected one are
+   restricted, and a new version may take that over. Then **Publish.** Zenodo issues a DOI immediately. Use the *concept DOI* (the
    "all versions" one) when you cite — later releases become new versions under it.
 5. Put the DOI in `README.md` (the "Cite it" section) and in future releases'
    `README.md` template (`src/glasshouse/release.py:_readme`).

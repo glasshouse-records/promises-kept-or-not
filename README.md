@@ -9,8 +9,8 @@ votes, texts and dates. It makes no claim about why anyone voted or wrote anythi
 > **Read this before using a published version.** Every version up to and including 2026-12-05
 > contains known errors: most of `enforcement_actions` is withdrawn (some entries were false),
 > some shareholder proposals are counted for the wrong side of a theme, and a few filings were
-> read wrongly. [docs/CORRECTIONS.md](docs/CORRECTIONS.md) lists each one with its size. No
-> corrected version has been published yet.
+> read wrongly. [docs/CORRECTIONS.md](docs/CORRECTIONS.md) lists each one with its size. Their files were
+> closed to downloads on Zenodo on 2026-12-26. No corrected version has been published yet.
 
 Latest published version: 2026-12-05,
 [doi:10.5281/zenodo.25390585](https://doi.org/10.5281/zenodo.25390585)
@@ -71,7 +71,7 @@ company runs. Never sum `shares_voted` without `is_duplicate = 0` (the release
 
 ## Quickstart A: the release bundle (about ten minutes)
 
-No network needed once you hold the bundle. Download it from Zenodo
+These steps are for whoever holds a bundle; downloads are closed until a corrected version is out. From Zenodo
 ([doi:10.5281/zenodo.25390585](https://doi.org/10.5281/zenodo.25390585), release 2026-12-05). Nothing
 here assumes any library is installed. Check the files with the shell alone:
 
