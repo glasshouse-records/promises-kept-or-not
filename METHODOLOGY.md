@@ -257,6 +257,15 @@ or deprecation notice). The 2026-11-20 capture stays in the ledger, and the poli
 continues to be archived through `jennison-proxy-voting-policy-as-printed-in-sai`
 (Prudential Jennison Blend Fund SAI). Re-check pgim.com if a sanctioned path appears.
 
+Vanguard (probed 2026-12-28): corporate.vanguard.com has answered this program with
+403 at both US policy PDFs (VPM and VCM) on every attempt since 2026-12-21; the last
+capture is of 2026-12-18. On 2026-12-28 its home page, robots.txt, both policy
+landing pages and a fund list answered 403 too, so the refusal is not about one
+file. It is a block, not proof that a document moved or was withdrawn. Glasshouse
+does not change its identification to get in, so both labels are marked blocked
+and no later website edition is captured while the refusal lasts. Vanguard's fund
+SAIs on EDGAR print both policies; they are not yet read as versions.
+
 MFS (added 2026-11-18): mfs.com answers requests that identify themselves
 honestly (200 on the home page and on the policy page; probed 2026-11-18), so it
 is not a blocked source. The policy page itself links no PDF in its markup; the

@@ -16,6 +16,7 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
   website edition.
 - Vanguard's website has refused this project's program (error 403) at both of its US policy pages on
   every attempt since 2026-12-21. The last capture is of 2026-12-18; a later change would not be seen here.
+  Vanguard's fund SAIs on EDGAR print both policies, but they are not read as versions yet.
 - The 2022-23 voting year comes from text and HTML filings (`legacy_format` set). It has no
   share counts and is incomplete.
 

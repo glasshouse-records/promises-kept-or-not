@@ -564,6 +564,7 @@ institutions:
         # launched on 2026-01-12.
         adviser_key: "VPM"
         adviser_key_history: [{key: VANGUARD, until: "2026-01-11"}, {key: VPM, from: "2026-01-12"}]
+        access: {status: blocked, reason: "corporate.vanguard.com answers honest clients with 403 on every address tried, robots.txt included; no 404 or deprecation notice; documented in METHODOLOGY, never evaded", checked: "2026-12-28"}
         # Earlier addresses of the unified Vanguard Group policy (verified by
         # title and text in the Wayback captures 2023-01-28, 2024-03-03 and
         # 2025-02-09: "Proxy voting policy for U.S. portfolio companies",
@@ -586,6 +587,7 @@ institutions:
         adviser: "Vanguard Capital Management, LLC (VCM)"
         adviser_key: "VCM"
         adviser_key_history: [{key: VCM, from: "2026-01-12"}]
+        access: {status: blocked, reason: "corporate.vanguard.com answers honest clients with 403 on every address tried, robots.txt included; no 404 or deprecation notice; documented in METHODOLOGY, never evaded", checked: "2026-12-28"}
     country: "USA"
     type: "asset_manager"
     aum_usd_tr: 8.7
