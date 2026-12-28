@@ -58,7 +58,8 @@ up to 50 GB per record. This is the canonical path for a citable dataset.
    `TZ=UTC zip -qrX glasshouse-v<DATE>.zip v<DATE> -x '*.DS_Store'`. Without `TZ=UTC` and `-X` the zip
    states the time zone and user number of your computer. Upload it with MANIFEST.sha256 beside it.
 3. Metadata: **Upload type** = Dataset, **License** = CC-BY-4.0. Copy the
-   title/description/keywords from `.zenodo.json`.
+   title/description/keywords from `.zenodo.json`. A new version takes over the text of the one before,
+   and since 2026-12-28 that text says "Withdrawn. Do not use this version": replace it.
 4. Under **Visibility**, set the files to **Public**: the versions before the first corrected one are
    restricted, and a new version may take that over. Then **Publish.** Zenodo issues a DOI immediately. Use the *concept DOI* (the
    "all versions" one) when you cite — later releases become new versions under it.
