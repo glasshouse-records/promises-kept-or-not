@@ -193,6 +193,7 @@ DATA_DICTIONARY: dict[str, dict] = {
 # Coverage bounds are PUBLISHED — they tell a consumer the dataset's real
 # boundaries. Sorted as stored they were off by six months.
 _ISO = iso_meeting_date("v.meeting_date")
+_DAY = "iso GLOB '[12][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]' AND substr(iso,6,2) BETWEEN '01' AND '12'"
 
 
 # The kinds of vote a shipped line can be, in display order. Computed from the
@@ -217,15 +218,34 @@ def _kinds_note(kinds: list[str]) -> str:
     return "shipped vote kinds: " + ", ".join(names)
 
 
-def coverage_vote_sql() -> tuple[str, str]:
-    """The two per-institution vote queries of `coverage` (parameter: institution id).
+def _other_firms_sql(iid: str, shared: dict | None) -> tuple[str, list]:
+    """(condition, parameters) that leaves out the lines other firms' funds cast in the trusts
+    `iid` shares with them (engine.shared_trusts; the same rule as engine.foreign_fund)."""
+    sql, params = "", []
+    for (inst, cik), own in sorted((shared or {}).items()):
+        if inst != iid:
+            continue
+        sql += (" AND NOT (accession IN (SELECT accession FROM filings WHERE institution_id = ? "
+                "AND LTRIM(TRIM(cik), '0') = ?) AND IFNULL(vote_series,'') NOT IN "
+                f"({','.join('?' * len(own))}))")
+        params += [iid, cik, *sorted(own)]
+    return sql, params
+
+
+def coverage_vote_sql(others: str = "") -> tuple[str, str]:
+    """The two per-institution vote queries of `coverage` (parameters: institution id, then
+    those of `others`, the condition from `_other_firms_sql`).
     The institution's votes are reached through its filings' accessions, so SQLite
     uses the votes.accession index; joining filings to a subquery over all shipped
     votes scanned all 26M lines twice per institution (2026-11-20, >2 h)."""
     shipped = (f"(SELECT * FROM votes {PUBLIC_TABLES['votes']} AND accession IN "
-               f"(SELECT accession FROM filings WHERE institution_id = ?))")
-    return (f"SELECT COUNT(DISTINCT acc) n, MIN(iso) lo, MAX(iso) hi, COUNT(*) rows "
-            f"FROM (SELECT v.accession AS acc, {_ISO} AS iso FROM {shipped} v)",
+               f"(SELECT accession FROM filings WHERE institution_id = ?){others})")
+    # Only readable days bound the range: one undated line made MIN '' and emptied it. Lines are
+    # grouped first, so that a date is read once and not once per line.
+    return (f"SELECT COUNT(DISTINCT acc) n, MIN(iso) FILTER (WHERE {_DAY}) lo, "
+            f"MAX(iso) FILTER (WHERE {_DAY}) hi, SUM(c) rows FROM (SELECT v.acc, v.c, {_ISO} AS iso "
+            f"FROM (SELECT accession AS acc, meeting_date, COUNT(*) AS c FROM {shipped} "
+            f"GROUP BY accession, meeting_date) v)",
             f"SELECT {_KIND_SQL} k, COUNT(*) n FROM {shipped} v GROUP BY k")
 
 
@@ -239,16 +259,18 @@ def _versions_per_label(conn: sqlite3.Connection, where: str, params: tuple) -> 
                for lb in labels)
 
 
-def coverage(conn: sqlite3.Connection) -> list[dict]:
-    """Honest per-institution coverage of the rows that SHIP. Every vote figure
+def coverage(conn: sqlite3.Connection, shared: dict | None = None) -> list[dict]:
+    """Honest per-institution coverage of the rows that SHIP. `shared` (engine.shared_trusts)
+    names the trusts whose other funds are not the institution's. Every vote figure
     is computed over publish.PUBLIC_TABLES['votes'] (the very filter the release
     applies), so it equals the row count of the emitted votes file. Counting the
     raw ledger published 3,809,093 BlackRock lines beside 3,669,405 shipped."""
     rows = []
-    npx_sql, kind_sql = coverage_vote_sql()
     for inst in conn.execute("SELECT id, display_name FROM institutions ORDER BY id"):
-        npx = conn.execute(npx_sql, (inst["id"],)).fetchone()
-        by_kind = {r["k"]: r["n"] for r in conn.execute(kind_sql, (inst["id"],))}
+        others, own = _other_firms_sql(inst["id"], shared)
+        npx_sql, kind_sql = coverage_vote_sql(others)
+        npx = conn.execute(npx_sql, (inst["id"], *own)).fetchone()
+        by_kind = {r["k"]: r["n"] for r in conn.execute(kind_sql, (inst["id"], *own))}
         kinds = [k for k in _KINDS if by_kind.get(k)]
         hold = conn.execute(
             "SELECT COUNT(*) FROM holdings h JOIN filings f ON f.accession=h.accession "
@@ -270,7 +292,7 @@ def coverage(conn: sqlite3.Connection) -> list[dict]:
         if not (npx["n"] or hold or docs):
             continue  # registered but not yet ingested — omit from coverage
         rows.append({
-            "institution": inst["display_name"],
+            "institution_id": inst["id"], "institution": inst["display_name"],
             "npx_filings": npx["n"] or 0, "votes": npx["rows"] or 0,
             "vote_dates": f"{npx['lo']} → {npx['hi']}" if npx["lo"] else "—",
             "vote_kinds": kinds, "vote_kinds_note": _kinds_note(kinds),
@@ -286,8 +308,7 @@ UNREADABLE_DATE_EXAMPLES = ("30/07/2023", "02/30/2024")
 # A meeting date that is not ISO with a real month after normalisation (as filed: YYYYMMDD,
 # day-first, impossible months) is counted under one label, never cut into a fake season.
 _SEASON_SQL = ("CASE WHEN iso IS NULL OR iso = '' THEN 'undated' "
-               "WHEN NOT (iso GLOB '[12][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]' "
-               "AND substr(iso,6,2) BETWEEN '01' AND '12') "
+               f"WHEN NOT ({_DAY}) "
                f"THEN '{UNREADABLE_DATE_SEASON}' "
                "WHEN substr(iso,6,2) >= '07' THEN substr(iso,1,4) || '-' || "
                "substr(CAST(substr(iso,1,4) + 1 AS TEXT),3,2) "
@@ -418,9 +439,12 @@ def build_datapackage(conn: sqlite3.Connection) -> dict:
     }
 
 
-def build_datasheet(conn: sqlite3.Connection) -> str:
+def build_datasheet(conn: sqlite3.Connection, shared: dict | None = None,
+                    cov: list[dict] | None = None) -> str:
     pkg = build_datapackage(conn)
-    cov = coverage(conn)
+    cov = coverage(conn, shared) if cov is None else cov
+    others = (sum(r["rowCount"] for r in pkg["resources"] if r["name"] == "votes")
+              - sum(r["votes"] for r in cov))
     lines = [
         "# Glasshouse evidence dataset — datasheet", "",
         f"Version {pkg['version']} · generated {pkg['created']} · commit {pkg['git_commit']}"
@@ -439,6 +463,9 @@ def build_datasheet(conn: sqlite3.Connection) -> str:
           for r in cov],
         "", "_Institutions in the registry but not yet ingested are omitted — "
         "absence here means no data, not a clean record._", "",
+        *([f"{others:,} vote lines belong to funds of other firms that share a trust with one of these "
+           "institutions. They are in `votes` without an `institution_id` and are counted in no row above.",
+           ""] if others else []),
         "## Coverage by N-PX season",
         "", "A season runs for meetings from 1 July to 30 June (2022-23 = 2022-07-01 to "
         "2023-06-30). `legacy lines` are 2022-23 text-filing lines read by two agreeing parsers "

@@ -66,6 +66,10 @@ Morgan Stanley 77, GQG 71, First Trust 69.
 Funds of other firms share a trust with that manager's funds and are filed in one report. GQG
 5,266 (of its 5,787 decisions), Wellington 937, Parametric 242. The rows say `adviser_key` =
 `unlabelled`; whoever grouped by `institution_id` alone got a wrong record for these three.
+The same funds stand under these names in the other tables: `votes` GQG 257,246 of 275,861 lines, Wellington
+85,406 of 276,056, Parametric 33,569 of 178,340; `director_decisions` 88,102, 19,077 and 2,724;
+`pay_decisions` 9,121, 954 and 94. The coverage list (`DATASHEET.md`, `COVERAGE.json`) gives the
+three totals as if they were these managers' own, and no date range for GQG.
 
 **WisdomTree: 7,582 shareholder decisions without a warning.** WisdomTree Asset Management casts none of these
 votes itself; its funds' sub-advisers do. The rows had an empty `adviser_key` and now say `EXTERNAL`.

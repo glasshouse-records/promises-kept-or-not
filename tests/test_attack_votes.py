@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from glasshouse import engine, http, ledger, release
+from glasshouse import dataset, engine, http, ledger, release
 from glasshouse.ingest import npx
 from glasshouse.ingest.edgar import Filing
 
@@ -404,3 +404,32 @@ def test_the_duplicate_check_never_reads_all_votes_for_one_filing(w):
     for q in asked:
         plan = [r[3] for r in w.c.execute("EXPLAIN QUERY PLAN " + q)]
         assert not [step for step in plan if step.startswith(("SCAN v", "SCAN votes"))], q
+
+
+def test_the_coverage_list_leaves_out_other_firms_funds_and_undated_lines(w):
+    """The draft of 2026-12-29 listed 275,790 votes for GQG; its votes file held 18,615. And one
+    undated line of another firm's fund emptied the whole date range."""
+    w.filing("O")
+    w.vote("O", "FOR", fund="S000000001")
+    w.vote("O", "FOR", fund="S000000001", day="", cusip="33333AAA3")
+    w.vote("O", "FOR", fund="S000000001", day="30/07/2099", cusip="44444AAA4")
+    w.vote("O", "AGAINST", fund="S000000002", cusip="22222AAA2", name="Other")
+    w.filing("P")                                # holds nothing but another firm's fund
+    w.vote("P", "AGAINST", fund=None, cusip="22222AAA2", name="Other")
+    reg = _registry(series_adviser={"S000000001": [{"key": "M", "from": "2020-01-01"}]}, shared_trust=True)
+    shared = engine.shared_trusts(reg)
+    row = dataset.coverage(w.c, shared)[0]
+    assert (row["votes"], row["npx_filings"]) == (3, 1)
+    assert row["votes_by_kind"] == {"shareholder_proposals": 3}
+    assert row["vote_dates"] == "2026-05-27 → 2026-05-27"
+    assert "| 3 | 2026-05-27 → 2026-05-27 |" in (sheet := dataset.build_datasheet(w.c, shared))
+    assert "2 vote lines belong to funds of other firms" in sheet
+
+
+def test_a_release_whose_coverage_list_disagrees_with_its_votes_is_refused():
+    rows = [{"institution_id": "m", "votes": 4}, {"institution_id": "n", "votes": 0}]
+    release.check_coverage(rows, {"m": 4, None: 7})
+    with pytest.raises(release.UnfitDataError, match="m: 4 listed, 3 in the file"):
+        release.check_coverage(rows, {"m": 3, None: 7})
+    with pytest.raises(release.UnfitDataError, match="x: 0 listed, 1 in the file"):
+        release.check_coverage(rows, {"m": 4, "x": 1})

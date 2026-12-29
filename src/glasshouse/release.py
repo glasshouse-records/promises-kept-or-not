@@ -31,6 +31,7 @@ import json
 import re
 import shutil
 import sqlite3
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -445,6 +446,7 @@ def votes_rows(conn: sqlite3.Connection, cols: list[str], where: str, rules: dic
 
     def fn():
         cache: dict[tuple, str | None] = {}
+        fn.shipped = Counter()          # lines per institution, for check_coverage
         for r in conn.execute(
                 f"SELECT {sel}, f.institution_id AS _iid, f.cik AS _cik, {iso} AS _md "
                 f"FROM votes v LEFT JOIN filings f ON f.accession = v.accession {where}"):
@@ -459,8 +461,20 @@ def votes_rows(conn: sqlite3.Connection, cols: list[str], where: str, rules: dic
                         rules.get(iid, {}).get(engine._norm_cik(r["_cik"])),
                         r["vote_series"], r["_md"]) or engine.UNLABELLED
                 adv = cache[k]
+            fn.shipped[iid] += 1
             yield tuple(r[c] for c in cols) + (iid, adv)
     return fn
+
+
+def check_coverage(coverage: list[dict], shipped: dict) -> None:
+    """Refuse a bundle whose coverage list says anything else than its votes file: a draft
+    listed 275,790 votes for GQG where the file held 18,615 (2026-12-29)."""
+    listed = {r["institution_id"]: r["votes"] for r in coverage}
+    wrong = [f"{i}: {listed.get(i, 0):,} listed, {shipped.get(i, 0):,} in the file"
+             for i in sorted(listed.keys() | {i for i in shipped if i})
+             if listed.get(i, 0) != shipped.get(i, 0)]
+    if wrong:
+        raise UnfitDataError("the coverage list disagrees with the votes file: " + "; ".join(wrong[:5]))
 
 
 def voting_advisers_rows(institutions: dict) -> tuple[list[tuple], int]:
@@ -900,9 +914,9 @@ def _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived, max_
         if table == "votes":     # shipped with institution_id + adviser_key (see votes_rows)
             cols = publish.public_columns(conn, "votes")
             rows = conn.execute(f"SELECT COUNT(*) FROM votes {where}").fetchone()[0]
-            csv_name, pq_name = _emit_rows(
-                "votes", cols + VOTES_ADDED_COLS, votes_rows(conn, cols, where, *adv_ctx),
-                rows, facts, with_parquet)
+            votes = votes_rows(conn, cols, where, *adv_ctx)
+            csv_name, pq_name = _emit_rows("votes", cols + VOTES_ADDED_COLS, votes, rows, facts,
+                                           with_parquet)
         else:
             csv_name, rows = _emit_csv(conn, table, where, facts)
             pq_name = _emit_parquet(conn, table, where, facts) if with_parquet else None
@@ -978,10 +992,12 @@ def _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived, max_
         res["sha256"] = _sha256(d / t["csv"])
         res["bytes"] = (d / t["csv"]).stat().st_size
     (d / "datapackage.json").write_text(json.dumps(pkg, indent=2))
+    cov = dataset.coverage(conn, adv_ctx[2])
+    check_coverage(cov, votes.shipped)
     (d / "DATASHEET.md").write_text(_derived_extra(
-        pkg, dataset.build_datasheet(conn),
+        pkg, dataset.build_datasheet(conn, adv_ctx[2], cov),
         {"omitted": omitted, "derived": not no_derived, "ledger_max_vote_id": max_vote_id}))
-    (d / "COVERAGE.json").write_text(json.dumps(dataset.coverage(conn), indent=2))
+    (d / "COVERAGE.json").write_text(json.dumps(cov, indent=2))
 
     # SQLite convenience view (same disclosure boundary) for Datasette/browsing —
     # opt-in, because it duplicates the facts and ~doubles the bundle.
