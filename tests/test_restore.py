@@ -205,3 +205,27 @@ def test_a_ledger_that_holds_only_a_persons_decisions_is_not_overwritten(bundle,
     c.close()
     with pytest.raises(restore.RestoreError, match="capture_attempts"):
         restore.restore(d, dest)
+
+
+def test_loading_the_votes_does_not_need_the_space_twice(tmp_path, monkeypatch):
+    """The whole table in one transaction made SQLite's write-ahead file as large as the ledger
+    (16 GB more, found 2026-12-29 when a restore would have filled the disk)."""
+    pa = pytest.importorskip("pyarrow")
+    import pyarrow.parquet as pq
+    n = 60_000
+    (tmp_path / "facts").mkdir()
+    pq.write_table(pa.table({
+        "accession": ["ACC-1"] * n, "issuer_name": [f"COMPANY {i}" for i in range(n)],
+        "meeting_date": ["2025-05-01"] * n,
+        "vote_description": [f"{i} " + "ELECT A DIRECTOR " * 12 for i in range(n)],
+        "how_voted": ["FOR"] * n}), tmp_path / "facts" / "votes.parquet")
+    db = tmp_path / "x.db"
+    conn = ledger.connect(db)
+    conn.execute("INSERT INTO filings (accession, cik, form_type, source_url, retrieval_date) "
+                 "VALUES ('ACC-1','1','N-PX','https://e','2026-06-11')")
+    conn.commit()
+    monkeypatch.setattr(restore, "BATCH", 5_000)
+    assert restore._load_table(conn, tmp_path, "votes") == n
+    wal = (tmp_path / "x.db-wal").stat().st_size        # never shrinks, so this is its peak
+    conn.close()
+    assert wal < db.stat().st_size / 2, f"{wal:,} bytes beside {db.stat().st_size:,}"

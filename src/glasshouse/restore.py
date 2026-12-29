@@ -134,6 +134,7 @@ def _load_table(conn, bundle: Path, table: str) -> int:
         data = batch.to_pydict()
         conn.executemany(sql, [tuple(row) + extra
                                for row in zip(*(data[c] for c in cols), strict=True)])
+        conn.commit()      # one transaction for all votes would need the ledger's size again
         n += batch.num_rows
     return n
 
