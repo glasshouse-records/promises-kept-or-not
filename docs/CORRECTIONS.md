@@ -74,13 +74,16 @@ votes itself; its funds' sub-advisers do. The rows had an empty `adviser_key` an
 proposals that ask to *undo* climate or human-rights commitments (433 of them AGAINST) and were
 counted as votes on proposals in favour. 1,846 are on proposals whose title does not show the direction
 (1,763 AGAINST). Both are now set apart (`oppositional`). In the other direction, 181
-decisions on "alternative emissions reporting" had been set apart and are counted again. With this and
-the removed votes of other firms, support rates moved by up to 19 percentage points, most where a manager
-has few such votes; 39 of 91 climate rates moved by more than 2 points,
-38 of them upwards: **on climate the published files show most managers as less supportive than their votes were.**
+decisions on "alternative emissions reporting" had been set apart and are counted again. On climate, 33 of
+97 support rates (one per manager and adviser, with at least 10 votes for or against in v2026-12-05) move by
+more than 2 points, all upwards. If the items of unclear direction stay counted, only 10 move that far; the
+others move because such items are now left out. That rule is cautious and can also leave out a
+real request (`METHODOLOGY.md`), so those old rates were uncertain, not proven wrong. The largest move outside
+`board-diversity` is 19 points (`human-rights`, Domini, 31 votes).
 
 **Themes: 2,390 decisions did not belong to their theme**: 2,082 to `board-diversity`, 308 to
-`human-rights`. 422 were missing from `board-diversity`.
+`human-rights`. 422 were missing from `board-diversity`. Rates on `board-diversity` in v2026-12-05 should
+not be used: 38 of 42 move by more than 2 points, by up to 64, and most now rest on few votes.
 
 **`position` of 405 decisions.** 57 abstentions were shown as something else, the others stood on the wrong
 side of the 5% rule.
