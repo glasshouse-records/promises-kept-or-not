@@ -24,7 +24,7 @@ penalty. An entry is not a penalty unless its text says so.
 
 - **Federal Reserve enforcement actions** (the Board's own CSV). Rows that name a person, or
   that may name one, are left out. A list with changed columns or a cut-off row is refused. An order
-  that has ended says so. The Board's list has no column for amounts, so `penalty_usd` is 0 in all of them. Notices that only announce a proceeding are left out.
+  that has ended says so. The Board's list has no column for amounts, so `penalty_usd` is empty in all of them; an amount the list names stands in `description`. Notices that only announce a proceeding are left out.
 - **EPA's enforcement database** (ECHO bulk file), for the companies in `fossil.py`: the
   defendant's name must equal the company's, the case must be concluded with a penalty. Known
   namesakes are left out (`_LISTED_SINCE` in `epa_echo.py`). With several defendants the amount is the case's. Subsidiaries

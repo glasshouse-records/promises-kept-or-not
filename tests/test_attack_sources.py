@@ -61,7 +61,7 @@ def test_a_person_in_the_bank_column_is_not_recorded(monkeypatch):
 def test_the_lists_asides_about_people_are_not_repeated(monkeypatch):
     a, = _fed(monkeypatch, '01/02/2020,,,,First Bank,"Civil Money Penalty $2,000 (collectively with '
                            'Edwin L. Example)",/x.htm,See also John Smith\n')
-    assert a.description == "Civil Money Penalty $2,000."
+    assert a.description == "Civil Money Penalty $2,000. The sum was assessed on several parties together."
 
 
 @pytest.mark.parametrize("column", ["Termination Date", "Action", "Effective Date", "URL", "Individual"])
@@ -713,3 +713,17 @@ def test_a_refused_pdf_is_kept_and_can_be_accepted(conn, monkeypatch):
 def test_a_backup_without_its_destination_says_so(tmp_path):
     data = _data(tmp_path)
     assert _backup(data, "").returncode != 0
+
+
+def test_a_shared_fine_says_so_and_two_orders_of_one_day_stay_two(monkeypatch):
+    """DLG Financial paid $600,000 "collectively with" a person; JPMorgan got two orders on 2013-01-14,
+    announced on one page and ended half a year apart. Both lost that on the way."""
+    got = _fed(monkeypatch, '1995-01-18,,,,"DLG Financial Corporation, TX","Civil Money Penalty $600,000 '
+                            '(collectively with Jane Roe)",DNE,\n'
+                            '2013-01-14,2019-06-06,,,Example Bank,Cease and Desist Order,/x.htm,\n'
+                            '2013-01-14,2019-12-05,,,Example Bank,Cease and Desist Order,/x.htm,\n'
+                            '2013-01-14,2019-12-05,,,Example Bank,Cease and Desist Order,/x.htm,\n')
+    assert "several parties together" in got[0].description and "Roe" not in got[0].description
+    assert {a.penalty_usd for a in got} == {None}              # an amount that is not stated is not 0
+    assert [a.description[:21] for a in got[1:]] == ["Terminated 2019-06-06", "Terminated 2019-12-05"]
+    assert len({a.primary_ref for a in got}) == 3

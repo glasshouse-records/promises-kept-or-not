@@ -686,7 +686,7 @@ class EnforcementAction:
     resolution_type: str
     source_url: str
     action_date: str = ""
-    penalty_usd: int = 0
+    penalty_usd: int | None = 0                 # None: the source names no amount of its own
     primary_ref: str = ""
     description: str = ""
     retrieval_date: str = ""

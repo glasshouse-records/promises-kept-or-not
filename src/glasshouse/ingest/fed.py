@@ -59,6 +59,10 @@ _ACTION = re.compile(
     r"|Civil Money Penalty(?:,? *\$?[\d.,]*\d(?: million)?(?: & \$[\d,]*\d)*)?", re.IGNORECASE)
 
 
+# "Civil Money Penalty $600,000 (collectively with ...)": the sum is not this organisation's alone.
+_SHARED = re.compile(r"\b(?:collectively|jointly)\b", re.IGNORECASE)
+
+
 def may_be_a_person(name: str) -> bool:
     own, _, rest = name.partition(",")
     form = _LEGAL_FORM.match(rest)
@@ -103,13 +107,18 @@ def fetch() -> list[EnforcementAction]:
         if row["Termination Date"] and not ended:
             raise http.SourceError(f"Federal Reserve list: unreadable termination date in row {n}")
         link, ref = _link(row["URL"]), f"FRB {action} {day}"
-        if (name, day, ref) in actions and actions[(name, day, ref)].source_url != link:
+        said = (f"Terminated {ended} according to the same list. " if ended else "") + action + "." + (
+            " The sum was assessed on several parties together." if _SHARED.search(row["Action"]) else "")
+        if (same := actions.get((name, day, ref))) and same.source_url != link:
             ref += f" {link.rsplit('/', 1)[-1]}"           # two orders of one day
+        first, k = ref, 1
+        while (same := actions.get((name, day, ref))) and same.description != said:
+            k += 1                                         # ... announced on one page (JPMorgan, 2013-01-14)
+            ref = f"{first} ({k})"
         actions[(name, day, ref)] = EnforcementAction(
             agency=AGENCY, company_name=name, action_date=day,
             resolution_type="administrative_action", primary_ref=ref,
-            description=(f"Terminated {ended} according to the same list. " if ended else "")
-            + action + ".", source_url=link, retrieval_date=today)
+            penalty_usd=None, description=said, source_url=link, retrieval_date=today)
     logger.info("Federal Reserve: %d enforcement actions", len(actions))
     return list(actions.values())
 

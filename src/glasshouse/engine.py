@@ -1356,7 +1356,8 @@ def source_state(led: sqlite3.Connection) -> str:
             "SELECT how_voted, is_duplicate, legacy_format, COUNT(*), SUM(id), "
             "SUM(CAST(COALESCE(shares_voted, 0) AS INTEGER)) FROM votes GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
             "SELECT accession, institution_id, period_of_report, report_type FROM filings ORDER BY 1",
-            "SELECT id, institution_id, doc_label, text_sha256 FROM commitments WHERE superseded = 0 ORDER BY 1"):
+            "SELECT id, institution_id, doc_label, text_sha256, wayback_timestamp, public_by, retrieval_date, "
+            "doc_created_at FROM commitments WHERE superseded = 0 ORDER BY 1"):
         for row in led.execute(sql):
             h.update(repr(tuple(row)).encode())
     h.update(rules_sha().encode())

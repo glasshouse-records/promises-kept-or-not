@@ -135,9 +135,9 @@ DATA_DICTIONARY: dict[str, dict] = {
         "resolution_type": "administrative_action | civil_violation (neither is a criminal "
                            "conviction)",
         "penalty_usd": "penalty in US dollars where the EPA list states one; for cases with "
-                       "several defendants it is the case total, as `description` says. 0 in "
-                       "every Federal Reserve row: that list has no column for amounts, and most of "
-                       "its actions carry no fine",
+                       "several defendants it is the case total, as `description` says. Empty "
+                       "in every Federal Reserve row: that list has no column for amounts; where it names "
+                       "one, it stands in `description`",
         "primary_ref": "EPA case number; for the Federal Reserve, action type and date",
         "description": "wording from the source; says when a Federal Reserve order was "
                        "terminated",
