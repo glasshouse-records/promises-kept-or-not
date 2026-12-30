@@ -58,13 +58,14 @@ and AGAINST one report on lobbying at Norfolk Southern; the FOR was 590 of 1.5 m
 less than 5% of the shares a manager voted at the meeting is now left out.
 
 **Two shares counted as two million.** Twelve filings of 2024 lost the decimal point in batches of about 500 lines: 3458.000000
-became 3458000000. In 8,032 lines of `votes` the share count is therefore a million times too large, and the few shares in such a
-line outvoted all others. 175 decisions were wrong because of it, 174 of New York Life (150 on directors, 18 on shareholder
-proposals, 6 on pay) and one of Capital Group (pay at Adobe, 2024-04-17). 31 said FOR and are AGAINST, all of New York Life's IndexIQ
-funds (`INDEXIQ`): for example eight directors of Cummins (2024-05-14), five of Cadence Design Systems (2024-05-02) and the pay vote
-at Avangrid (2023-07-18). The other 144 said FOR (110) or AGAINST (34) and are `SPLIT`. The decisions are now weighted with the
-counts as they were meant, and all 175 were recalculated from the original filings. `votes` still shows the counts as filed; the filings
-are listed in [KNOWN-GAPS.md](KNOWN-GAPS.md).
+became 3458000000. In 8,025 lines of `votes` the share count is therefore a million times too large, and the few shares in such a
+line outvoted all others. 175 decisions were wrong because of it: one of Capital Group (pay at Adobe, 2024-04-17) and 174 of New York
+Life's funds (150 on directors, 18 on shareholder proposals, 6 on pay). Outside firms cast 27 of the 174 (`EXTERNAL`), among them 17 of
+the 18 on shareholder proposals; the other 147 are IndexIQ's (`INDEXIQ`). 31 said FOR and are AGAINST, all of them IndexIQ's: for
+example on eight directors of Cummins (2024-05-14), on five of Cadence Design Systems (2024-05-02) and on pay at Avangrid (2023-07-18).
+The other 144 said FOR (110) or AGAINST (34) and are `SPLIT`. The decisions are now weighted with the counts as they were meant, and
+all 175 were recalculated from the original filings. `votes` still shows the counts as filed; the filings are listed in
+[KNOWN-GAPS.md](KNOWN-GAPS.md).
 
 **A shareholder proposal shown as a vote on pay.** At Meta (2026-05-27) a shareholder asked for a yearly vote on pay. 13 rows of
 `pay_decisions` showed the votes on that request as votes on Meta's pay itself. Items of shareholders are now left out there.
@@ -73,7 +74,7 @@ are listed in [KNOWN-GAPS.md](KNOWN-GAPS.md).
 climate action or disclosure, the proposal asks for the opposite or for less:
 
 - Walt Disney, 2026-03-18, return on investment from climate commitments: 31 decisions (24 AGAINST, 7 ABSTAIN).
-- Exxon Mobil, carbon capture: 8 decisions (7 AGAINST, 1 FOR).
+- Exxon Mobil, 2023-05-31, "Additional Carbon Capture and Storage and Emissions Report": 8 decisions (7 AGAINST, 1 FOR).
 - Evolution AB, donation "to facilitate lobbying": 38 decisions (30 AGAINST, 7 NONE, 1 ABSTAIN).
 
 **Management's own items published as shareholder proposals.** One J.P. Morgan filing (0001193125-26-375638) marks

@@ -109,7 +109,8 @@ missing. That is why the votes say `UNRESOLVED`: nobody is named as the voter. B
 
 **What is left out at a proxy fight.** A seat on the board at a US company is never a row of `proposal_decisions`; a seat voted
 through US-listed shares of a foreign company is left out there too, but only where the filing prints the ISIN: most filings of
-2022-23 do not, and there such rows remain (Petrobras, Vale), without a country. Where a filing calls a nominee a rival's, or two
+2022-23 do not, and there such rows remain (Petrobras, Vale), without a country. Two items at
+Abcam (2023-07-12) also remain: one names a director for executive chairman, one removes directors appointed later. Where a filing calls a nominee a rival's, or two
 managers file a seat at a US company as a shareholder's item, all director rows of that meeting are left out of
 `director_decisions`, also where the rival gave up before the vote. A foreign company whose shares exist here only in their US-listed
 form counts as a US company. The vote lines all stay in `votes`.
