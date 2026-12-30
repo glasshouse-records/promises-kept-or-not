@@ -50,7 +50,13 @@ from .contradictions import (
     proposal_is_oppositional,
 )
 from .http import DATA_DIR
-from .ledger import DB_PATH, NON_LEGACY_VOTE_SQL, _thousands_filings, iso_meeting_date
+from .ledger import (
+    DB_PATH,
+    NON_LEGACY_VOTE_SQL,
+    UNUSABLE_LABELS,
+    _thousands_filings,
+    iso_meeting_date,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -381,7 +387,8 @@ _ROLLBACK_OTHER = re.compile(
     r"\bcorporate\s+equality\s+index\b"          # every such proposal asks to leave it
     r"|\bhumanitarian\s+risks?\s+due\s+to\s+climate"
     r"|\b(?:ghg|emissions?)\s+reduction\s+policies\s+and\s+their\s+impact\s+on\s+revenue"
-    r"|\breturn\s+on\s+investment\s+of\s+(?:[\w'’]+\s+){0,3}?emissions?"
+    r"|\breturn\s+on\s+investment\s+(?:of|from|in)\s+(?:[\w'’]+\s+){0,3}?(?:emissions?|ghg|climate|net[\s-]?zero)"
+    r"|\badditional\s+carbon\s+capture\s+and\s+storage\s+and\s+emissions\s+report\b"   # Exxon Mobil, 2023
     r"|\bcongruen\w+\s+of\s+security\b[^.]{0,40}\bclimate"
     r"|\bimpact\s+of\s+climate\s+commitments?\b", re.IGNORECASE)
 _NOT_ROLLBACK = re.compile(
@@ -821,6 +828,25 @@ def _shifted_filings(ballots: list[tuple]) -> list[str]:
     return sorted(out)
 
 
+# Items that only management puts to the vote at a US company: the auditor and the yearly vote on pay.
+_MANAGEMENT_ITEM = re.compile(
+    r"\b(?:ratif\w+|appoint\w*)\b.{0,120}\b(?:auditors?|account(?:ants?|ing)|llp)\b"
+    r"|\badvisory\b.{0,60}\b(?:compensation|named executive|say[- ]on[- ]pay)\b", re.IGNORECASE | re.DOTALL)
+
+
+def _mislabelled_filings(items: list[tuple]) -> list[str]:
+    """Filings that call management's items shareholder proposals, as JPMorgan's second amendment
+    of 2026 did (0001193125-26-375638): 23% of its US "shareholder proposals" are votes on auditors
+    and pay, in every other filing at most 3%. Named above 10% of at least 20 items. Nominees are no
+    sign: a contested election has them too. `items`: (accession, country, title) per decision."""
+    seen: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for acc, country, title in items:
+        if country == "US":
+            seen[acc][0] += 1
+            seen[acc][1] += bool(_MANAGEMENT_ITEM.search(title or ""))
+    return sorted(acc for acc, (n, wrong) in seen.items() if n >= 20 and wrong > n / 10)
+
+
 def _grouped(led: sqlite3.Connection, which: str,
              resolvers: dict[str, dict[str, dict]] | None = None, keep_lines: bool = False,
              shared: dict | None = None, left_out: list | None = None) -> dict[tuple, dict]:
@@ -1094,7 +1120,9 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     for iid, keys in split.items():
         eng.executemany("INSERT INTO adviser_scope VALUES (?,?)", [(iid, k) for k in sorted(keys)])
     resolvers = {iid: rules[iid] for iid in split}
-    groups = _grouped(led, "v.vote_source = 'SECURITY HOLDER'", resolvers, True, shared, left_out)
+    unlabelled = ",".join(f"'{a}'" for a in sorted(UNUSABLE_LABELS))     # who proposed is not known
+    groups = _grouped(led, "v.vote_source = 'SECURITY HOLDER' AND v.accession NOT IN "
+                      f"({unlabelled})", resolvers, True, shared, left_out)
 
     rows, fts, bk_items, line_rows = [], [], [], []
     for pid, g in _stable_ids(groups):
@@ -1245,6 +1273,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         "shared_trust_lines_left_out": len(left_out),
         "shifted_filings": ",".join(_shifted_filings(
             [(r[17], r[1], _issuer_code(r[3]), r[4]) for r in rows])),
+        "mislabelled_filings": ",".join(_mislabelled_filings([(r[17], r[22], r[6]) for r in rows])),
         "policy_versions": n_versions,
         "policy_sentences": sid,
         "ledger_max_vote_id": led.execute("SELECT MAX(id) FROM votes").fetchone()[0],
@@ -1283,6 +1312,8 @@ def rules_sha() -> str:
     here, h = Path(__file__).parent, hashlib.sha256()
     for f in (CONFIG_PATH, here / "engine.py", here / "contradictions.py"):
         h.update(Path(f).read_bytes())
+    # ... and what `ledger` says about a line's day and about filings that cannot be used
+    h.update(repr((iso_meeting_date("d"), NON_LEGACY_VOTE_SQL, sorted(UNUSABLE_LABELS))).encode())
     return h.hexdigest()
 
 

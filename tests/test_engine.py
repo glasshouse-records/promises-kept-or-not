@@ -261,6 +261,20 @@ def test_costs_of_climate_commitments_is_rollback_and_genuine_climate_asks_are_n
         assert not engine.is_rollback(pro), pro
 
 
+def test_return_on_climate_commitments_and_carbon_capture_reports_are_no_climate_asks():
+    """Walt Disney, 2026-03-18 (proponent: an opponent of net-zero goals, proxy statement p. 90)
+    and Exxon Mobil, 2023-05-31. Both counted as asking for more climate action, so Domini's
+    only vote "against climate" was a vote against this."""
+    for anti in ("Shareholder proposal, if properly presented at the meeting, requesting a report on "
+                 "the expected and potential return on investment from climate commitments.",
+                 "Report on Return on Investment of Climate Commitments",
+                 "Additional Carbon Capture and Storage and Emissions Report"):
+        assert engine.is_rollback(anti), anti
+    for pro in ("Report on Climate Commitments", "Approve Transition Plan Approach and Climate Commitments",
+                "Report on Carbon Capture and Storage Assumptions in the Climate Transition Plan"):
+        assert not engine.is_rollback(pro), pro
+
+
 def test_anti_dei_rollback_wording_is_flagged_and_pro_diversity_is_not():
     """ROADMAP h3: Colgate 2026-05-08 'Remove DEI from Board Candidate Considerations'
     sat in board-diversity unflagged, so BIS voting AGAINST read as voting against

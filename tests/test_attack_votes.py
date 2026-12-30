@@ -330,6 +330,43 @@ def test_a_filing_that_gives_record_dates_as_meeting_dates_is_noticed(w):
     assert e.db.execute("SELECT value FROM meta WHERE key='shifted_filings'").fetchone()[0] == "Nd"
 
 
+MIXED_UP = ("Ratification of Appointment of Deloitte & Touche LLP", "Elect Director Mary Roe",
+            "Advisory Vote to Ratify Named Executive Officers' Compensation")
+
+
+def _labels(w, acc, wrong, right):
+    w.filing(acc)
+    for n in range(wrong + right):
+        w.vote(acc, "FOR", MIXED_UP[n % 3] if n < wrong else ASK, cusip=f"{n:06d}AA1", name=f"Co {n}")
+    w.c.execute("UPDATE votes SET isin='US0378331005'")
+
+
+def _named(w):
+    return w.engine().db.execute("SELECT value FROM meta WHERE key='mislabelled_filings'").fetchone()[0]
+
+
+def test_a_filing_that_calls_managements_items_shareholder_proposals_is_named(w):
+    _labels(w, "N", 15, 10)
+    assert _named(w) == "N"
+
+
+def test_contested_nominees_are_no_mix_up(w):
+    _labels(w, "N", 0, 5)
+    for n in range(40):
+        w.vote("N", "FOR", f"Elect Director Number{n} Roe")
+    w.c.execute("UPDATE votes SET isin='US0378331005'")
+    assert _named(w) == ""
+
+
+def test_the_labels_of_a_known_mixed_up_filing_make_no_shareholder_decision(w):
+    """JPMorgan's second amendment of 2026 made auditors and pay 255 votes for shareholder
+    proposals: support at US companies seemed to double."""
+    _labels(w, "0001193125-26-375638", 15, 10)
+    e = w.engine()
+    assert e.db.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 0
+    assert e.db.execute("SELECT value FROM meta WHERE key='mislabelled_filings'").fetchone()[0] == ""
+
+
 def test_two_real_meetings_of_a_few_companies_are_no_shift(w):
     _record_dates(w, 2)
     assert w.engine().db.execute("SELECT value FROM meta WHERE key='shifted_filings'").fetchone()[0] == ""

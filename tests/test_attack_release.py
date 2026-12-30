@@ -143,6 +143,28 @@ def test_filings_with_shifted_dates_stop_the_release(conn, tmp_path):
         _build(conn, tmp_path, fresh=False)
 
 
+def test_filings_with_mixed_up_labels_stop_the_release(conn, tmp_path):
+    engine.build(tmp_path / "l.db", tmp_path / "engine.db", REGISTRY)
+    db = sqlite3.connect(tmp_path / "engine.db")
+    db.execute("UPDATE meta SET value='0001-26-1' WHERE key='mislabelled_filings'")
+    db.commit()
+    with pytest.raises(release.UnfitDataError, match="0001-26-1"):
+        _build(conn, tmp_path, fresh=False)
+
+
+@pytest.mark.parametrize("edit", [
+    "UPDATE votes SET issuer_name='GLOBEX'", "UPDATE votes SET meeting_date='04/09/2026'",
+    "UPDATE votes SET vote_description='Elect Mary Roe'", "UPDATE votes SET cusip='999999999'",
+    "UPDATE votes SET vote_source='ISSUER' WHERE vote_source='SECURITY HOLDER'"])
+def test_a_decision_never_says_other_than_the_vote_it_stands_on(conn, tmp_path, edit):
+    """A filing read again keeps its line numbers: the bundle said GLOBEX in one file, ACME in another."""
+    _build(conn, tmp_path)
+    conn.execute(edit)
+    conn.commit()
+    with pytest.raises(release.UnfitDataError, match="engine build"):
+        _build(conn, tmp_path, fresh=False)
+
+
 @pytest.mark.parametrize("edit", [
     "UPDATE votes SET how_voted='AGAINST'", "UPDATE votes SET shares_voted=11",
     "UPDATE filings SET period_of_report='2025-06-30'", "UPDATE commitments SET superseded=1"])

@@ -433,6 +433,13 @@ UNUSABLE_FILINGS = {
                             "(Home Depot 2024-03-18; its sister filings and all others 2024-05-16)",
 }
 
+# Filings whose votes are right and whose word on who proposed an item is wrong: none of their
+# lines becomes a shareholder decision. `engine.build` names new ones in `mislabelled_filings`.
+UNUSABLE_LABELS = {
+    "0001193125-26-375638": "JPMorgan, second amendment of 2026: calls auditors, pay and management's "
+                            "nominees shareholder proposals, and real ones management's",
+}
+
 
 def dedupe_rules() -> str:
     """Fingerprint of the rules that set `is_duplicate`. Flags set by other rules are stale."""

@@ -537,6 +537,28 @@ def check_engine_current(conn: sqlite3.Connection, eng: sqlite3.Connection) -> i
     return int(cur) if cur is not None else 0
 
 
+def check_decisions(conn: sqlite3.Connection, eng: sqlite3.Connection) -> None:
+    """Refuse a decision that names another company, day, text or filing than the vote it stands
+    on: a filing read again keeps its line numbers, and `check_engine_current` does not see it."""
+    from .ledger import NON_LEGACY_VOTE_SQL, iso_meeting_date
+    for table, title, source in (("proposals", "description", "'SECURITY HOLDER'"),
+                                 ("director_votes", "nominee_item", "'ISSUER'"),
+                                 ("pay_votes", "description", "vote_source")):
+        rows = eng.execute(f"SELECT vote_id, issuer_name, cusip, meeting_date, {title}, "
+                           f"accession FROM {table} ORDER BY vote_id")
+        while chunk := rows.fetchmany(500):
+            said = {r[0]: tuple(r[1:]) for r in chunk}
+            held = {r[0]: tuple(r[1:]) for r in conn.execute(
+                f"SELECT id, issuer_name, UPPER(TRIM(COALESCE(cusip, ''))), "
+                f"COALESCE({iso_meeting_date()}, ''), COALESCE(vote_description, ''), accession "
+                f"FROM votes WHERE id IN ({','.join('?' * len(said))}) "
+                f"AND vote_source IS {source} AND {NON_LEGACY_VOTE_SQL}", list(said))}
+            for vid, what in said.items():
+                if held.get(vid) != what:
+                    raise UnfitDataError(f"{table}: the decision on vote {vid} says {what}, the vote "
+                                         f"itself {held.get(vid)}. Run `glasshouse engine build`")
+
+
 def policy_versions_rows(conn: sqlite3.Connection, eng: sqlite3.Connection) -> list[tuple]:
     out = []
     for p in eng.execute("SELECT * FROM policy_versions ORDER BY institution_id, doc_label, "
@@ -891,6 +913,13 @@ def _build_release(conn: sqlite3.Connection, root: Path | str | None = None,
             raise UnfitDataError(
                 f"these filings give another date than the meeting's: {eng_meta['shifted_filings']}. "
                 "Read them; if so, add them to ledger.UNUSABLE_FILINGS and run `glasshouse dedupe`")
+        if not no_derived and eng_meta.get("mislabelled_filings"):
+            raise UnfitDataError(
+                f"these filings call management's items shareholder proposals: "
+                f"{eng_meta['mislabelled_filings']}. Read them; if so, add them to "
+                "ledger.UNUSABLE_LABELS and run `glasshouse engine build`")
+        if not no_derived:
+            check_decisions(conn, eng)
         adv_ctx = adviser_context(conn, institutions)
         return _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived,
                       max_vote_id, eng_meta, pv_rows, va_rows, omitted, sn_rows, adv_ctx)
