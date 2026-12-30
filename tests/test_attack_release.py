@@ -57,6 +57,23 @@ def _bundle(tmp_path):
     return {f.name: f.read_bytes() for f in (tmp_path / "rel" / "vt").rglob("*") if f.is_file()}
 
 
+@pytest.mark.parametrize("shares", [True, False])
+def test_a_filing_of_a_shared_trust_says_that_it_does_not_name_the_votes_owner(conn, tmp_path, shares):
+    """216 filings stand under GQG; nearly all hold only votes of other firms' funds."""
+    import pyarrow.parquet as pq
+
+    entry = {"cik": "1", "name": "M Funds", **({"shared_trust": True, "series_adviser": {
+        "S000000001": [{"key": "M", "from": "2020-01-01"}]}} if shares else {})}
+    conn.execute("UPDATE votes SET vote_series = 'S000000001'")
+    conn.commit()
+    _build(conn, tmp_path, {"m": {**REGISTRY["m"], "npx_ciks": [entry]}})
+    out = tmp_path / "rel" / "vt"
+    assert pq.read_table(out / "facts" / "filings.parquet")["shared_trust"].to_pylist() == [int(shares)]
+    fields = {f["name"]: f["description"] for r in json.loads((out / "datapackage.json").read_text())["resources"]
+              if r["name"] == "filings" for f in r["schema"]["fields"]}
+    assert "votes.institution_id" in fields["shared_trust"]
+
+
 def test_a_sound_ledger_is_released(conn, tmp_path):
     assert UNFIT(conn) == []
     _build(conn, tmp_path)

@@ -466,6 +466,14 @@ def votes_rows(conn: sqlite3.Connection, cols: list[str], where: str, rules: dic
     return fn
 
 
+def filings_rows(conn: sqlite3.Connection, cols: list[str], where: str, shared: dict):
+    """The shipped filings (`cols`) plus shared_trust: 1 where other firms' funds file in the same
+    trust, so that the filing's institution says nothing about whose votes it holds."""
+    from .engine import _norm_cik
+    return lambda: ((*(r[c] for c in cols), int((r["institution_id"], _norm_cik(r["cik"])) in shared))
+                    for r in conn.execute(f"SELECT {','.join(cols)} FROM filings {where}"))
+
+
 def check_coverage(coverage: list[dict], shipped: dict) -> None:
     """Refuse a bundle whose coverage list says anything else than its votes file: a draft
     listed 275,790 votes for GQG where the file held 18,615 (2026-12-29)."""
@@ -664,9 +672,10 @@ whose policy a document is). Real keys (BIS, BAIS, VPM, TRPA, ...) are defined b
 - `votes.vote_series = fund_series.series_id AND votes.accession = fund_series.accession` names the
   fund series that cast the vote (series name and LEI). The pair is the key because
   `fund_series` has one row per series per filing. A line with an empty `vote_series` has no series.
-- `votes.institution_id` is `filings.institution_id`, copied onto the vote at release time. It is
-  empty for votes that another firm's fund cast in a trust several firms file under: joining
-  through `filings` would credit them to the wrong manager.
+- `votes.institution_id` says whose vote a line is. It is empty for votes that another firm's fund
+  cast in a trust several firms file under. `filings.institution_id` only says under which
+  institution a filing is tracked: where `filings.shared_trust` = 1, using it would credit other
+  firms' votes and funds to the wrong manager.
 - `votes.adviser_key` is computed at release time with the same function the engine uses for a
   line (`engine.resolve_key`): the registrant CIK (`filings.cik`, matched to
   `voting_advisers.registrant_cik` without leading zeros), `vote_series` and the meeting date;
@@ -948,6 +957,12 @@ def _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived, max_
             votes = votes_rows(conn, cols, where, *adv_ctx)
             csv_name, pq_name = _emit_rows("votes", cols + VOTES_ADDED_COLS, votes, rows, facts,
                                            with_parquet)
+        elif table == "filings":
+            cols = publish.public_columns(conn, "filings")
+            rows = conn.execute(f"SELECT COUNT(*) FROM filings {where}").fetchone()[0]
+            csv_name, pq_name = _emit_rows("filings", [*cols, "shared_trust"],
+                                           filings_rows(conn, cols, where, adv_ctx[2]), rows, facts,
+                                           with_parquet)
         else:
             csv_name, rows = _emit_csv(conn, table, where, facts)
             pq_name = _emit_parquet(conn, table, where, facts) if with_parquet else None
@@ -996,6 +1011,10 @@ def _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived, max_
                                       for k in VOTES_ADDED_COLS]
     votes_res["description"] += (" Shipped with two columns added at release time, "
                                  "institution_id and adviser_key (see Joins).")
+    next(r for r in pkg["resources"] if r["name"] == "filings")["schema"]["fields"].append(
+        {"name": "shared_trust", "description": "1 = funds of other firms file in this trust too: the "
+         "filing can hold none of the institution's votes. Take the owner of a vote from "
+         "votes.institution_id, never from here"})
     for name, spec in NEW_TABLES.items():
         if name not in tables:
             continue

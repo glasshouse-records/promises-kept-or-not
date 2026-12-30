@@ -40,7 +40,7 @@ RESTORE_SOURCE_PREFIX = "restore:"
 # release-time additions to votes) are dropped; any other unknown column aborts.
 TABLES = ("institutions", "filings", "fund_series", "votes", "holdings",
           "enforcement_actions", "entities", "entity_cusips", "commitments")
-RELEASE_ONLY_COLS = {"votes": {"institution_id", "adviser_key"}}
+RELEASE_ONLY_COLS = {"votes": {"institution_id", "adviser_key"}, "filings": {"shared_trust"}}
 BATCH = 50_000
 
 

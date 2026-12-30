@@ -39,7 +39,8 @@ DATA_DICTIONARY: dict[str, dict] = {
         "(join on accession).",
         "accession": "SEC accession number of the filing (primary key)",
         "cik": "CIK of the filer (the registrant that filed it), with leading zeros",
-        "institution_id": "→ institutions.id: the tracked institution this filer belongs to",
+        "institution_id": "→ institutions.id: the institution under which this filing is tracked. NOT "
+            "the owner of its votes where shared_trust = 1; use votes.institution_id",
         "form_type": "SEC form type, e.g. N-PX, 13F-HR, NPORT-P",
         "filing_date": "date the filing was filed with the SEC",
         "period_of_report": "period of report, as filed",
