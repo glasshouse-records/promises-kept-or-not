@@ -153,7 +153,7 @@ def sample_labels(conn, n: int, seed: int, institutions: dict | None = None,
         for i in range(0, len(batch), 500):
             part = batch[i:i + 500]
             for r in conn.execute(
-                    f"SELECT v.id, v.vote_series, v.meeting_date, {iso} AS md, v.issuer_name, "
+                    f"SELECT v.id, v.vote_series, v.meeting_date, {iso} AS md, v.issuer_name, v.cusip, v.isin, "
                     "f.institution_id AS iid, f.cik AS cik, f.accession AS accession, "
                     "f.source_url AS source_url FROM votes v JOIN filings f "
                     f"ON f.accession = v.accession WHERE v.id IN ({','.join('?' * len(part))}) "
@@ -162,7 +162,7 @@ def sample_labels(conn, n: int, seed: int, institutions: dict | None = None,
                 if r["iid"] not in split or len(out) >= n:
                     continue
                 key = engine.resolve_key(rules.get(r["iid"], {}).get(engine._norm_cik(r["cik"])),
-                                         r["vote_series"], r["md"])
+                                         r["vote_series"], r["md"], r["cusip"], r["isin"])
                 if key in CATCH_ALL_KEYS:
                     continue
                 out.append({"vote_id": r["id"], "institution": r["iid"], "cik": r["cik"],

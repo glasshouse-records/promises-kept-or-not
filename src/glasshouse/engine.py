@@ -657,9 +657,12 @@ def _rule_list(spec) -> list[tuple]:
 
 def normalize_rules(entry: dict) -> dict:
     """The registrant's key rules, as plain data (stored in the engine so query
-    time resolves exactly as build time did). Resolution order, per vote line:
-    series rule matching the meeting date -> registrant history -> default."""
+    time resolves exactly as build time did). Resolution order, per vote line: issuer rule
+    (`issuer_adviser`: one voter for the shares of certain companies, in all funds) -> series
+    rule matching the meeting date -> registrant history -> default."""
     return {"default": adviser_key(entry),
+            "issuers": [[*_rule_list(r)[0], sorted(str(c).strip().upper() for c in r["issuers"])]
+                        for r in entry.get("issuer_adviser") or []],
             "history": _rule_list(entry.get("adviser_key_history")),
             "series": {str(sid).strip().upper(): _rule_list(spec)
                        for sid, spec in (entry.get("series_adviser") or {}).items()}}
@@ -676,8 +679,9 @@ def _valid_day(md) -> str | None:
     return None
 
 
-def resolve_key(rules: dict | None, series, md) -> str | None:
-    """The adviser group of one vote line. `md` is the ISO meeting date. A line
+def resolve_key(rules: dict | None, series, md, cusip=None, isin=None) -> str | None:
+    """The adviser group of one vote line. `md` is the ISO meeting date; `cusip` and `isin` name
+    the company, for registrants whose voter depends on it (State Street and banks). A line
     whose date does not parse cannot be placed in a dated rule's window: where
     the series or the registrant has ANY dated rule it resolves to UNDATED (its
     own group, never paired with a policy) rather than falling to the default,
@@ -697,7 +701,9 @@ def resolve_key(rules: dict | None, series, md) -> str | None:
     def undated(lst):
         return not day and any(lo or hi for _k, lo, hi in lst)
     series_rules = rules["series"].get((series or "").strip().upper(), [])
-    for lst in (series_rules, rules["history"]):
+    mine = {(cusip or "").strip().upper()[:6], (isin or "").strip().upper()} if rules.get("issuers") else ()
+    issuer_rules = [r[:3] for r in rules.get("issuers") or [] if not mine.isdisjoint(r[3])]
+    for lst in (issuer_rules, series_rules, rules["history"]):
         hit = pick(lst)
         if hit:
             return hit
@@ -712,6 +718,8 @@ def validate_rules(rules: dict, where: str) -> None:
     same day (the first would silently win). `where` names the registrant or
     document in the error."""
     lists = [("adviser_key_history", rules["history"])] + [
+        (f"issuer {c}", [r[:3] for r in rules["issuers"] if c in r[3]])
+        for c in {c for r in rules.get("issuers") or [] for c in r[3]}] + [
         (f"series {sid}", lst) for sid, lst in rules["series"].items()]
     for name, lst in lists:
         spans = []
@@ -735,7 +743,7 @@ def rule_keys(rules: dict | None) -> set[str]:
     """Every key a registrant can resolve to."""
     if not rules:
         return set()
-    return ({rules["default"]} - {None}) | {k for k, *_ in rules["history"]} | {
+    return ({rules["default"]} - {None}) | {k for k, *_ in rules["history"] + (rules.get("issuers") or [])} | {
         k for lst in rules["series"].values() for k, *_ in lst}
 
 
@@ -934,7 +942,7 @@ def _grouped(led: sqlite3.Connection, which: str,
         adv = None
         if resolvers and v["iid"] in resolvers:
             adv = resolve_key(resolvers[v["iid"]].get(_norm_cik(v["fcik"])),
-                              v["vseries"], v["md"]) or UNLABELLED
+                              v["vseries"], v["md"], v["cusip"], v["isin"]) or UNLABELLED
         if shared and foreign_fund(shared, v["iid"], v["fcik"], v["vseries"]):
             left_out.append(v["id"])
             continue
@@ -1049,6 +1057,8 @@ def _multi_group(led: sqlite3.Connection, rules: dict, doc_rules: dict, shared: 
                 continue
             k = resolve_key(rules.get(v["iid"], {}).get(_norm_cik(v["cik"])), v["s"], v["md"])
             (line_keys[v["iid"]].add(k) if k else unresolved.add(v["iid"]))
+    for iid, m in rules.items():             # the query above does not name companies
+        line_keys[iid] |= {r[0] for x in m.values() for r in x.get("issuers") or []}
     out = {}
     for iid in set(keyed) | set(doc_keys):
         reg_keys = set().union(*(rule_keys(r) for r in rules.get(iid, {}).values()))
@@ -2814,7 +2824,7 @@ class Engine:
             return names[sid]
 
         for v in self.ledger.execute(
-            f"""SELECT v.vote_series, v.how_voted, v.shares_voted, v.vote_description,
+            f"""SELECT v.vote_series, v.how_voted, v.shares_voted, v.vote_description, v.cusip, v.isin,
                        v.accession, f.cik, f.source_url, v.proposal_number AS pnum,
                        (v.legacy_format IS NOT NULL) AS lg
                 FROM votes v JOIN filings f ON f.accession = v.accession
@@ -2824,7 +2834,7 @@ class Engine:
                 (r["institution_id"], r["meeting_date"], r["cusip"], r["cusip"],
                  r["issuer_name"])):
             if r["adviser"] and (resolve_key(rules.get(_norm_cik(v["cik"])),
-                                             v["vote_series"], r["meeting_date"])
+                                             v["vote_series"], r["meeting_date"], v["cusip"], v["isin"])
                                  or UNLABELLED) != r["adviser"]:
                 continue                       # another adviser's fund, another policy
             if bool(v["lg"]) != is_legacy:

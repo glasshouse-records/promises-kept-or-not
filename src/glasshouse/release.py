@@ -215,7 +215,7 @@ def _sha256(path: Path) -> str:
 
 
 
-VOTING_ADVISERS_COLS = ["institution", "registrant_cik", "registrant_name", "series_id",
+VOTING_ADVISERS_COLS = ["institution", "registrant_cik", "registrant_name", "series_id", "issuers",
                         "adviser_key", "from", "until", "adviser", "adviser_source",
                         "adviser_verified"]
 POLICY_VERSIONS_COLS = ["commitment_id", "institution", "doc_label", "adviser_key",
@@ -265,12 +265,14 @@ METHODOLOGY_PAY = (
 
 NEW_TABLES: dict[str, dict] = {
     "voting_advisers": {"_": "Which adviser votes which registrant's shares, one row per "
-        "key rule, from config/institutions.yaml. Resolution order per vote line: series "
-        "rule matching the meeting date, then registrant history, then default. Rules "
+        "key rule, from config/institutions.yaml. Resolution order per vote line: a rule for the company "
+        "voted on (`issuers`), then a series rule matching the meeting date, then registrant history, then default. Rules "
         "without a source URL are omitted (counted in DATASHEET.md).",
         "institution": "→ institutions.id", "registrant_cik": "N-PX filer CIK, no leading zeros",
         "registrant_name": "registrant as named in the registry",
         "series_id": "fund series the rule applies to; NULL = registrant-wide",
+        "issuers": "NULL = the rule covers every company. Else ONLY the companies listed: the first six signs of the CUSIP, "
+                   "or the ISIN, separated by spaces",
         "adviser_key": "short key of the voting adviser group",
         "from": "first meeting date (inclusive, ISO) the rule covers; NULL = unbounded",
         "until": "last meeting date (inclusive, ISO) the rule covers; NULL = unbounded",
@@ -467,11 +469,11 @@ def votes_rows(conn: sqlite3.Connection, cols: list[str], where: str, rules: dic
             if shared and engine.foreign_fund(shared, iid, r["_cik"], r["vote_series"]):
                 iid = None
             if iid in split:
-                k = (iid, r["_cik"], r["vote_series"], r["_md"])
+                own = rules.get(iid, {}).get(engine._norm_cik(r["_cik"])) or {}
+                who = (r["cusip"], r["isin"]) if own.get("issuers") else ()
+                k = (iid, r["_cik"], r["vote_series"], r["_md"], *who)
                 if k not in cache:
-                    cache[k] = engine.resolve_key(
-                        rules.get(iid, {}).get(engine._norm_cik(r["_cik"])),
-                        r["vote_series"], r["_md"]) or engine.UNLABELLED
+                    cache[k] = engine.resolve_key(own, r["vote_series"], r["_md"], *who) or engine.UNLABELLED
                 adv = cache[k]
             fn.shipped[iid] += 1
             fn.voters[iid, dataset.voter_kind(adv)] += 1
@@ -509,16 +511,17 @@ def voting_advisers_rows(institutions: dict) -> tuple[list[tuple], int]:
             if not e.get("cik"):
                 continue
             r = engine.normalize_rules(e)
-            rules = ([(None, r["default"], None, None)] if r["default"] else [])
-            rules += [(None, k, lo, hi) for k, lo, hi in r["history"]]
-            rules += [(sid, k, lo, hi) for sid, lst in sorted(r["series"].items())
+            rules = ([(None, r["default"], None, None, None)] if r["default"] else [])
+            rules += [(None, k, lo, hi, " ".join(codes)) for k, lo, hi, codes in r["issuers"]]
+            rules += [(None, k, lo, hi, None) for k, lo, hi in r["history"]]
+            rules += [(sid, k, lo, hi, None) for sid, lst in sorted(r["series"].items())
                       for k, lo, hi in lst]
             src = e.get("adviser_source")
-            for sid, k, lo, hi in rules:
+            for sid, k, lo, hi, codes in rules:
                 if not _http(src):
                     omitted += 1
                     continue
-                out.append((iid, engine._norm_cik(e["cik"]), e.get("name"), sid, k, lo, hi,
+                out.append((iid, engine._norm_cik(e["cik"]), e.get("name"), sid, codes, k, lo, hi,
                             (e.get("adviser") or None) if k == r["default"] else None,
                             str(src).strip(),
                             str(e["adviser_verified"]) if e.get("adviser_verified") else None))
@@ -670,7 +673,7 @@ An adviser key is a short label for WHO votes a registrant's shares (and, in `po
 whose policy a document is). Real keys (BIS, BAIS, VPM, TRPA, ...) are defined by rows of
 `voting_advisers`. Special values:
 
-- `UNRESOLVED`: the filings read do not establish which adviser votes this series for these dates, or name several. Never comparable with any policy.
+- `UNRESOLVED`: the filings read do not establish who votes this series, or the shares of this company, for these dates, or name several. Never comparable with any policy.
 - `EXTERNAL`: a series advised by an outside manager, so no archived policy of the institution governs it.
 - `UNDATED`: the meeting date does not parse, on a series or registrant that has a dated rule, so the adviser in force cannot be told.
 - `unlabelled`: used by `votes`, `proposal_decisions` and `director_decisions` for an institution that has adviser groups, where this line resolves to no key.
@@ -691,8 +694,8 @@ whose policy a document is). Real keys (BIS, BAIS, VPM, TRPA, ...) are defined b
   firms' votes and funds to the wrong manager.
 - `votes.adviser_key` is computed at release time with the same function the engine uses for a
   line (`engine.resolve_key`): the registrant CIK (`filings.cik`, matched to
-  `voting_advisers.registrant_cik` without leading zeros), `vote_series` and the meeting date;
-  a series rule that covers the meeting date wins, then the registrant's dated history, then
+  `voting_advisers.registrant_cik` without leading zeros), the company, `vote_series` and the meeting date;
+  a rule for the company (`voting_advisers.issuers`) wins, then a series rule that covers the meeting date, then the registrant's dated history, then
   its default key. It is set only for the institutions the engine splits by adviser (two or
   more adviser groups); for the others it is NULL. Per (institution, adviser_key) the
   director-election lines of `votes` (`vote_source` = ISSUER, `category_type` = DIRECTOR

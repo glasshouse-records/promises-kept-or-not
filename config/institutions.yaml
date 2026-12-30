@@ -790,6 +790,336 @@ institutions:
   state_street:
     npx_ciks:
       - cik: "1064642"
+        adviser_key: "SSGA"
+        # From the SAIs of October 2023 on (first: 0001193125-23-263173; 0001193125-23-264158): "The Board has retained
+        # authority to vote proxies for certain bank and bank holding company securities", by ISS's benchmark policy. The
+        # one of January 2023 (0001193125-23-016290) does not say so. No document names the banks. Listed here: the companies
+        # with a bank in the United States whose votes State Street filed until June 2025 and no longer in August 2026, while
+        # BlackRock and Vanguard voted at them; and the banks taken over before that. `issuers`: CUSIP (six signs) or ISIN.
+        issuer_adviser: &state_street_banks
+          - key: UNRESOLVED
+            from: "2023-07-01"
+            issuers:
+              - "336901"  # 1st Source Corporation
+              - "000868"  # Acnb Corporation
+              - "01446U"  # Alerus Financial Corporation
+              - "02005N"  # Ally Financial Inc.
+              - "022671"  # Amalgamated Financial Corp.
+              - "023576"  # Amerant Bancorp Inc.
+              - "025816"  # American Express Company
+              - "027745"  # American National Bankshares Inc.
+              - "03076C"  # Ameriprise Financial, Inc.
+              - "03076K"  # Ameris Bancorp
+              - "031001"  # Ames National Corporation
+              - "042744"  # Arrow Financial Corporation
+              - "045487"  # Associated Banc-Corp
+              - "04911A"  # Atlantic Union Bankshares Corporation
+              - "05465C"  # Axos Financial, Inc.
+              - "05990K"  # Banc of California, Inc.
+              - "05945F"  # Bancfirst Corporation
+              - "P32133"  # Banco De Credito E Inversiones
+              - "CLP321331116"  # Banco De Credito E Inversiones
+              - "06211J"  # Bank First Corporation
+              - "060505"  # Bank of America Corporation
+              - "062540"  # Bank of Hawaii Corporation
+              - "063425"  # Bank Of Marin Bancorp
+              - "063671"  # Bank of Montreal
+              - "G0772R"  # Bank Of N T Butterfield  Son
+              - "BMG0772R2087"  # Bank Of N T Butterfield  Son
+              - "06417N"  # Bank OZK
+              - "06652N"  # Bank7 Corp.
+              - "06652K"  # BankUnited, Inc.
+              - "06654A"  # Bankwell Financial Group, Inc.
+              - "06652V"  # Banner Corporation
+              - "066849"  # Bar Harbor Bankshares
+              - "G08036"  # Barclays
+              - "GB0031348658"  # Barclays
+              - "AT0000BAWAG2"  # Bawag Group
+              - "A0997C"  # Bawag Group
+              - "07272M"  # Baycom Corp
+              - "055298"  # Bcb Bancorp, Inc.
+              - "084680"  # Beacon Financial Corporation
+              - "09549B"  # Blue Foundry Bancorp
+              - "095825"  # Blue Ridge Bankshares, Inc.
+              - "05561Q"  # BOK Financial Corporation
+              - "108621"  # Bridgewater Bancshares, Inc.
+              - "11373M"  # Brookline Bancorp, Inc.
+              - "12135Y"  # Burke & Herbert Financial Services Corp.
+              - "12326C"  # Business First Bancshares, Inc.
+              - "124411"  # Byline Bancorp, Inc.
+              - "12466Q"  # C&F Financial Corporation
+              - "12740C"  # Cadence Bank
+              - "84252A"  # California Bancorp
+              - "132152"  # Cambridge Bancorp
+              - "133034"  # Camden National Corporation
+              - "136069"  # Canadian Imperial Bank of Commerce
+              - "13677F"  # Canadian Western Bank
+              - "139737"  # Capital Bancorp Inc
+              - "139674"  # Capital City Bank Group, Inc.
+              - "14040H"  # Capital One Financial Corporation
+              - "14057J"  # Capitol Federal Financial, Inc.
+              - "14070T"  # Capstar Financial Holdings, Inc.
+              - "146103"  # Carter Bankshares, Inc.
+              - "14808P"  # Cass Information Systems, Inc.
+              - "149150"  # Cathay General Bancorp
+              - "154760"  # Central Pacific Financial Corp.
+              - "164024"  # Chemung Financial Corporation
+              - "170386"  # Choiceone Financial Services, Inc.
+              - "172967"  # Citigroup Inc.
+              - "172922"  # Citizens & Northern Corporation
+              - "174610"  # Citizens Financial Group, Inc.
+              - "174615"  # Citizens Financial Services, Inc.
+              - "177835"  # City Holding Company
+              - "178867"  # Civista Bancshares, Inc.
+              - "126128"  # CNB Financial Corporation
+              - "19046P"  # Coastal Financial Corporation
+              - "192025"  # Codorus Valley Bancorp, Inc.
+              - "19623P"  # Colony Bankcorp, Inc.
+              - "197236"  # Columbia Banking System, Inc.
+              - "197641"  # Columbia Financial, Inc.
+              - "200340"  # Comerica Incorporated
+              - "200525"  # Commerce Bancshares, Inc.
+              - "204149"  # Community Trust Bancorp, Inc.
+              - "203937"  # Community West Bancshares
+              - "20786W"  # ConnectOne Bancorp, Inc.
+              - "22766M"  # Crossfirst Bankshares, Inc.
+              - "TW0002891009"  # Ctbc Financial Holding
+              - "Y15093"  # Ctbc Financial Holding
+              - "229899"  # Cullen/Frost Bankers, Inc.
+              - "23204G"  # Customers Bancorp, Inc.
+              - "126600"  # CVB Financial Corp.
+              - "244199"  # Deere & Company
+              - "D18190"  # Deutsche Bank
+              - "DE0005140008"  # Deutsche Bank
+              - "25432X"  # Dime Community Bancshares, Inc.
+              - "254709"  # Discover Financial Services
+              - "268948"  # Eagle Bancorp, Inc.
+              - "27579R"  # East West Bancorp, Inc.
+              - "27627N"  # Eastern Bankshares, Inc.
+              - "293668"  # Enterprise Bancorp, Inc.
+              - "293712"  # Enterprise Financial Services Corp
+              - "29460X"  # Equity Bancshares, Inc.
+              - "29667J"  # Esquire Financial Holdings, Inc.
+              - "29667D"  # Essa Bancorp, Inc.
+              - "29911Q"  # Evans Bancorp, Inc.
+              - "302520"  # F.N.B. Corporation
+              - "30779N"  # Farmers & Merchants Bancorp, Inc.
+              - "309627"  # Farmers National Banc Corp.
+              - "30257X"  # FB Financial Corporation
+              - "31609R"  # Fidelity D & D Bancorp, Inc.
+              - "316773"  # Fifth Third Bancorp
+              - "317585"  # Financial Institutions, Inc.
+              - "31847R"  # First American Financial Corporation
+              - "318910"  # First Bancorp
+              - "318672"  # First BanCorp.
+              - "31931U"  # First Bank
+              - "319383"  # First Busey Corporation
+              - "319390"  # First Business Financial Services, Inc.
+              - "31946M"  # First Citizens BancShares, Inc.
+              - "319829"  # First Commonwealth Financial Corporation
+              - "31983A"  # First Community Bankshares, Inc.
+              - "319835"  # First Community Corporation
+              - "320209"  # First Financial Bancorp.
+              - "32020R"  # First Financial Bankshares, Inc.
+              - "320218"  # First Financial Corporation
+              - "32026V"  # First Foundation Inc.
+              - "32051X"  # First Hawaiian, Inc.
+              - "320517"  # First Horizon Corporation
+              - "320557"  # First Internet Bancorp
+              - "32055Y"  # First Interstate BancSystem, Inc.
+              - "320817"  # First Merchants Corporation
+              - "320866"  # First Mid Bancshares, Inc.
+              - "33751L"  # First Western Financial, Inc.
+              - "33767U"  # FirstSun Capital Bancorp
+              - "33830T"  # Five Star Bancorp
+              - "649445"  # Flagstar Bank, N.A.
+              - "343873"  # Flushing Financial Corporation
+              - "30263Y"  # Fs Bancorp, Inc.
+              - "360271"  # Fulton Financial Corporation
+              - "36120Q"  # Fvcbankcorp Inc.
+              - "373865"  # German American Bancorp, Inc.
+              - "37637Q"  # Glacier Bancorp, Inc.
+              - "390905"  # Great Southern Bancorp, Inc.
+              - "39304D"  # Green Dot Corporation
+              - "394357"  # Greene County Bancorp, Inc.
+              - "P4950U"  # Grupo Financiero Inbursa Sab De Cv
+              - "MXP370641013"  # Grupo Financiero Inbursa Sab De Cv
+              - "400764"  # Guaranty Bancshares, Inc.
+              - "Y29975"  # Hana Financial Group
+              - "KR7086790003"  # Hana Financial Group
+              - "410120"  # Hancock Whitney Corporation
+              - "410495"  # Hanmi Financial Corporation
+              - "41165Y"  # Harborone Bancorp, Inc.
+              - "419870"  # Hawaiian Electric Industries, Inc.
+              - "420476"  # Hawthorn Bancshares, Inc.
+              - "404111"  # Hbt Financial, Inc.
+              - "426927"  # Heritage Commerce Corp
+              - "42722X"  # Heritage Financial Corporation
+              - "432748"  # Hilltop Holdings, Inc.
+              - "433323"  # Hingham Institution for Savings
+              - "43689E"  # Home Bancorp, Inc.
+              - "436893"  # Home BancShares, Inc.
+              - "437872"  # HomeTrust Bancshares, Inc.
+              - "43940T"  # Hope Bancorp, Inc.
+              - "440407"  # Horizon Bancorp, Inc.
+              - "G4634U"  # Hsbc Holdings
+              - "GB0005405286"  # Hsbc Holdings
+              - "446150"  # Huntington Bancshares Incorporated
+              - "453836"  # Independent Bank Corp.
+              - "453838"  # Independent Bank Corporation
+              - "45384B"  # Independent Bank Group, Inc.
+              - "Y3990B"  # Industrial And Commercial Bank Of China
+              - "CNE1000003G1"  # Industrial And Commercial Bank Of China
+              - "CNE000001P37"  # Industrial And Commercial Bank Of China
+              - "459044"  # International Bancshares Corporation
+              - "46134L"  # Investar Holding Corporation
+              - "465074"  # Israel Discount Bank Ltd.
+              - "47805L"  # John Marshall Bancorp, Inc.
+              - "46625H"  # Jpmorgan Chase & Co.
+              - "48716P"  # Kearny Financial Corp.
+              - "493267"  # KeyCorp
+              - "511637"  # Lakeland Bancorp, Inc.
+              - "511656"  # Lakeland Financial Corporation
+              - "50181P"  # Lcnb Corp.
+              - "52603A"  # LendingClub Corporation
+              - "53578P"  # Linkbancorp Inc
+              - "53803X"  # Live Oak Bancshares, Inc.
+              - "55261F"  # M&T Bank Corporation
+              - "554225"  # Macatawa Bank Corporation
+              - "56064Y"  # Mainstreet Bancshares, Inc.
+              - "587376"  # Mercantile Bank Corporation
+              - "58844R"  # Merchants Bancorp
+              - "59165J"  # Metrocity Bankshares Inc
+              - "591774"  # Metropolitan Bank Holding Corp.
+              - "59540G"  # Mid Penn Bancorp, Inc.
+              - "596304"  # Middlefield Banc Corp.
+              - "597742"  # Midland States Bancorp, Inc.
+              - "598511"  # Midwestone Financial Group, Inc.
+              - "617446"  # Morgan Stanley
+              - "553810"  # Mvb Financial Corp.
+              - "633707"  # National Bank Holdings Corporation
+              - "633067"  # National Bank of Canada
+              - "634865"  # National Bankshares, Inc.
+              - "63945M"  # NB Bancorp, Inc.
+              - "628778"  # Nbt Bancorp Inc.
+              - "652526"  # NewtekOne, Inc.
+              - "65406E"  # Nicolet Bankshares, Inc.
+              - "66405S"  # Northeast Bank
+              - "664121"  # Northeast Community Bancorp, Inc.
+              - "665859"  # Northern Trust Corporation
+              - "66611T"  # Northfield Bancorp, Inc.
+              - "666762"  # Northrim Bancorp, Inc.
+              - "667340"  # Northwest Bancshares, Inc.
+              - "669549"  # Norwood Financial Corp.
+              - "Y3990C"  # O Bank
+              - "TW0002897006"  # O Bank
+              - "671807"  # Oak Valley Bancorp
+              - "675234"  # OceanFirst Financial Corp.
+              - "67103X"  # OFG Bancorp
+              - "680033"  # Old National Bancorp
+              - "680277"  # Old Second Bancorp, Inc.
+              - "68417L"  # Orange County Bancorp Inc
+              - "68621T"  # Origin Bancorp, Inc.
+              - "687380"  # Orrstown Financial Services, Inc.
+              - "69478X"  # Pacific Premier Bancorp, Inc.
+              - "695263"  # PacWest Bancorp
+              - "700658"  # Park National Corporation
+              - "700885"  # Parke Bancorp, Inc.
+              - "59100U"  # Pathward Financial, Inc.
+              - "69320M"  # Pcb Bancorp
+              - "704699"  # Peapack-Gladstone Financial Corporation
+              - "708430"  # Penns Woods Bancorp, Inc.
+              - "709789"  # Peoples Bancorp Inc.
+              - "710577"  # Peoples Bancorp of North Carolina, Inc.
+              - "711040"  # Peoples Financial Services Corp.
+              - "72346Q"  # Pinnacle Financial Partners, Inc.
+              - "723561"  # Pioneer Bancorp Inc.
+              - "729273"  # Plumas Bancorp
+              - "732344"  # Ponce Financial Group, Inc.
+              - "733174"  # Popular, Inc.
+              - "740367"  # Preferred Bank
+              - "74052F"  # Premier Financial Corp.
+              - "74167B"  # Primis Financial Corp.
+              - "74179A"  # Princeton Bancorp, Inc.
+              - "743606"  # Prosperity Bancshares, Inc.
+              - "74383L"  # Provident Bancorp Inc
+              - "74386T"  # Provident Financial Services, Inc.
+              - "74727A"  # QCR Holdings, Inc.
+              - "754730"  # Raymond James Financial, Inc.
+              - "74930B"  # Rbb Bancorp
+              - "75686R"  # Red River Bancshares, Inc.
+              - "7591EP"  # Regions Financial Corporation
+              - "75970E"  # Renasant Corporation
+              - "760281"  # Republic Bancorp, Inc.
+              - "780087"  # Royal Bank Of Canada
+              - "783859"  # S&T Bancorp, Inc.
+              - "800363"  # Sandy Spring Bancorp, Inc.
+              - "811707"  # Seacoast Banking Corporation Of Florida
+              - "81768T"  # Servisfirst Bancshares, Inc.
+              - "825107"  # Shore Bancshares, Inc.
+              - "82620P"  # Sierra Bancorp
+              - "828730"  # Simmons First National Corporation
+              - "83190L"  # Smartfinancial, Inc.
+              - "83406F"  # SoFi Technologies, Inc.
+              - "83946P"  # South Plains Financial, Inc.
+              - "842873"  # Southern First Bancshares, Inc.
+              - "843380"  # Southern Missouri Bancorp, Inc.
+              - "843878"  # Southern States Bancshares Inc
+              - "84470P"  # Southside Bancshares, Inc.
+              - "Y8155P"  # State Bank Of India
+              - "INE062A01020"  # State Bank Of India
+              - "857477"  # State Street Corporation
+              - "858927"  # Stellar Bancorp, Inc.
+              - "85917W"  # Sterling Bancorp, Inc.
+              - "860630"  # Stifel Financial Corp.
+              - "861025"  # Stock Yards Bancorp, Inc.
+              - "JP3892100003"  # Sumitomo Mitsui Trust Holdings
+              - "J7772M"  # Sumitomo Mitsui Trust Holdings
+              - "87165B"  # Synchrony Financial
+              - "87161C"  # Synovus Financial Corp.
+              - "88224Q"  # Texas Capital Bancshares, Inc.
+              - "87240R"  # TFS Financial Corporation
+              - "05969A"  # The Bancorp, Inc.
+              - "064058"  # The Bank of New York Mellon Corporation
+              - "808513"  # The Charles Schwab Corporation
+              - "31866P"  # The First Bancorp, Inc.
+              - "318916"  # The First Bancshares, Inc.
+              - "38141G"  # The Goldman Sachs Group, Inc.
+              - "693475"  # The PNC Financial Services Group, Inc.
+              - "891160"  # The Toronto-Dominion Bank
+              - "88422P"  # Third Coast Bancshares, Inc.
+              - "887098"  # Timberland Bancorp, Inc.
+              - "890110"  # Tompkins Financial Corporation
+              - "89214P"  # Townebank
+              - "896095"  # Trico Bancshares
+              - "89679E"  # Triumph Financial, Inc.
+              - "89832Q"  # Truist Financial Corporation
+              - "898349"  # TrustCo Bank Corp NY
+              - "898402"  # Trustmark Corporation
+              - "902973"  # U.S. Bancorp
+              - "902788"  # UMB Financial Corporation
+              - "909907"  # United Bankshares, Inc.
+              - "90984P"  # United Community Banks, Inc.
+              - "913290"  # Unity Bancorp, Inc.
+              - "915271"  # Univest Financial Corporation
+              - "90355N"  # Uscb Financial Holdings Inc
+              - "919794"  # Valley National Bancorp
+              - "923451"  # Veritex Holdings, Inc.
+              - "928031"  # Virginia National Bankshares Corporation
+              - "938824"  # WaFd, Inc.
+              - "940610"  # Washington Trust Bancorp, Inc.
+              - "94188P"  # Waterstone Financial, Inc.
+              - "947890"  # Webster Financial Corporation
+              - "949746"  # Wells Fargo & Company
+              - "950810"  # Wesbanco, Inc.
+              - "95123P"  # West Bancorporation, Inc.
+              - "957090"  # Westamerica Bancorporation
+              - "957638"  # Western Alliance Bancorporation
+              - "97650W"  # Wintrust Financial Corporation
+              - "Y972JZ"  # Woori Financial Group
+              - "KR7316140003"  # Woori Financial Group
+              - "929328"  # Wsfs Financial Corporation
+              - "989701"  # Zions Bancorporation, N.A.
         adviser: "SSGA Funds Management, Inc. (State Street Investment Management); sub-adviser Nuveen Asset Management (outside firm) for three municipal bond ETFs"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/1064642/000119312526383231/d154968dncsr.htm"  # N-CSR filed 2026-09-04; proxy delegation to sub-advisers per the SAI policy in https://www.sec.gov/Archives/edgar/data/1064642/000119312526458681/d81837d485bpos.htm
         adviser_verified: "2026-11-17"
@@ -801,18 +1131,24 @@ institutions:
       # may be cast by another adviser, and attributing those to this manager
       # is the one error that cannot be tolerated here.
       - cik: "1064641"
+        adviser_key: "SSGA"
+        issuer_adviser: *state_street_banks
         adviser: "SSGA Funds Management, Inc.; no sub-adviser named"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/1064641/000119312526096539/d75600dncsr.htm"  # N-CSR filed 2026-03-06
         adviser_verified: "2026-11-17"
         name: "Select Sector SPDR Trust"
         validated: "2026-11-16"   # entity name confirmed via data.sec.gov submissions API
       - cik: "1168164"
+        adviser_key: "SSGA"
+        issuer_adviser: *state_street_banks
         adviser: "SSGA Funds Management, Inc.; no sub-adviser named"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/1168164/000119312525308993/d12804dncsr.htm"  # N-CSR filed 2025-12-05
         adviser_verified: "2026-11-17"
         name: "SPDR Index Shares Funds"
         validated: "2026-11-16"   # entity name confirmed via data.sec.gov submissions API
       - cik: "1107414"
+        adviser_key: "SSGA"
+        issuer_adviser: *state_street_banks
         adviser: "SSGA Funds Management, Inc.; no sub-adviser named"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/1107414/000119312526100469/d105530dncsr.htm"  # N-CSR filed 2026-03-10
         adviser_verified: "2026-11-17"
@@ -820,6 +1156,9 @@ institutions:
         validated: "2026-11-16"   # entity name confirmed via data.sec.gov submissions API
     voting_scope_notes:
       - "SPDR Series Trust policy lets the Adviser delegate voting to a sub-adviser (https://www.sec.gov/Archives/edgar/data/1064642/000119312526458681/d81837d485bpos.htm); the SAI lists a sub-advisory agreement with Nuveen Asset Management, LLC, and the three SPDR Nuveen municipal bond ETFs (S000017327, S000017333, S000028870) may be voted under Nuveen's policy; whether delegation occurred was not verified and they are not keyed apart."
+      - "Banks: from October 2023 on the fund documents say that the Board of the funds, not State Street, votes the shares of 'certain bank and bank holding company securities', by the benchmark policy of the adviser ISS (https://www.sec.gov/Archives/edgar/data/1064642/000119312523264158/). They do not name the banks. Votes from 2023-07-01 at some 300 companies that own a bank in the United States are therefore UNRESOLVED, not State Street's (column issuers of voting_advisers); how they were recognised is in docs/KNOWN-GAPS.md."
+      - "State Street's reports of August 2026 (July 2025 to June 2026) hold no vote at those companies, although the funds held them; the reports do not say why."
+      - "Holders of certain index ETFs can choose a policy of ISS for their part of the votes (fund document of 2024-10-24, 0001193125-24-242957). Such votes stand in the same filings under State Street and cannot be told apart."
     commitments:
       # SSGA rebranded to "State Street Investment Management" and moved its
       # stewardship library; the old library-content/pdfs/ URL hard-404s.
@@ -828,6 +1167,7 @@ institutions:
       # application/pdf). Same doc_label — the old URL's 3 Wayback versions
       # stay in the lineage.
       - label: proxy-voting-engagement-guidelines
+        adviser_key: "SSGA"
         url: "https://www.ssga.com/library-content/assets/pdf/global/asset-stewardship/proxy-voting-and-engagement-policy.pdf"
     display_name: "State Street Corporation"
     short_name: "State Street"
@@ -2022,18 +2362,25 @@ institutions:
       # series trusts), NOT Northern Trust; "Bell Bank" and "Northern Capital
       # Management" are unrelated. Only NORTHERN FUNDS attributes to NTAM.
       - cik: "916620"
+        adviser_key: "NTI"
+        # "for the voting of proxies on behalf of all of the Funds, except for the Global Sustainability Index Fund and the
+        # U.S. Quality ESG Fund", which vote by ISS's SRI guidelines: SAIs 0001193125-22-203341, -23-196169, -24-186245, -26-324190
+        series_adviser:
+          S000019579: [{key: NTI_SRI}]  # Global Sustainability Index Fund, now World Selection Index Fund
+          S000055816: [{key: NTI_SRI}]  # U.S. Quality ESG Fund
         adviser: "Northern Trust Investments, Inc. (NTI); multi-manager series use outside sub-advisers (e.g. Axiom International Investors)"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/916620/000119312526188130/d144827d485bpos.htm"  # 485BPOS filed 2026-04-29 (SAI Proxy Voting)
         adviser_verified: "2026-11-17"
-        voting_note: "SAI: the Trust delegates voting to NTI, which applies the Northern Proxy Voting Policy to all Funds, including multi-manager series."
+        voting_note: "SAI: the Trust delegates voting to NTI, which applies the Northern Proxy Voting Policy to all Funds, including multi-manager series, except two (key NTI_SRI)."
         name: "Northern Funds"
         validated: "2026-06-27"
     voting_scope_notes:
-      - "The SAI says the Trust delegated voting to Northern Trust Investments, Inc., which applies the Northern Proxy Voting Policy to all Funds (https://www.sec.gov/Archives/edgar/data/916620/000119312526188130/d144827d485bpos.htm), while multi-manager series use outside sub-advisers such as Axiom International Investors; it was not verified from the N-PX that no sub-adviser cast votes."
+      - "The SAI says the Trust delegated voting to Northern Trust Investments, Inc., which applies the Northern Proxy Voting Policy to all Funds except the Global Sustainability Index Fund (now World Selection Index Fund) and the U.S. Quality ESG Fund; those two vote by ISS's guidelines for socially responsible investors (key NTI_SRI) (https://www.sec.gov/Archives/edgar/data/916620/000119312526188130/d144827d485bpos.htm), while multi-manager series use outside sub-advisers such as Axiom International Investors; it was not verified from the N-PX that no sub-adviser cast votes."
     commitments:
       # NTAM Proxy Voting Policies, Procedures & Guidelines, verified 2026-06-27
       # (200, application/pdf) from ntam.northerntrust.com.
       - label: proxy-voting-policies-procedures-guidelines
+        adviser_key: "NTI"
         url: "https://ntam.northerntrust.com/content/dam/northerntrust/investment-management/global/en/documents/account-resources/proxy/nt-proxy-policies-procedures.pdf"
 
   pimco:
@@ -6779,7 +7126,7 @@ institutions:
         validated: "2026-11-21"
     voting_scope_notes:
       - "Keyed per series from the EDGAR filing date of the first SAI that names the series under that voter; earlier meetings stay unlabelled. The Manager's rule is a default: 'the Manager may delegate proxy voting authority to the Subadvisor'; the SAI's fund-by-fund lists say who it did delegate to. Sub-adviser identity and the affiliation flag come from Form N-CEN; dates never do."
-      - "Affiliates voting under their own policy: MacKay Shields, NYL Investors, Candriam, IndexIQ Advisors, Ausbil. EXTERNAL (unaffiliated, no archived policy): Epoch ('TD Epoch'), Winslow, Wellington, CBRE, Cushing, Fiera, PineStone, Janus Henderson, FIAM, American Century, Newton, Brown Advisory, Segall Bryant & Hamill, Dimensional, Schroders, MFS, T. Rowe Price, Mellon, PIMCO, Markston."
+      - "Affiliates voting under their own policy: MacKay Shields, NYL Investors, Candriam, IndexIQ Advisors, Ausbil. The ETFs of the New York Life Investments ETF Trust that track an ESG index vote by ISS's guidelines for socially responsible investors, the others by its benchmark guidelines (fund documents 0001999371-25-012041 and 0001999371-26-018786, which do not name the funds); INDEXIQ and NYLIM do not separate the two. EXTERNAL (unaffiliated, no archived policy): Epoch ('TD Epoch'), Winslow, Wellington, CBRE, Cushing, Fiera, PineStone, Janus Henderson, FIAM, American Century, Newton, Brown Advisory, Segall Bryant & Hamill, Dimensional, Schroders, MFS, T. Rowe Price, Mellon, PIMCO, Markston."
       - "UNRESOLVED: series with more than one voter in one vote table (Income Builder, Balanced), series the SAI never names (WMC Value, WMC Small Companies) and the gaps between SAIs when the voter changes (S&P 500 Index Fund / Portfolio, Hedge Multi-Strategy, ESG Multi-Asset)."
       - "Not ingested (left out): NYLIM MacKay Muni Income Opportunities Fund (1995668, votes are trustee elections of other registered funds), NYLIM MacKay DefinedTerm Muni Opportunities Fund (1518557, notice reports only), NYLIM's own institutional-manager N-PX (1133639) and IndexIQ Advisors LLC (1415996). The fund-of-funds allocation series vote underlying registered funds; the Manager retained them (NYLIM) but they are not operating-company votes."
       - "Policy text: newyorklifeinvestments.com redirects to nylim.com and answers honest clients (robots.txt allows everything except /assets/noindex). Four policies are archived: NYLIM's own PDF (website label plus the SAI's 'Manager's Proxy Voting Guidelines', which are different documents and never mixed), NYL Investors' PDF, IndexIQ Advisors' PDF (now 404; Wayback only) and the MacKay Shields summary printed in the SAI. The Candriam, Ausbil and ETF-Trust NYLIM summaries printed in the SAIs are archived as labels; the unaffiliated advisers' summaries are printed in the SAI but not proposed as labels."

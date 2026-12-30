@@ -19,6 +19,10 @@ Earlier releases come from the same code; they were not counted one by one.
 
 **Votes under the name of a firm that did not cast them.**
 
+- **State Street: 66,242 vote lines at banks, and 187 shareholder-proposal, 4,748 director and 585 executive-pay
+  decisions.** Since October 2023 its fund documents say that the funds' own Board, not State Street, votes the shares of
+  "certain bank and bank holding company securities", by the policy of the adviser ISS. The data showed these votes as State
+  Street's, for example at Bank of America, Wells Fargo and Goldman Sachs. From July 2023 on they now say `UNRESOLVED`.
 - **First Trust: 4,717 vote lines.** Ten of its funds leave the voting to another firm (Energy Income
   Partners 3,332 lines; Confluence 634; Janus Henderson 279; Stonebridge 113; First Trust Capital Management
   91; TCW 50), and one reported 218 lines of funds it had taken over. They were labelled `FIRST_TRUST`. The
@@ -29,6 +33,10 @@ Earlier releases come from the same code; they were not counted one by one.
   2024 its only sub-adviser was Origin Asset Management; those lines now say `ORIGIN` or `UNRESOLVED`.
 - **Schwab: 66,791 lines** stood under the name "Charles Schwab Trust Company". That company cast none of them. The
   funds' votes are cast by Charles Schwab Investment Management, Inc. (Schwab Asset Management).
+- **Northern Trust: 48,398 lines** of two funds (Global Sustainability Index Fund, U.S. Quality ESG Fund) are voted by
+  Northern Trust, but by ISS's guidelines for socially responsible investors. The data said that one policy applies to
+  all funds, and mixed these votes with the others: many decisions read `SPLIT` only because of them. They now
+  carry the key `NTI_SRI`.
 - **Putnam:** votes before each trust's first SAI on file had no label under Franklin Templeton, which did not
   own Putnam yet. They now say `PUTNAM_EARLIER`.
 

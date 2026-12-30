@@ -89,12 +89,19 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 | PGIM | 8,579 lines of meetings outside the year of the report; PGIM Quantitative Solutions and PGIM, Inc. publish no full policy; multi-manager and target-date funds are `UNRESOLVED` |
 | Principal | the capture of 2025-05-30 is a picture of text and cannot be read; nothing from its website before February 2025 |
 | ProShares | the policy says it follows ISS guidelines, which are copyrighted and not archived |
+| State Street | votes at some 300 companies that own a bank in the United States are `UNRESOLVED` from July 2023 (see below); the reports of August 2026 hold no vote at them; votes that fund holders direct themselves cannot be told apart |
 | T. Rowe Price | four smaller registrants |
 | Thrivent | publishes no stand-alone policy; January to April 2023 is `UNRESOLVED` for the Series Fund |
-| Vanguard | 32 index funds let investors choose a voting policy, so one line of votes can follow several policies; multi-adviser funds are unlabelled; its US policy texts are not in force for companies elsewhere |
+| Vanguard | 32 index funds let investors choose a voting policy, so one line of votes can follow several policies; multi-adviser funds are unlabelled; its US policy texts are not in force for companies elsewhere; one of nine reports of Vanguard Wellington Fund for 2022-23 is missing (0001104659-23-095588) |
 | VanEck | some lines in its 2024 filings are garbled as filed and are left out; the China funds' sub-adviser may be the voter |
 | Victory Capital | the 2024 votes of Pioneer Series Trust VII (its report holds another trust's votes); meetings from 2025-04-01 to 2025-07-24 of the former Pioneer funds are `UNRESOLVED`; the full 46-page policy is gone from its site |
 | Voya | four trusts have only a few votes; the May 2022 edition |
 | WisdomTree | its 2024 report says "Yes" for 1,353 votes, which is counted as no vote; votes no series itself: all its votes are `EXTERNAL`, and it has no policy of its own |
+
+**How State Street's bank shares were recognised.** The fund documents speak of "certain" banks and name none. The list
+(`issuer_adviser` in `config/institutions.yaml`) holds companies with a bank in the United States that stand in State Street's
+reports until June 2025 and in none of August 2026, while BlackRock and Vanguard voted at nearly all of them, and US banks that
+were taken over before. The gap of 2026 and the Board's list may not be the same; a company can be on ours by mistake, or
+missing. That is why the votes say `UNRESOLVED`: nobody is named as the voter.
 
 Something missing here, or wrong in the data? Use the "Report a data error" form.

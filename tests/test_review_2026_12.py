@@ -165,3 +165,57 @@ def test_a_package_names_itself_by_the_release_people_cite(conn, tmp_path):
     assert '"version": "t"' in (out / "datapackage.json").read_text()
     assert "version t (commit" in (sheet := (out / "DATASHEET.md").read_text())
     assert "aum_usd_tr" not in sheet
+
+
+def test_state_streets_votes_at_banks_are_not_called_state_streets():
+    """The funds' board votes "certain bank" shares by ISS's policy since October 2023; State Street decides the rest."""
+    from glasshouse import registry
+    inst = registry.load()
+    for e in inst["state_street"]["npx_ciks"]:
+        rules = engine.normalize_rules(e)
+        engine.validate_rules(rules, e["cik"])
+
+        def who(cusip, day, isin="", rules=rules):
+            return engine.resolve_key(rules, "S000006408", day, cusip, isin)
+        assert who("060505104", "2024-04-24") == "UNRESOLVED"        # Bank of America
+        assert who("", "2025-05-02", "GB0005405286") == "UNRESOLVED"  # HSBC, by ISIN
+        assert who("060505104", "2023-04-25") == "SSGA"              # before the board kept them
+        assert who("037833100", "2024-02-28") == "SSGA"              # Apple
+        assert who("060505104", None) == "UNDATED"
+        assert engine.rule_keys(rules) == {"SSGA", "UNRESOLVED"}
+    rows = [r for r in rel.release.voting_advisers_rows(inst)[0] if r[0] == "state_street"]
+    named = [dict(zip(rel.release.VOTING_ADVISERS_COLS, r, strict=True)) for r in rows]
+    assert {(r["adviser_key"], bool(r["issuers"])) for r in named} == {("SSGA", False), ("UNRESOLVED", True)}
+
+
+def test_two_northern_funds_vote_by_another_policy():
+    from glasshouse import registry
+    e = registry.load()["northern_trust"]["npx_ciks"][0]
+    keys = {s: engine.resolve_key(engine.normalize_rules(e), s, "2024-05-01") for s in ("S000019579", "S000055816", "S000000001")}
+    assert keys == {"S000019579": "NTI_SRI", "S000055816": "NTI_SRI", "S000000001": "NTI"}
+
+
+def test_the_votes_file_and_the_index_agree_on_a_rule_for_one_company(conn, tmp_path):
+    """Two companies, one fund: only the votes at the bank lose the manager's key."""
+    reg = {"alpha": {"npx_ciks": [{"cik": "1", "adviser_key": "ALPHA", "adviser_source": "https://www.sec.gov/x",
+                                   "issuer_adviser": [{"key": "UNRESOLVED", "from": "2023-07-01", "issuers": ["060505"]}]}]}}
+    ids = [r[0] for r in conn.execute("SELECT id FROM institutions")]
+    assert ids, "the shared world has managers"
+    iid = conn.execute("SELECT institution_id FROM filings WHERE cik IS NOT NULL LIMIT 1").fetchone()[0]
+    cik = conn.execute("SELECT cik FROM filings WHERE institution_id=? LIMIT 1", (iid,)).fetchone()[0]
+    reg = {iid: {"npx_ciks": [dict(reg["alpha"]["npx_ciks"][0], cik=cik)]}}
+    acc = conn.execute("SELECT accession FROM filings WHERE institution_id=? LIMIT 1", (iid,)).fetchone()[0]
+    for cusip, name in (("060505104", "BANK OF AMERICA CORP"), ("037833100", "APPLE INC")):
+        conn.execute("INSERT INTO votes (accession, issuer_name, cusip, meeting_date, vote_description, category_type, "
+                     "vote_source, how_voted, shares_voted, vote_series, is_duplicate) VALUES "
+                     "(?,?,?,'04/24/2024','Report on Lobbying','OTHER','SECURITY HOLDER','FOR',10,'S000000009',0)",
+                     (acc, name, cusip))
+    conn.commit()
+    engine.build(tmp_path / "l.db", tmp_path / "e.db", reg)
+    eng = engine.sqlite3.connect(tmp_path / "e.db")
+    index = dict(eng.execute("SELECT cusip, adviser FROM proposals WHERE institution_id=? AND description LIKE "
+                             "'Report on Lobbying%' AND cusip IN ('060505104','037833100')", (iid,)).fetchall())
+    assert index == {"060505104": "UNRESOLVED", "037833100": "ALPHA"}
+    rules, split, shared = rel.release.adviser_context(conn, reg)
+    lines = rel.release.votes_rows(conn, ["cusip", "isin", "vote_series"], "WHERE v.vote_series='S000000009'", rules, split, shared)
+    assert {r[0]: r[-1] for r in lines()} == index
