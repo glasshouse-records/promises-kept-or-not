@@ -22,7 +22,7 @@ from pathlib import Path
 
 from . import __version__
 from .contradictions import distinct_versions
-from .ledger import iso_meeting_date
+from .ledger import iso_meeting_date, proposer_sql
 from .publish import PUBLIC_TABLES
 
 # Per-table, per-column human descriptions — the public contract. Only public
@@ -197,9 +197,10 @@ _DAY = "iso GLOB '[12][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]' AND substr(iso,6,2) 
 
 
 # The kinds of vote a shipped line can be, in display order. Computed from the
-# filed N-PX fields (vote_source, category_type), never from our own matching.
+# filed N-PX fields (vote_source, category_type) and, where no usable source was filed, from a
+# title that says "shareholder proposal" (ledger.proposer_sql).
 _KINDS = ("shareholder_proposals", "director_elections", "say_on_pay", "management_other")
-_KIND_SQL = ("CASE WHEN IFNULL(v.vote_source,'')='SECURITY HOLDER' THEN 'shareholder_proposals' "
+_KIND_SQL = (f"CASE WHEN {proposer_sql()}='SECURITY HOLDER' THEN 'shareholder_proposals' "
              "WHEN IFNULL(v.category_type,'')='DIRECTOR ELECTIONS' THEN 'director_elections' "
              "WHEN IFNULL(v.category_type,'')='SECTION 14A SAY-ON-PAY VOTES' THEN 'say_on_pay' "
              "ELSE 'management_other' END")

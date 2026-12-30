@@ -50,13 +50,7 @@ from .contradictions import (
     proposal_is_oppositional,
 )
 from .http import DATA_DIR
-from .ledger import (
-    DB_PATH,
-    NON_LEGACY_VOTE_SQL,
-    UNUSABLE_LABELS,
-    _thousands_filings,
-    iso_meeting_date,
-)
+from .ledger import DB_PATH, NON_LEGACY_VOTE_SQL, _thousands_filings, iso_meeting_date, proposer_sql
 
 logger = logging.getLogger(__name__)
 
@@ -847,6 +841,27 @@ def _mislabelled_filings(items: list[tuple]) -> list[str]:
     return sorted(acc for acc, (n, wrong) in seen.items() if n >= 20 and wrong > n / 10)
 
 
+_RIVAL = re.compile(
+    r"\bdissident\b|\bopposed by the (?:company|board)\b|\b(?:share|stock)holder nominee"
+    r"|\bnominees? of (?:the |a )?(?:dissident|(?:share|stock)holder)|\bopposition nominee"
+    r"|\bnot (?:recommended|endorsed) by (?:the )?(?:company|board)\b", re.IGNORECASE)
+_A_SEAT = re.compile(r"^\W*(?:to )?elect\b|^\W*(?:re-?)?election (?:of|at)\b|\bnominee\b", re.IGNORECASE)
+
+
+def _contested(sponsored: list[tuple], items: list[tuple]) -> set[tuple[str, str]]:
+    """Meetings (issuer code, day) at which rivals stood for the board: some filer calls a nominee
+    opposed by the company, or two managers file a seat at a US company as a shareholder's item. All
+    nominees of such a meeting are left out: Trian's candidates at Walt Disney (2024-04-03) stood as
+    management's, and one nominee is on every proxy card. `sponsored`: (institution, CUSIP, day,
+    title) of shareholder items; `items`: (CUSIP, day, title) of nominees."""
+    out = {((c or "").strip().upper()[:6], d or "") for c, d, title in items if _RIVAL.search(title or "")}
+    who: dict[tuple, set] = defaultdict(set)
+    for iid, c, d, title in sponsored:
+        if _A_SEAT.search(title or "") and "proposal" not in title.lower():
+            who[((c or "")[:6], d)].add(iid)
+    return {k for k in out | {k for k, m in who.items() if len(m) >= 2} if k[0] and k[1]}
+
+
 def _grouped(led: sqlite3.Connection, which: str,
              resolvers: dict[str, dict[str, dict]] | None = None, keep_lines: bool = False,
              shared: dict | None = None, left_out: list | None = None) -> dict[tuple, dict]:
@@ -1120,9 +1135,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     for iid, keys in split.items():
         eng.executemany("INSERT INTO adviser_scope VALUES (?,?)", [(iid, k) for k in sorted(keys)])
     resolvers = {iid: rules[iid] for iid in split}
-    unlabelled = ",".join(f"'{a}'" for a in sorted(UNUSABLE_LABELS))     # who proposed is not known
-    groups = _grouped(led, "v.vote_source = 'SECURITY HOLDER' AND v.accession NOT IN "
-                      f"({unlabelled})", resolvers, True, shared, left_out)
+    groups = _grouped(led, f"{proposer_sql()} = 'SECURITY HOLDER'", resolvers, True, shared, left_out)
 
     rows, fts, bk_items, line_rows = [], [], [], []
     for pid, g in _stable_ids(groups):
@@ -1161,13 +1174,18 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     eng.executemany("INSERT INTO proposal_fts(rowid, description, issuer_name) VALUES (?,?,?)", fts)
 
     # Management's director nominees: where board-composition policy is acted on.
-    dgroups = _grouped(led, "v.vote_source = 'ISSUER' AND v.category_type = 'DIRECTOR ELECTIONS'",
-                       resolvers, False, shared, left_out)
-    drows = []
+    dgroups = _grouped(led, f"v.category_type = 'DIRECTOR ELECTIONS' AND {proposer_sql()} IN "
+                       "('ISSUER', 'UNKNOWN')", resolvers, False, shared, left_out)
+    contested = _contested([(r[1], r[3], r[4], r[6]) for r in rows if r[22] == "US"],
+                           [(g["row"]["cusip"], g["row"]["md"], g["row"]["d"]) for g in dgroups.values()])
+    drows, n_contested = [], 0
     for did, g in _ids(dgroups):
         v = g["row"]
         md = v["md"] or ""
         cusip = (v["cusip"] or "").strip().upper()
+        if (cusip[:6], md) in contested:
+            n_contested += 1
+            continue
         drows.append((did, v["iid"], v["issuer_name"], cusip, md,
                       int(md[:4]) if md[:4].isdigit() else None, v["d"] or "", _position(g),
                       g["n"], g["for"], g["against"], g["abstain"] + g["other"],
@@ -1273,6 +1291,8 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         "shared_trust_lines_left_out": len(left_out),
         "shifted_filings": ",".join(_shifted_filings(
             [(r[17], r[1], _issuer_code(r[3]), r[4]) for r in rows])),
+        "contested_meetings": len(contested),
+        "contested_items_left_out": n_contested,
         "mislabelled_filings": ",".join(_mislabelled_filings([(r[17], r[22], r[6]) for r in rows])),
         "policy_versions": n_versions,
         "policy_sentences": sid,
@@ -1313,7 +1333,7 @@ def rules_sha() -> str:
     for f in (CONFIG_PATH, here / "engine.py", here / "contradictions.py"):
         h.update(Path(f).read_bytes())
     # ... and what `ledger` says about a line's day and about filings that cannot be used
-    h.update(repr((iso_meeting_date("d"), NON_LEGACY_VOTE_SQL, sorted(UNUSABLE_LABELS))).encode())
+    h.update(repr((iso_meeting_date("d"), NON_LEGACY_VOTE_SQL, proposer_sql())).encode())
     return h.hexdigest()
 
 
@@ -2754,7 +2774,7 @@ class Engine:
                        (v.legacy_format IS NOT NULL) AS lg
                 FROM votes v JOIN filings f ON f.accession = v.accession
                 WHERE f.institution_id=? AND v.is_duplicate=0 AND {NON_LEGACY_VOTE_SQL}
-                  AND v.vote_source='SECURITY HOLDER' AND {iso}=?
+                  AND {proposer_sql()}='SECURITY HOLDER' AND {iso}=?
                   AND (UPPER(TRIM(v.cusip))=? OR (?='' AND v.issuer_name=?))""",
                 (r["institution_id"], r["meeting_date"], r["cusip"], r["cusip"],
                  r["issuer_name"])):

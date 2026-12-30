@@ -540,19 +540,20 @@ def check_engine_current(conn: sqlite3.Connection, eng: sqlite3.Connection) -> i
 def check_decisions(conn: sqlite3.Connection, eng: sqlite3.Connection) -> None:
     """Refuse a decision that names another company, day, text or filing than the vote it stands
     on: a filing read again keeps its line numbers, and `check_engine_current` does not see it."""
-    from .ledger import NON_LEGACY_VOTE_SQL, iso_meeting_date
-    for table, title, source in (("proposals", "description", "'SECURITY HOLDER'"),
-                                 ("director_votes", "nominee_item", "'ISSUER'"),
-                                 ("pay_votes", "description", "vote_source")):
+    from .ledger import NON_LEGACY_VOTE_SQL, iso_meeting_date, proposer_sql
+    for table, title, by in (("proposals", "description", ("SECURITY HOLDER",)),
+                                 ("director_votes", "nominee_item", ("ISSUER", "UNKNOWN")),
+                                 ("pay_votes", "description", None)):
         rows = eng.execute(f"SELECT vote_id, issuer_name, cusip, meeting_date, {title}, "
                            f"accession FROM {table} ORDER BY vote_id")
         while chunk := rows.fetchmany(500):
             said = {r[0]: tuple(r[1:]) for r in chunk}
-            held = {r[0]: tuple(r[1:]) for r in conn.execute(
+            held = {r[0]: tuple(r[1:-1]) for r in conn.execute(
                 f"SELECT id, issuer_name, UPPER(TRIM(COALESCE(cusip, ''))), "
-                f"COALESCE({iso_meeting_date()}, ''), COALESCE(vote_description, ''), accession "
+                f"COALESCE({iso_meeting_date()}, ''), COALESCE(vote_description, ''), accession, "
+                f"{proposer_sql('votes')} "
                 f"FROM votes WHERE id IN ({','.join('?' * len(said))}) "
-                f"AND vote_source IS {source} AND {NON_LEGACY_VOTE_SQL}", list(said))}
+                f"AND {NON_LEGACY_VOTE_SQL}", list(said)) if by is None or r[-1] in by}
             for vid, what in said.items():
                 if held.get(vid) != what:
                     raise UnfitDataError(f"{table}: the decision on vote {vid} says {what}, the vote "
@@ -635,7 +636,8 @@ release (see `votes.legacy_format`).
 ### Kinds of vote (`COVERAGE.json` `vote_kinds`, `votes_by_kind`)
 
 Assigned per shipped line from the filed fields, in this order: `shareholder_proposals`
-(`vote_source` = SECURITY HOLDER); else `director_elections` (`category_type` = DIRECTOR
+(`vote_source` = SECURITY HOLDER; where the filer left it blank or its marks are unusable, a title
+that begins with "shareholder proposal" or "stockholder proposal"); else `director_elections` (`category_type` = DIRECTOR
 ELECTIONS); else `say_on_pay` (`category_type` = SECTION 14A SAY-ON-PAY VOTES); else
 `management_other` (every other management item: auditors, capital structure, and so on). An
 institution whose shipped votes are one kind only (for example `say_on_pay`) has no other kind of

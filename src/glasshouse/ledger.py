@@ -433,12 +433,26 @@ UNUSABLE_FILINGS = {
                             "(Home Depot 2024-03-18; its sister filings and all others 2024-05-16)",
 }
 
-# Filings whose votes are right and whose word on who proposed an item is wrong: none of their
-# lines becomes a shareholder decision. `engine.build` names new ones in `mislabelled_filings`.
+# Filings whose votes are right and whose word on who proposed an item is wrong: the title says it
+# instead (`proposer_sql`). `engine.build` names new ones in its `mislabelled_filings`.
 UNUSABLE_LABELS = {
     "0001193125-26-375638": "JPMorgan, second amendment of 2026: calls auditors, pay and management's "
                             "nominees shareholder proposals, and real ones management's",
+    "0001438934-24-001477": "Diamond Hill, 2023-24: calls every item the issuer's",
 }
+
+
+def proposer_sql(alias: str = "v") -> str:
+    """Who put a vote line's item on the ballot: SECURITY HOLDER, ISSUER or UNKNOWN. As filed; where
+    the filer left it blank (Global X 2023-25, Artisan 2024-25: 1,000 US proposals were missing) or
+    its word is unusable, a title that begins with "shareholder proposal" says so itself. Nothing
+    is guessed for the other lines: they are UNKNOWN."""
+    title = f"LTRIM(LOWER({alias}.vote_description))"
+    says = " OR ".join(f"{title} LIKE '{lead}{who}holder proposal%'"
+                       for lead in ("", "a ", "the ", "to vote on a ") for who in ("share", "stock"))
+    known = ",".join(f"'{acc}'" for acc in sorted(UNUSABLE_LABELS))
+    return (f"(CASE WHEN IFNULL({alias}.vote_source,'') <> '' AND {alias}.accession NOT IN ({known}) "
+            f"THEN {alias}.vote_source WHEN {says} THEN 'SECURITY HOLDER' ELSE 'UNKNOWN' END)")
 
 
 def dedupe_rules() -> str:

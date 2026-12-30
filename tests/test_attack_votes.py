@@ -367,6 +367,57 @@ def test_the_labels_of_a_known_mixed_up_filing_make_no_shareholder_decision(w):
     assert e.db.execute("SELECT value FROM meta WHERE key='mislabelled_filings'").fetchone()[0] == ""
 
 
+def test_a_blank_sponsor_is_read_from_a_title_that_says_it(w):
+    """Global X left the sponsor out of its reports of 2024 and 2025: its shareholder proposals
+    were missing, and it seemed to have voted on none."""
+    w.filing("N")
+    w.vote("N", "AGAINST", "A shareholder proposal regarding report on climate transition plan")
+    w.vote("N", "AGAINST", "Stockholder Proposal - Report on Climate Lobbying", cusip="123456AA1")
+    w.vote("N", "FOR", "Approve amendment of the shareholder proposal deadline", cusip="223456AA1")
+    w.vote("N", "FOR", "Climate Action Plan", cusip="323456AA1")
+    w.c.execute("UPDATE votes SET vote_source=''")
+    e = w.engine()
+    assert e.db.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 2
+    w.c.execute("UPDATE votes SET vote_source='ISSUER'")
+    assert w.engine().db.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 0
+
+
+def _seats(w, acc, inst, *titles, source="ISSUER"):
+    w.filing(acc, inst=inst, cik=str(sum(map(ord, inst))))
+    for t in titles:
+        w.vote(acc, "FOR", t)
+    w.c.execute("UPDATE votes SET vote_source=?, category_type='DIRECTOR ELECTIONS', isin='US0378331005' "
+                "WHERE accession=?", (source, acc))
+
+
+def _directors(w):
+    return w.engine().db.execute("SELECT COUNT(*) FROM director_votes").fetchone()[0]
+
+
+def test_a_rivals_candidates_are_never_managements_nominees(w):
+    """Walt Disney, 2024-04-03: the candidates of Trian stood as management's nominees."""
+    _seats(w, "A", "a", "Elect Mary Roe", "Elect John Doe")
+    assert _directors(w) == 2
+    _seats(w, "B", "b", "TRIAN NOMINEE OPPOSED BY THE COMPANY: John Doe")
+    assert _directors(w) == 0
+
+
+def test_seats_that_two_managers_file_as_a_shareholders_item_are_contested(w):
+    _seats(w, "A", "a", "Elect Mary Roe", "Elect John Doe")
+    _seats(w, "B", "b", "Elect John Doe", source="SECURITY HOLDER")
+    assert _directors(w) == 2                         # one filer alone can be mistaken
+    _seats(w, "C", "c", "Elect John Doe", source="SECURITY HOLDER")
+    assert _directors(w) == 0
+
+
+def test_a_proposal_about_elections_makes_no_contest(w):
+    _seats(w, "A", "a", "Elect Mary Roe")
+    for i in "BC":
+        _seats(w, i, i.lower(), "Shareholder proposal: elect each director annually",
+               "Request for Cumulative Voting for Board Elections", source="SECURITY HOLDER")
+    assert _directors(w) == 1
+
+
 def test_two_real_meetings_of_a_few_companies_are_no_shift(w):
     _record_dates(w, 2)
     assert w.engine().db.execute("SELECT value FROM meta WHERE key='shifted_filings'").fetchone()[0] == ""

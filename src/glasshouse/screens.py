@@ -84,7 +84,7 @@ from pathlib import Path
 from . import engine
 from .contradictions import THEMES as POLICY_THEMES
 from .http import DATA_DIR
-from .ledger import NON_LEGACY_VOTE_SQL, iso_meeting_date
+from .ledger import NON_LEGACY_VOTE_SQL, iso_meeting_date, proposer_sql
 
 MIN_BALLOTS = 30
 MIN_MANAGERS = 3
@@ -481,7 +481,7 @@ def s5_esg_funds(eng: engine.Engine, year: int | None = None,
     for r in eng.ledger.execute(
             f"SELECT f.institution_id i, UPPER(TRIM(v.cusip)) c, v.issuer_name n, {iso} d "
             f"FROM votes v JOIN filings f ON f.accession = v.accession "
-            f"WHERE v.vote_series IN ({ids}) AND v.vote_source = 'SECURITY HOLDER' "
+            f"WHERE v.vote_series IN ({ids}) AND {proposer_sql()} = 'SECURITY HOLDER' "
             f"AND v.is_duplicate = 0 AND {NON_LEGACY_VOTE_SQL}", list(esg)):
         seen_pairs.add((r["i"], r["c"], r["d"]))
         seen_pairs.add((r["i"], r["n"], r["d"]))
