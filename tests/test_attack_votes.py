@@ -727,8 +727,9 @@ def test_a_foreign_company_with_shares_in_new_york_has_no_us_contest(w):
     """Vale, Petrobras, AXA: minority holders fill seats there every year, no rivals stood."""
     seat = "Elect Aristoteles Nogueira Filho as Director Appointed by Minority Shareholder"
     for acc in ("A", "B"):
-        _seats(w, acc, acc.lower(), "Elect Mary Roe", "Elect Jane Doe", "Elect John Poe")
-        _seats(w, acc + "2", acc.lower(), seat, source="SECURITY HOLDER")
+        _seats(w, acc, acc.lower(), "Elect Mary Roe", "Elect Jane Doe")
+        _seats(w, acc + "2", acc.lower(), seat, "Elect Ann Lee", source="SECURITY HOLDER")
+        _seats(w, acc + "3", acc.lower(), "Elect Mary Roe", "Elect Jane Doe")     # half of all lines, as at Petrobras
     w.c.execute("UPDATE votes SET issuer_name='Vale SA', isin='BRVALEACNOR0', cusip='P9661Q155'")
-    w.c.execute("UPDATE votes SET isin='US91912E1055', cusip='91912E105' WHERE accession IN ('A2','B2')")
-    assert _directors(w) == 6
+    w.c.execute("UPDATE votes SET isin='US91912E1055', cusip='91912E105' WHERE LENGTH(accession)=2")
+    assert _directors(w) == 8

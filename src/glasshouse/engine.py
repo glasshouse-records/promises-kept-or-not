@@ -1261,7 +1261,8 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     pgroups = _grouped(led, f"v.category_type = 'SECTION 14A SAY-ON-PAY VOTES' AND {proposer_sql()} <> 'SECURITY HOLDER'",
                        resolvers, False, shared, left_out)
     # Where a filer gives no ISIN, the company's other lines say in which country it issued its shares.
-    # Most of them must be American: Vale's shares in New York do not make its board a US matter.
+    # Four in five must be American: half of Petrobras' lines are about its shares in New York, and its board is no US
+    # matter for that. (Measured 2026-12-30: no foreign company above 50%, no US company below 89%.)
     countries: dict[str, Counter] = defaultdict(Counter)
     for g in (*dgroups.values(), *groups.values(), *pgroups.values()):
         if country := isin_country(g["isins"]):
@@ -1271,7 +1272,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     def american(cusip, name):
         code, by_name = _company(cusip, name)
         c = countries[by_name] or countries[code]
-        return 2 * c["US"] > c.total()
+        return c["US"] > 0.8 * c.total()
 
     slivers = _slivers(groups, dgroups, pgroups)
 
