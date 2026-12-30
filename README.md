@@ -142,6 +142,11 @@ What the restored ledger is and is not:
   ships only kept rows. The as-filed duplicates, the `legacy_html` rows and the
   administrative lines with no vote (`how_voted` empty) are not in it, so items the full
   ledger lists with position `NONE` are absent.
+- An index built from it is not quite the same as the bundle's own decision tables. Some proxy fights are known only from
+  those administrative lines: for v2026-12-30 the index finds 60 of the 86 contested meetings, so about 590 director decisions
+  appear that the bundle leaves out. VanEck's decisions lose their adviser key, and a few rows spell a company or an item
+  differently. No decision with a vote is missing and none has another position (5.4 million compared). For proxy fights
+  use the bundle's tables, and do not make a release from a restored ledger.
 - **Policy text is not in the bundle.** The policy captures are restored with their
   URLs, hashes and Wayback timestamps, but the engine has no policy sentences:
   `policy_search` and `policy_diff` return nothing and say so. Re-fetch the public

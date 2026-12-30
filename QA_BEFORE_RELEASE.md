@@ -32,7 +32,7 @@ be done.
 7. **Against the last version.** Compare rows per manager and the support rate per theme with the published
    version. Explain every change above 2 points, or do not release.
 8. **Restore.** `glasshouse restore` the bundle into an empty `GLASSHOUSE_DATA_DIR`, build the index, and
-   compare three figures with the original.
+   compare its decisions with the bundle's tables. Only the differences named in `README.md` may be left.
 9. **The page.** `PYTHONPATH=src .venv/bin/python -m glasshouse.explorer --release <bundle> --out data/_site/explore --draft`, serve
    it locally, open it in a real browser, also at phone width and with the keyboard only. Change the
    manager while the table is loading. The console shows no error, and the page says it is a draft.
