@@ -243,7 +243,7 @@ METHODOLOGY_PROPOSALS = (
     "Rates over lines weight a proposal by how many of a manager's funds hold the "
     "stock; the engine counts each decision once.",
     "The position is SHARE-weighted: funds routinely file a sliver the other way "
-    "(0.2–2.5% of shares at State Street), so the minority side must carry at least "
+    "(mostly under 4% of shares at State Street), so the minority side must carry at least "
     "5% of shares voted before the position is `SPLIT`.",
     "the engine never aggregates lines voted by different advisers into one item: "
     "each adviser's decision is its own row",
