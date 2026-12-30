@@ -271,6 +271,12 @@ def _company(eng, row) -> str:
     return clean(row["issuer_name"]) if len(same) > 1 else ""
 
 
+def _undated(eng, table: str, iid: str) -> int:
+    """Votes of the house whose meeting date cannot be read: no season and no adviser can be told."""
+    return eng.db.execute(f"SELECT COUNT(*) FROM {table} WHERE institution_id=? AND year IS NULL",
+                          (iid,)).fetchone()[0]
+
+
 def _record(eng, spec) -> Fact:
     iid, adv = _scope(eng, spec)
     subject = spec["subject"]
@@ -288,12 +294,12 @@ def _record(eng, spec) -> Fact:
     if doubles > MAX_DOUBLES * t["n"]:
         raise StoryError(f"{doubles} of these {t['n']} votes may be the same ballot, worded differently in "
                          "two filings of the house: the count would be wrong")
-    seasons = []
+    seasons, undated = [], _undated(eng, _table(subject), iid)
     for y in range(SHARES_SINCE, int(until[:4]) + 1):
         s, _ = _tally(eng, iid, adv, subject, f"{y}-07-01", f"{y + 1}-06-30")
         if not s["n"]:
             if y < int(until[:4]) - (until[5:7] < "07"):
-                seasons.append(f"July {y} to June {y + 1}: none on file")
+                seasons.append(f"July {y} to June {y + 1}: none on file" + " with a readable date" * bool(undated))
         else:
             seasons.append(f"July {y} to June {y + 1}: {s['for']:,} for, {s['against']:,} against"
                            + (f", {s['n'] - s['for'] - s['against']:,} neither"
@@ -312,7 +318,9 @@ def _record(eng, spec) -> Fact:
         "record", f"{_who(eng, iid, adv)} voted on {_items(t['n'], subject)} at "
         f"{_count(meetings, 'meeting')} of {_count(companies, 'company', 'companies')} from "
         f"{since} to {until}: {_figures(t)}.{_rate(t)} These are all votes of that kind on file "
-        f"{'for these funds ' if adv else ''}since filings began to state share counts. {'; '.join(seasons)}.",
+        f"{'for these funds ' if adv else ''}since filings began to state share counts"
+        + (f", except {undated:,} whose meeting date cannot be read" if undated else "")
+        + f". {'; '.join(seasons)}.",
         f"{_who(eng, iid, adv)}: {t['for']:,} for, {t['against']:,} against"
         + (f", {t['n'] - t['for'] - t['against']:,} neither" if t["n"] > t["for"] + t["against"]
            else "") + f" on {_items(t['n'], subject)}",

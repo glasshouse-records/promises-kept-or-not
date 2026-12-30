@@ -56,7 +56,7 @@ def test_a_policy_that_returns_to_an_earlier_wording_is_a_new_version(conn, tmp_
 
 
 def _three(conn, tmp_path, *dated):
-    for i, (day, text, written) in enumerate(dated):
+    for day, text, written in dated:
         _snap(conn, text, day)
         conn.execute("UPDATE commitments SET doc_created_at=? WHERE id=(SELECT MAX(id) FROM commitments)",
                      (written,))

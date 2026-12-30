@@ -113,7 +113,7 @@ def test_every_shipped_file_under_cap(tmp_path, monkeypatch):
 
 def test_missing_table_fails(tmp_path):
     rel = _release(tmp_path)
-    (rel / "facts" / "filings.parquet").unlink()
+    (rel / "facts" / "commitments.parquet").unlink()
     with pytest.raises(explorer.ExplorerBuildError, match="missing"):
         explorer.build(rel, tmp_path / "out")
 
@@ -389,6 +389,17 @@ console.log(asked[0].includes("coalesce(oppositional, 1)") && asked[0].includes(
     assert "climate | asks for more of it | share-weighted | 40 | 4 | 36 | 0 | 10.0%" in out
     assert "climate | asks to undo it, or unclear | share-weighted | 30 | 30 | 0 | 0 | 100.0%" in out
     assert out.strip().endswith("true")
+
+
+def test_no_rate_is_shown_over_all_countries_and_no_count_of_other_firms_funds():
+    """BlackRock "fell" from 56% to 10% in a year: its filings had stopped calling the routine items
+    of Chinese companies shareholder proposals. And 67 of the 74 funds shown for GQG were others'."""
+    page = explorer._HTML
+    assert 'pick ? rateCell(x.f, x.a) : "not comparable' in page
+    assert page.index('value: "@us"') < page.index("all countries (no rate)")     # the first is preset
+    assert "isin_country = 'US'" in page
+    assert "fund series on file" not in page and "SEC filings with these votes" not in page
+    assert "the filer's own word" in page
 
 
 def test_a_handful_of_votes_gets_no_percentage():

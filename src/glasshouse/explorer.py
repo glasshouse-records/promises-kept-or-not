@@ -76,8 +76,6 @@ ALLOWED_TABLES = (
     "policy_versions",
     "institutions",
     "voting_advisers",
-    "fund_series",
-    "filings",
     "commitments",
     "voting_scope_notes",
 )
@@ -273,9 +271,9 @@ def _csp(html: str) -> str:
 
 def _catch_all() -> set[str]:
     """Adviser keys that are catch-all buckets, never a policy-bearing manager:
-    the engine's own list, plus UNDATED (datasheet: never comparable)."""
+    the engine's own list (datasheet: never comparable)."""
     from . import engine
-    return set(engine.CATCH_ALL) | {engine.UNDATED}
+    return set(engine.CATCH_ALL)
 
 
 SITE_URL = "https://glasshouse-records.github.io/promises-kept-or-not/"
@@ -460,8 +458,8 @@ footer{margin:3rem 0 2rem;color:var(--muted);font:400 .8rem var(--mono)}
 <div class="kicker">Release @@RELEASE@@ &middot; @@ISSUED@@</div>
 <h1>What they voted, what they said</h1>
 <p class="lede">Pick a financial institution and the adviser that votes for its funds. See the
-archived voting policies, how its funds voted on shareholder proposals, and every ballot with a link to
-the SEC filing it came from. It runs entirely in your browser on the dataset files shipped with this page.</p>
+archived voting policies, how its funds voted on shareholder proposals, and each of those votes with a
+link to the SEC filing it came from. It runs entirely in your browser on the dataset files shipped with this page.</p>
 
 <section class="card caveats" id="caveats" aria-label="Caveats">
 <span class="ribbon">Read first</span>
@@ -472,7 +470,11 @@ proposal text and the policy before you write anything.</li>
 company to undo or question climate or diversity goals. They are counted on their own rows, marked
 &ldquo;asks to undo it, or unclear&rdquo;. That sorting is automatic too.</li>
 <li><b>Only the funds on file, not whole firms.</b> Votes are from N-PX filings of the funds we hold.
-No row here means no data collected, not a clean record.</li>
+No row here means no data collected, or a filing that does not say who proposed an item; it never means a
+clean record.</li>
+<li><b>&ldquo;Shareholder proposal&rdquo; is the filer's own word.</b> Outside the United States most of these are
+routine items, such as directors named by a controlling shareholder, and filers mark them differently from
+year to year. So no rate is shown over all countries: use one theme, or US companies.</li>
 <li><b>2022-23 lines are line-weighted and not comparable.</b> Those filings print no share counts,
 so each decision is weighted by how many funds voted, not by shares. Rates are never mixed across
 the two bases; they sit on separate rows.</li>
@@ -509,7 +511,8 @@ the stronger evidence of when the policy existed.</p>
 
 <h2>Shareholder proposals by season</h2>
 <p class="secnote">Seasons run 1 July to 30 June. &ldquo;Voted for&rdquo; is
-FOR / (FOR + AGAINST); n is that denominator. Below 20 votes no rate is shown.</p>
+FOR / (FOR + AGAINST); n is that denominator. Below 20 votes no rate is shown. &ldquo;US companies&rdquo;
+means a US security number (ISIN); most lines of 2022-23 give none and are not in that row.</p>
 <div class="pick"><div><label for="theme">Theme filter (applies to this table and the ballots)</label>
 <select id="theme"></select></div></div>
 <div class="card tablewrap" tabindex="0" role="region" aria-label="Shareholder proposals by season"><table id="seasons"></table></div>
@@ -526,7 +529,8 @@ support for that goal.</p>
 <div class="card tablewrap" tabindex="0" role="region" aria-label="Say-on-pay"><table id="pay"></table></div></div>
 
 <div id="ballotsec"><h2>Individual ballots</h2>
-<p class="secnote">One row per decision on a shareholder proposal. The filing link goes to the SEC
+<p class="secnote">One row per decision on a shareholder proposal, security and wording: two share classes, or two
+filings that word one item differently, give two rows. The filing link goes to the SEC
 N-PX filing the vote came from. Newest first, filtered by the theme above.</p>
 <div class="card tablewrap" tabindex="0" role="region" aria-label="Individual ballots"><table id="ballots"></table>
 <p><button id="more" hidden>Show more</button> <span class="sub" id="ballotcount"></span></p></div></div>
@@ -560,8 +564,6 @@ const FILES = {
   voting_advisers: "voting_advisers.parquet",
   policy_versions: "policy_versions.parquet",
   commitments: "commitments.parquet",
-  filings: "filings.parquet",
-  fund_series: "fund_series.parquet",
   proposal_decisions: "proposal_decisions.parquet",
   pay_decisions: "pay_decisions.parquet",
   voting_scope_notes: "voting_scope_notes.parquet",
@@ -694,7 +696,7 @@ async function init() {
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
   conn = await db.connect();
   await conn.query("SET custom_extension_repository = " + q(v.replace(/\/$/, "")));
-  for (const n of ["institutions", "voting_advisers", "policy_versions", "commitments", "filings", "fund_series", "voting_scope_notes"])
+  for (const n of ["institutions", "voting_advisers", "policy_versions", "commitments", "voting_scope_notes"])
     await fetchFile(n, n);
   await loadBig();
   const list = await rows(`SELECT i.id, i.display_name FROM institutions i
@@ -785,10 +787,6 @@ async function onAdviser() {
   adv = v === NULLKEY ? null : v;
   status("Querying…");
   const [s] = await rows(`SELECT
-    (SELECT count(DISTINCT fs.series_id) FROM fund_series fs JOIN filings f ON f.accession = fs.accession
-      WHERE f.institution_id = ${q(inst)}) AS funds,
-    (SELECT count(DISTINCT accession) FROM (SELECT accession FROM pd WHERE ${base()}
-      UNION ALL SELECT accession FROM pay WHERE ${base()})) AS npx,
     (SELECT count(*) FROM pay WHERE ${base()} AND kind = 'approval') AS pay,
     (SELECT count(*) FROM pd WHERE institution_id = ${q(inst)}) AS elsewhere,
     (SELECT count(*) FROM pd WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")}) AS decisions,
@@ -797,8 +795,7 @@ async function onAdviser() {
     (SELECT max(meeting_date) FROM (SELECT meeting_date FROM pd WHERE ${base()} UNION ALL
       SELECT meeting_date FROM pay WHERE ${base()}) WHERE try_cast(meeting_date AS DATE) IS NOT NULL) AS last`);
   const sc = $("scope"); sc.replaceChildren();
-  for (const [k, val] of [["fund series on file (all advisers)", s.funds], ["SEC filings with these votes", s.npx],
-    ["shareholder-proposal decisions", s.decisions], ["say-on-pay votes", s.pay], ["first meeting", s.first || "n/a"], ["last meeting", s.last || "n/a"]])
+  for (const [k, val] of [["shareholder-proposal decisions", s.decisions], ["say-on-pay votes", s.pay], ["first meeting", s.first || "n/a"], ["last meeting", s.last || "n/a"]])
     sc.append(el("span", {}, el("b", { text: typeof val === "number" ? fmt(val) : val }), " " + k));
   const catchKey = adv !== null && CATCH_ALL.includes(adv);
   $("propsec").hidden = $("ballotsec").hidden = !s.decisions;
@@ -813,7 +810,8 @@ async function onAdviser() {
       SELECT unnest(string_split(trim(themes, ','), ',')) AS t FROM pd
       WHERE institution_id = ${q(inst)} AND ${advSql("adviser_key")} AND themes <> '') GROUP BY 1 HAVING t <> ''
       ORDER BY n DESC`);
-  const ts = $("theme"); ts.replaceChildren(el("option", { value: "", text: "All shareholder proposals" }));
+  const ts = $("theme"); ts.replaceChildren(el("option", { value: "@us", text: "All subjects, at US companies" }),
+    el("option", { value: "", text: "All subjects, all countries (no rate)" }));
   for (const r of th) ts.append(el("option", { value: r.theme, text: r.theme + " (" + fmt(r.n) + ")" }));
   await renderThemedViews();
   await renderThemes();
@@ -866,13 +864,14 @@ async function renderTimeline() {
 
 function themeSql() {
   const t = $("theme").value;
+  if (t === "@us") return " AND isin_country = 'US'";
   return t ? ` AND themes LIKE ${q("%," + t + ",%")}` : "";
 }
 const base = () => `institution_id = ${q(inst)} AND ${advSql("adviser_key")}`;
 
 async function renderThemedViews() {
   $("more").hidden = true;
-  const themed = $("theme").value !== "";      // without a theme a proposal has no direction
+  const pick = $("theme").value, themed = pick !== "" && pick !== "@us";   // without a theme: no direction
   const r = await rows(`SELECT season, weight_basis AS wb,
       ${themed ? "coalesce(oppositional, 1)" : "0"} AS undo, count(*) AS items,
       count(*) FILTER (position='FOR') AS f, count(*) FILTER (position='AGAINST') AS a,
@@ -880,7 +879,8 @@ async function renderThemedViews() {
       count(*) FILTER (position='NONE') AS no
     FROM pd WHERE ${base()}${themeSql()} GROUP BY 1,2,3 ORDER BY 1 DESC, 2, 3`);
   fill($("seasons"), ["Season", "Weighting", "The proposal", "Items", "FOR", "AGAINST", "ABSTAIN", "SPLIT", "NONE", "Voted for (n)"],
-    r.map((x) => [x.season, BASIS[x.wb] || x.wb, themed ? ASKS(x.undo) : "any", fmt(x.items), fmt(x.f), fmt(x.a), fmt(x.ab), fmt(x.sp), fmt(x.no), rateCell(x.f, x.a)]),
+    r.map((x) => [x.season, BASIS[x.wb] || x.wb, themed ? ASKS(x.undo) : "any", fmt(x.items), fmt(x.f), fmt(x.a), fmt(x.ab), fmt(x.sp), fmt(x.no),
+      pick ? rateCell(x.f, x.a) : "not comparable: pick a theme or US companies"]),
     [3, 4, 5, 6, 7, 8, 9]);
   await moreBallots(true);
 }

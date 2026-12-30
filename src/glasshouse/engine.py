@@ -783,7 +783,7 @@ UNLABELLED = "unlabelled"
 UNDATED = "UNDATED"     # a vote line whose meeting date cannot place it in a dated rule
 EXTERNAL = "EXTERNAL"   # series advised by an outside manager: no archived policy governs it
 # Adviser keys that are catch-all buckets, not a manager (shared with screens.CATCH_ALL).
-CATCH_ALL = frozenset({"UNRESOLVED", EXTERNAL, UNLABELLED})
+CATCH_ALL = frozenset({"UNRESOLVED", EXTERNAL, UNLABELLED, UNDATED})
 
 
 def _ro(path: Path) -> sqlite3.Connection:

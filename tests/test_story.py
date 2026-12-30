@@ -467,6 +467,30 @@ def test_a_footnote_sign_adds_no_digit_to_a_quotation():
     assert story.clean("by 2030\u00b2 and CO\u2082") == "by 2030[2] and CO2"
 
 
+def test_votes_whose_date_cannot_be_read_are_never_called_missing(tmp_path):
+    """GQG's filing of 2023-24 prints 00/24/2024 for a day: the story said "none on file" for that
+    season, "these are all votes", and named UNDATED as another adviser."""
+    c = ledger.connect(tmp_path / "l.db")
+    for iid in ("m", "n"):
+        c.execute("INSERT INTO institutions (id, display_name) VALUES (?, ?)", (iid, iid.upper()))
+        c.execute("INSERT INTO filings (accession, cik, institution_id, form_type, filing_date, period_of_report,"
+                  " source_url, retrieval_date) VALUES (?, ?, ?, 'N-PX', '2025-08-28', '06/30/2025', "
+                  "'https://e', '2026-01-01')", (iid, iid, iid))
+        c.executemany("INSERT INTO votes (accession, issuer_name, cusip, meeting_date, vote_description, "
+                      "vote_series, how_voted, shares_voted, vote_source, category_type) VALUES "
+                      "(?, ?, ?, ?, ?, 'S', 'FOR', 9, 'ISSUER', 'DIRECTOR ELECTIONS')",
+                      [(iid, f"Co {k}", f"{k:06d}AA1", day, f"Elect Nominee {j}") for k in range(30)
+                       for j, day in enumerate(["05/27/2025"] * 4 + ["00/24/2024"] * (iid == "m"))])
+    c.commit()
+    engine.build(tmp_path / "l.db", tmp_path / "e.db", {})
+    eng = engine.Engine(tmp_path / "e.db", tmp_path / "l.db")
+    fact = {i: story._record(eng, {"institution": i, "subject": "directors"}).text for i in "mn"}
+    assert "except 30 whose meeting date cannot be read" in fact["m"]
+    assert "none on file with a readable date" in fact["m"]
+    assert "cannot be read" not in fact["n"] and "readable date" not in fact["n"]
+    assert engine.UNDATED in engine.CATCH_ALL
+
+
 def test_a_vote_dated_in_the_future_does_not_stretch_the_record(tmp_path):
     db = sqlite3.connect(":memory:")
     db.row_factory = sqlite3.Row
