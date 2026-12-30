@@ -567,6 +567,7 @@ NO_SEATS = (
     "Shareholder Proposal - Inclusion of Non-Management Employees on Director Nominee Candidate Lists.",
     "Request that the Company reform the election of its directors to list more candidates than seats",
     'Stockholder proposal entitled "Remove DEI from Board Candidate Considerations."',
+    "Reimbursement of expenses for shareholder nominees", "Adopt a rule for the election of directors",
     "Report on board diversity of director nominees", "Report on Lobbying")
 
 
@@ -580,6 +581,12 @@ def test_a_board_seat_at_a_us_company_is_no_shareholder_proposal(w):
     _seats(w, "A", "a", *SEATS[:3], "Report on Lobbying", source="SECURITY HOLDER")
     rows = w.engine().db.execute("SELECT description FROM proposals").fetchall()
     assert [r[0] for r in rows] == ["Report on Lobbying"]
+
+
+def test_a_director_vote_without_a_named_proposer_counts(w):
+    """About 7,700 director rows: the filer left the field for the proposer empty."""
+    _seats(w, "A", "a", "Elect Mary Roe", source="")
+    assert _directors(w) == 1
 
 
 def test_a_nominee_opposed_by_a_company_by_name_is_a_rival(w):

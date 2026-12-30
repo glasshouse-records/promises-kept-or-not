@@ -349,7 +349,12 @@ TOKENS = {
     "npm": b"npm" + b"_" + A[:36], "PyPI": b"pypi" + b"-" + A[:50], "PuTTY": b"PuTTY-User-Key" + b"-File-3: x",
     "Zenodo": b"ZENODO_TOK" + b"EN=" + A[:60], "web address": b"https://jane:" + b"Hunter2Hunter2" + b"@example.org/x",
     "UTF-16": (b"hf" + b"_" + A[:34]).decode().encode("utf-16"),
-    "second stream": bz2.compress(b"x") + bz2.compress(b"hf" + b"_" + A[:34])}
+    "second stream": bz2.compress(b"x") + bz2.compress(b"hf" + b"_" + A[:34]),
+    "second xz stream": lzma.compress(b"x") + lzma.compress(b"hf" + b"_" + A[:34]),
+    "cut-off bz2": bz2.compress(b"hf" + b"_" + A[:34])[:-6],
+    "cut-off second stream": bz2.compress(b"hf" + b"_" + A[:34]) + bz2.compress(b"x")[:-6],
+    "header": b"Authorization: Bear" + b"er " + A[:40], "address with a token": b"https://x.org/f?access_tok" + b"en=" + A[:40],
+    "Zenodo, dash": b"zenodo-tok" + b"en: " + A[:60], "AWS, JSON": b'"SecretAccess' + b'Key": "' + A[:40] + b'"'}
 
 
 @pytest.mark.parametrize("kind", TOKENS)

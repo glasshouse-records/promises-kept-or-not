@@ -84,7 +84,10 @@ DATA_DICTIONARY: dict[str, dict] = {
         "how_voted": "as filed in N-PX field howVoted: FOR, AGAINST, WITHHOLD, ABSTAIN or "
                      "another code as filed (see Code lists). Legacy rows (legacy_format set) "
                      "are normalised to the XML spellings",
-        "shares_voted": "shares cast on this line, as filed. NULL on legacy rows (legacy_format "
+        "shares_voted": "shares cast on this line, as filed. In twelve filings of 2024 the filer lost "
+                        "the decimal point in batches of about 500 lines: those counts are a million "
+                        "times too large here, and the index reads them right (list: "
+                        "docs/KNOWN-GAPS.md of the code). NULL on legacy rows (legacy_format "
                         "set): the 2022-23 text layouts print no share counts, so the engine "
                         "weights those decisions by line count (see proposal_decisions.weight_basis)",
         "management_recommendation": "as filed in N-PX; engine.py reads it as whether THIS vote "

@@ -920,7 +920,7 @@ _A_SEAT = re.compile(
 # The same words in a request about HOW directors are elected or removed.
 _ABOUT_SEATS = re.compile(
     r"\bcumulative\b|\bannually\b|\bannual election|\bmajority\b|\bplurality\b|\bvoting standard"
-    r"|\brequest\w*|\brequire\b|\brequirement|\bpolicy\b|\bdeclassif|\breport\b|\bdisclos|\btreatment\b"
+    r"|\breimburse\w*|\badopt an? (?:rule|bylaw|by-law|guideline)\b|\brequest\w*|\brequire\b|\brequirement|\bpolicy\b|\bdeclassif|\breport\b|\bdisclos|\btreatment\b"
     r"|\bwith(?:out| or without) cause\b|\bcandidate (?:lists?|considerations?)\b|\bfair\b"
     r"|\bproposals? (?:regarding|on|for|entitled|relat\w+)\b|\badvisory (?:vote|basis)\b|\bauditors?\b"
     r"|\baccount(?:ants?|ing)\b|\bdiversity\b|\bpolitical\b", re.IGNORECASE)
@@ -959,6 +959,40 @@ def _is_contested(contested: set, cusip: str | None, name: str | None, day: str)
     return any((k, day) in contested for k in _company(cusip, name))
 
 
+LOST_POINT_RUN = 200     # measured 2026-12-30: damaged batches hold 476 lines and more, honest runs at most 82
+
+
+def _lost_points(led: sqlite3.Connection) -> list[tuple[str, int, int, int]]:
+    """(filing, first id, last id, lines with a count) of every batch of lines that lost the decimal point:
+    twelve filings of 2024 print 3458.000000 as 3458000000 in batches of about 500 lines, so that 2
+    shares outvoted 359. A batch is a long unbroken run of whole millions in a filing in which such
+    a count reaches a billion; a split vote in it (45945.9549) is no whole million, but over a billion."""
+    whole = "v.shares_voted = 1e6 * CAST(v.shares_voted / 1e6 AS INTEGER)"
+    out = []
+    for (acc,) in led.execute(f"SELECT DISTINCT v.accession FROM votes v WHERE v.shares_voted >= 1e9 "
+                               f"AND {whole} AND {NON_LEGACY_VOTE_SQL}").fetchall():
+        run: list[int] = []
+        for i, sh in (*led.execute(f"SELECT v.id, v.shares_voted FROM votes v WHERE v.accession=? "
+                                  f"AND {NON_LEGACY_VOTE_SQL} ORDER BY v.id", (acc,)), (0, 1)):
+            if not sh:
+                continue
+            if sh % 1e6 == 0 or sh >= 1e9:
+                run.append(i)
+                continue
+            if len(run) >= LOST_POINT_RUN:
+                out.append((acc, run[0], run[-1], len(run)))
+            run = []
+    return sorted(out)
+
+
+def _shares(line: sqlite3.Row, lost: list) -> float | None:
+    """The share count of a line as it was meant."""
+    sh = line["shares_voted"]
+    if sh and sh >= 1e6 and any(a <= line["id"] <= b and acc == line["accession"] for acc, a, b, _n in lost):
+        return sh / 1e6
+    return sh
+
+
 def _slivers(*groupings: dict[tuple, dict]) -> set[int]:
     """Groups (by `id`) in which a manager cast under 5% of the shares it cast at that meeting. A
     proxy fight has two cards that word one item differently: State Street stood FOR and AGAINST one
@@ -977,7 +1011,7 @@ def _slivers(*groupings: dict[tuple, dict]) -> set[int]:
 
 def _grouped(led: sqlite3.Connection, which: str,
              resolvers: dict[str, dict[str, dict]] | None = None, keep_lines: bool = False,
-             shared: dict | None = None, left_out: list | None = None) -> dict[tuple, dict]:
+             shared: dict | None = None, left_out: list | None = None, lost: list | None = None) -> dict[tuple, dict]:
     """Collapse fund ballot lines to one decision per (manager, company, meeting,
     item), carrying line and share tallies. `which` is a fixed SQL condition
     chosen by build(), never caller input.
@@ -1033,16 +1067,17 @@ def _grouped(led: sqlite3.Connection, which: str,
         # went with (FOR) or against (AGAINST) management — not what management
         # recommended. Say-on-pay shows it plainly: FOR/FOR and AGAINST/AGAINST.
         g["isins"].add(v["isin"])
+        cast = _shares(v, lost or [])
         if keep_lines:
-            g["lines"].append((v["vseries"], v["how_voted"], v["shares_voted"]))
+            g["lines"].append((v["vseries"], v["how_voted"], cast))
         mr = (v["mr"] or "").strip().upper()
         hv = vote_code(v["how_voted"])
         if mr in ("FOR", "AGAINST") and hv in ("FOR", "AGAINST", "WITHHOLD", "ABSTAIN"):
             side = "with_m" if mr == "FOR" else "against_m"
             g[side] += 1
-            g[side + "_sh"] += v["shares_voted"] or 0.0
+            g[side + "_sh"] += cast or 0.0
         g["n"] += 1
-        sh = v["shares_voted"] or 0.0
+        sh = cast or 0.0
         if hv in _FREQ_VOTES:
             g["freq"] += 1
             g["sq"] += sh
@@ -1235,6 +1270,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     shared = shared_trusts(institutions)
     split = _multi_group(led, rules, doc_rules, shared)
     left_out: list[int] = []
+    lost = _lost_points(led)
 
     theme_rx = {t: re.compile("|".join(spec["proposal"]), re.IGNORECASE)
                 for t, spec in THEMES.items()}
@@ -1252,17 +1288,18 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     for iid, keys in split.items():
         eng.executemany("INSERT INTO adviser_scope VALUES (?,?)", [(iid, k) for k in sorted(keys)])
     resolvers = {iid: rules[iid] for iid in split}
-    groups = _grouped(led, f"{proposer_sql()} = 'SECURITY HOLDER'", resolvers, True, shared, left_out)
+    groups = _grouped(led, f"{proposer_sql()} = 'SECURITY HOLDER'", resolvers, True, shared, left_out, lost)
     # Management's director nominees: where board-composition policy is acted on.
     dgroups = _grouped(led, f"v.category_type = 'DIRECTOR ELECTIONS' AND {proposer_sql()} IN "
-                       "('ISSUER', 'UNKNOWN')", resolvers, False, shared, left_out)
+                       "('ISSUER', 'UNKNOWN')", resolvers, False, shared, left_out, lost)
     # Management's say-on-pay items (N-PX category SECTION 14A SAY-ON-PAY VOTES), so
     # pay policy can be set beside pay votes. Frequency items are kept, marked.
     pgroups = _grouped(led, f"v.category_type = 'SECTION 14A SAY-ON-PAY VOTES' AND {proposer_sql()} <> 'SECURITY HOLDER'",
-                       resolvers, False, shared, left_out)
+                       resolvers, False, shared, left_out, lost)
     # Where a filer gives no ISIN, the company's other lines say in which country it issued its shares.
     # Four in five must be American: half of Petrobras' lines are about its shares in New York, and its board is no US
-    # matter for that. (Measured 2026-12-30: no foreign company above 50%, no US company below 89%.)
+    # matter for that. (Measured 2026-12-30: at every meeting that
+    # this decides, the company is foreign; two US companies stand below it, First Bancorp and Ferguson, without a proxy fight.)
     countries: dict[str, Counter] = defaultdict(Counter)
     for g in (*dgroups.values(), *groups.values(), *pgroups.values()):
         if country := isin_country(g["isins"]):
@@ -1441,6 +1478,8 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         "contested_items_left_out": n_contested,
         "seats_left_out": n_seats,
         "slivers_left_out": len(slivers),
+        "lost_point_lines": sum(b[3] for b in lost),
+        "lost_point_batches": json.dumps(lost),
         "mislabelled_filings": ",".join(_mislabelled_filings(labels)),
         "policy_versions": n_versions,
         "policy_sentences": sid,
@@ -2907,6 +2946,8 @@ class Engine:
         iso = iso_meeting_date("v.meeting_date")
         lines = []
         names: dict[str, str | None] = {}
+        meta = self.db.execute("SELECT value FROM meta WHERE key='lost_point_batches'").fetchone()
+        lost = json.loads(meta[0]) if meta else []
         # a legacy decision is one printed item: read its number off its first line
         first = self.ledger.execute(
             "SELECT legacy_format IS NOT NULL, proposal_number FROM votes WHERE id=?",
@@ -2926,7 +2967,7 @@ class Engine:
             return names[sid]
 
         for v in self.ledger.execute(
-            f"""SELECT v.vote_series, v.how_voted, v.shares_voted, v.vote_description, v.cusip, v.isin,
+            f"""SELECT v.id, v.vote_series, v.how_voted, v.shares_voted, v.vote_description, v.cusip, v.isin,
                        v.accession, f.cik, f.source_url, v.proposal_number AS pnum,
                        (v.legacy_format IS NOT NULL) AS lg
                 FROM votes v JOIN filings f ON f.accession = v.accession
@@ -2947,7 +2988,7 @@ class Engine:
                 lines.append({"fund_series": v["vote_series"],
                               "fund_series_name": series_name(v["vote_series"]),
                               "registrant_cik": v["cik"],
-                              "how_voted": v["how_voted"], "shares": v["shares_voted"],
+                              "how_voted": v["how_voted"], "shares": _shares(v, lost),
                               "accession": v["accession"], "source_url": v["source_url"]})
         tot = defaultdict(float)
         for ln in lines:

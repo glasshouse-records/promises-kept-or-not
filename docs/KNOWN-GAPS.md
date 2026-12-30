@@ -121,4 +121,10 @@ among the shareholder proposals, as filed.
 **Few shares.** A row that rests on less than 5% of the shares a manager voted at a meeting is left out. Nearly always the same item
 stands in another row in other words. Where it does not, the decision is only in `votes`.
 
+**Share counts a million times too large.** Twelve filings of 2024 lost the decimal point in batches of about 500 lines
+(3458.000000 became 3458000000), in `shares_voted` and `shares_on_loan`. The decisions are weighted with the right counts;
+`votes` shows them as filed. Do not add up shares over these filings: AQR 0001085146-24-004449; Capital Group
+0001104659-24-094813, -094816; GMO 0001104659-24-093119; Lazard 0000930413-24-002508; Lord Abbett 0000930413-24-002537,
+-002539; New York Life 0001839882-24-027846, -027852; WisdomTree 0001214659-24-015849, -015850, -015851.
+
 Something missing here, or wrong in the data? Use the "Report a data error" form.

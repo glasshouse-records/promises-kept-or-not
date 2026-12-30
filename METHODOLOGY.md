@@ -49,7 +49,8 @@ source of truth) that every question goes through:
   shares the manager voted at that meeting is left out: mostly it is the same item in other words from a small fund, at a proxy fight the other side's voting card. The position is SHARE-weighted:
   funds routinely file a sliver the other way (mostly under 4% of shares at State
   Street), so the minority side must carry at least 5% of shares voted before
-  the position is `SPLIT`. Counting lines instead called 1,147 State Street and
+  the position is `SPLIT`. Where a filer lost the decimal point in a batch of lines, the count is
+  read as meant (twelve filings, `docs/KNOWN-GAPS.md`). Counting lines instead called 1,147 State Street and
   959 BlackRock proposals split and dropped them from every rate; share
   weighting leaves 32 and 35 (counted on 2026-12-30). `SPLIT` is outside the support rate
   (FOR / (FOR + AGAINST)) and reported beside it.
