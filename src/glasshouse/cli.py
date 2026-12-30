@@ -42,7 +42,8 @@ def cmd_ingest_enforcement(args) -> int:
     for name in names:
         try:
             actions = sources[name].fetch()
-            n = ledger.replace_enforcement_list(conn, sources[name].AGENCY, actions)
+            n = ledger.replace_enforcement_list(conn, sources[name].AGENCY, actions,
+                                                *([sources[name].namesake] if name == "epa_echo" else []))
         except Exception as e:
             conn.rollback()
             ledger.record_ingest_run(conn, name, 0, 0, error=http.fault(e))

@@ -66,6 +66,11 @@ _LISTED_SINCE = {normalize_name("Imperial Oil Ltd"): "", normalize_name("Phillip
 _TARGETS = {normalize_name(n) for n in fossil.FOSSIL_FUEL_CUSIPS.values()}
 
 
+def namesake(name: str, day: str) -> bool:
+    since = _LISTED_SINCE.get(normalize_name(name), "0")
+    return not since or day < since
+
+
 def _rows(zf: zipfile.ZipFile, member: str):
     """Stream a CSV member, tolerating the NUL bytes present in real files."""
     with zf.open(member) as fh:
@@ -124,10 +129,9 @@ def parse(zip_path: Path) -> list[EnforcementAction]:
             outcome = (r.get("ENF_OUTCOME_DESC") or "Final Order With Penalty").strip()
             multi = (f" [{n_defs.get(aid, 1)} defendants; the amount is the case's, not this one's]"
                      if n_defs.get(aid, 1) > 1 else "")
-            for key, name in names.items():
-                since = _LISTED_SINCE.get(key, "0")
-                if not since or date < since:
-                    continue                   # a namesake
+            for name in names.values():
+                if namesake(name, date):
+                    continue
                 out.append(EnforcementAction(
                     agency=AGENCY, company_name=name,
                     resolution_type=resolution, action_date=date,

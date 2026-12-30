@@ -781,14 +781,15 @@ def insert_enforcement(conn: sqlite3.Connection, actions: list[EnforcementAction
 
 
 def replace_enforcement_list(conn: sqlite3.Connection, agency: str,
-                             actions: list[EnforcementAction]) -> int:
+                             actions: list[EnforcementAction], namesake=lambda name, day: False) -> int:
     """Store a source's COMPLETE list of today: what it no longer lists is `withdrawn` (kept,
     never published). A list that lacks more than a tenth (or five) of all cases it ever held is
     refused: a cut-off answer, or one that shrinks a little every day, would silently take real
-    penalties back. Returns the number of NEW rows."""
-    had = conn.execute("SELECT COUNT(DISTINCT company_name || '|' || COALESCE(action_date, '')) FROM "
-                       "enforcement_actions WHERE agency = ? AND source_kind IN ('live', 'withdrawn')",
-                       (agency,)).fetchone()[0]
+    penalties back. `namesake(company, day)`: cases our OWN rules leave out by now; that they are
+    missing says nothing about the source. Returns the number of NEW rows."""
+    had = sum(not namesake(*case) for case in conn.execute(
+        "SELECT DISTINCT company_name, COALESCE(action_date, '') FROM enforcement_actions "
+        "WHERE agency = ? AND source_kind IN ('live', 'withdrawn')", (agency,)).fetchall())
     now = len({(a.company_name, a.action_date) for a in actions})
     if had - now > max(5, had // 10) or not actions:
         raise SourceError(f"{agency}: the list has {now} cases, {had} are on file. Nothing "

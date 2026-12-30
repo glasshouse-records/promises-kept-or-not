@@ -19,6 +19,8 @@ import zipfile
 
 import pytest
 
+from glasshouse import ledger
+from glasshouse.http import SourceError
 from glasshouse.ingest import epa_echo
 
 ENF_COLS = ["ACTIVITY_ID", "ACTIVITY_NAME", "STATE_CODE", "REGION_CODE", "FISCAL_YEAR",
@@ -121,3 +123,24 @@ def test_administrative_maps_to_administrative_action(fixture_zip):
     a = {x.primary_ref: x for x in epa_echo.parse(fixture_zip)}["02-2020-0002"]
     assert a.resolution_type == "administrative_action"
     assert a.company_name == "CHEVRON CORPORATION"
+
+
+@pytest.mark.parametrize("still_listed, refused", [(12, False), (4, True)])
+def test_our_own_namesakes_do_not_count_as_cases_the_source_took_back(tmp_path, still_listed, refused):
+    """2026-12-30: 9 of 40 EPA cases left through our own rule, and the guard against a cut-off list stopped."""
+    conn = ledger.connect(tmp_path / "l.db")
+
+    def case(name, day):
+        return ledger.EnforcementAction(
+            agency=epa_echo.AGENCY, company_name=name, resolution_type="administrative_action", action_date=day,
+            penalty_usd=5, primary_ref=day, description="x", source_url="https://echo.epa.gov/enforcement-case-report?id=1")
+    real = [case("MARATHON OIL CO.", f"1990-01-{n:02d}") for n in range(1, 13)]
+    ledger.replace_enforcement_list(conn, epa_echo.AGENCY, real + [
+        case("PHILLIPS 66 CO.", f"1993-06-{n:02d}") for n in range(1, 9)])
+    if refused:
+        with pytest.raises(SourceError):
+            ledger.replace_enforcement_list(conn, epa_echo.AGENCY, real[:still_listed], epa_echo.namesake)
+    else:
+        ledger.replace_enforcement_list(conn, epa_echo.AGENCY, real[:still_listed], epa_echo.namesake)
+    assert conn.execute("SELECT COUNT(*) FROM enforcement_actions WHERE source_kind='live'").fetchone()[0] \
+        == (20 if refused else 12)

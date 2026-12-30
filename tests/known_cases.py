@@ -71,6 +71,7 @@ WHY = {
     "twowords": "innocent: 12 ballots, worded differently in two filings of the house, look like 24",
     "fewothers": "innocent: opposed 24 proposals, like all four others that voted on them",
     "onemeeting": "innocent: 24 votes, all at one meeting of one company",
+    "subadvised": "innocent: an outside firm cast the 24 votes against for one of its funds (its own votes: 30 for)",
 }
 
 
@@ -112,7 +113,10 @@ def _pages(iid: str) -> list[tuple]:
 REGISTRY = {"mixedhouse": {
     "npx_ciks": [{"cik": "901", "adviser_key": "NORTH"}, {"cik": "902", "adviser_key": "SOUTH"}],
     "commitments": [{"label": "north-policy", "adviser_key": "NORTH"}]},
-    "silenthouse": {"npx_ciks": [{"cik": "903", "adviser_key": "NORTH"}, {"cik": "904"}]}}
+    "silenthouse": {"npx_ciks": [{"cik": "903", "adviser_key": "NORTH"}, {"cik": "904"}]},
+    # First Trust, Principal and Schwab, 2026-12: votes stood under the name of a firm that did not cast them
+    "subadvised": {"npx_ciks": [{"cik": "907", "adviser_key": "HOUSE", "series_adviser": {
+        "S000000009": [{"key": "EXTERNAL", "from": "2023-07-01"}]}}]}}
 
 
 def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
@@ -148,7 +152,7 @@ def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
             filing(iid, "903" if iid == "silenthouse" else "905", f"N-{iid}")
             filing(iid, "904" if iid == "silenthouse" else "906", f"N-{iid}-A")
             continue
-        filing(iid, str(100 + i), f"N-{iid}")
+        filing(iid, "907" if iid == "subadvised" else str(100 + i), f"N-{iid}")
         for k, page in enumerate(_pages(iid)):
             _page(c, folder, iid, k, *page)
     for k, page in enumerate(_pages("mixedhouse")):
@@ -181,6 +185,10 @@ def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
             vote(f"N-other{i}", n + 30, "AGAINST")
     for n in range(100, 200):
         vote("N-onebadmonth", n, "FOR")
+    for n in range(24):
+        vote("N-subadvised", n, "AGAINST", series="S000000009")
+    for n in range(30):
+        vote("N-subadvised", n + 100, "FOR")
     for n in range(40):
         vote("N-silenthouse-A", n + 600, "FOR", shares=1000000)
     for n in range(2):
@@ -320,6 +328,7 @@ def plans(eng) -> dict[str, tuple[list, dict]]:
         "twowords": ([_record("twowords")], {"refused": "the same ballot"}),
         "fewothers": ([_record("fewothers")], {"says": ["only 4 other managers", "0.0% of them were for"]}),
         "onemeeting": ([_record("onemeeting")], {"refused": "at 1 company"}),
+        "subadvised": ([_record("subadvised", adviser="HOUSE")], {"says": ["30 for, 0 against"]}),
     }
 
 
