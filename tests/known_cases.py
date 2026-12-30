@@ -72,6 +72,7 @@ WHY = {
     "fewothers": "innocent: opposed 24 proposals, like all four others that voted on them",
     "onemeeting": "innocent: 24 votes, all at one meeting of one company",
     "subadvised": "innocent: an outside firm cast the 24 votes against for one of its funds (its own votes: 30 for)",
+    "othercard": "innocent: voted for all 24; a few shares were voted against on the other side's voting card",
 }
 
 
@@ -175,6 +176,10 @@ def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
         vote("N-onemeeting", 500, "AGAINST", desc=f"{ASK} for Region {n}")
         for iid in ("fewothers", "other0", "other1", "other2", "other3"):
             vote(f"N-{iid}", n + 400, "AGAINST")
+        # State Street at Norfolk Southern, 2024-05-09: 590 of 1.5 million shares stood as a decision of their own
+        vote("N-othercard", n, "FOR", shares=9000)
+        vote("N-othercard", n, "FOR", shares=9000, desc="Elect Jane Doe", holder=False)
+        vote("N-othercard", n, "AGAINST", shares=90, desc="Report Regarding a Climate Transition Plan")
         vote("N-901", n, "FOR")
         vote("N-902", n, "AGAINST")
         vote("N-corrected", n, "AGAINST")
@@ -329,6 +334,7 @@ def plans(eng) -> dict[str, tuple[list, dict]]:
         "fewothers": ([_record("fewothers")], {"says": ["only 4 other managers", "0.0% of them were for"]}),
         "onemeeting": ([_record("onemeeting")], {"refused": "at 1 company"}),
         "subadvised": ([_record("subadvised", adviser="HOUSE")], {"says": ["30 for, 0 against"]}),
+        "othercard": ([_record("othercard")], {"says": ["24 for, 0 against"]}),
     }
 
 
