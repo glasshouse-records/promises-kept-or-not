@@ -17,16 +17,18 @@ Three AI reviewers checked the repaired data against the original filings before
 published again, and two more checked it after the next repair. No person has reviewed it. The errors below are in v2026-12-05 too, and were counted there.
 Earlier releases come from the same code; they were not counted one by one.
 
-**Votes under the name of a firm that did not cast them.**
+**Votes under the name of a firm that did not cast them, or may not have.**
 
-- **State Street: 69,161 vote lines at banks, and 208 shareholder-proposal, 5,010 director and 601 executive-pay
-  decisions.** Since October 2023 its fund documents say that the funds' own Board, not State Street, votes the shares of
+- **State Street: 69,161 vote lines at companies that own a bank, and 208 shareholder-proposal, 5,010 director and 601
+  executive-pay decisions.** Since October 2023 its fund documents say that the funds' own Board, not State Street, votes the shares of
   "certain bank and bank holding company securities", by the policy of the adviser ISS. The data showed these votes as State
-  Street's, for example at Bank of America, Wells Fargo and Goldman Sachs. From July 2023 on they now say `UNRESOLVED`.
+  Street's, for example at Bank of America, Wells Fargo and Goldman Sachs. From July 2023 on they now say `UNRESOLVED`:
+  the documents do not name the banks, the list is our own inference, and State Street may have cast some of these votes itself.
 - **BNY Mellon: 2,289 of its 18,594 vote lines were cast by an outside firm,** Fayez Sarofim & Co., which votes the BNY Mellon
-  Appreciation Fund by its own procedures. A note said so, but the votes counted as BNY's. They now say `EXTERNAL`. The other
-  funds are voted by Newton, a BNY subsidiary, by its own policy (`NEWTON`); 1,221 lines at companies with a bank say
-  `UNRESOLVED`, because BNY leaves certain bank shares to ISS and does not name the banks.
+  Appreciation Fund by its own procedures. A note said so, but the votes counted as BNY's. 2,256 of them
+  now say `EXTERNAL`. The other funds are voted by Newton, a BNY subsidiary, by its own policy (`NEWTON`). 1,377 lines say
+  `UNRESOLVED`: 1,221 at companies that own a bank (33 of them of the Appreciation Fund), because BNY leaves certain bank shares
+  to ISS and does not name the banks, and 156 of a fund that Newton and Mellon run side by side.
 - **First Trust: 4,717 vote lines.** Ten of its funds leave the voting to another firm (Energy Income
   Partners 3,332 lines; Confluence 634; Janus Henderson 279; Stonebridge 113; First Trust Capital Management
   91; TCW 50), and one reported 218 lines of funds it had taken over. They were labelled `FIRST_TRUST`. The
@@ -48,7 +50,7 @@ Earlier releases come from the same code; they were not counted one by one.
 rows of `proposal_decisions` at US companies or on US-listed shares (7,712 of them marked `isin_country` = US), most of them at Walt Disney (2024-04-03), Norfolk Southern (2024-05-09), Crown
 Castle (2024-05-22) and Phillips 66 (2025-05-21). They are votes on persons, and they changed the support rate over all
 shareholder proposals at US companies: State Street showed 22.8% instead of 18.7%, Vanguard Capital Management 13.4%
-instead of 8.6%, BlackRock 9.4% instead of 8.2%. These rows are now left out.
+instead of 8.6%, BlackRock's stewardship team (`BIS`) 9.4% instead of 8.2%. These rows are now left out.
 
 **One manager on both sides of one question.** A proxy fight has two voting cards, and some funds report a few shares on the
 other side's card, where the item is worded differently. That sliver stood as a decision of its own: State Street was shown FOR

@@ -46,7 +46,7 @@ source of truth) that every question goes through:
   lines weight a proposal by how many of a manager's funds hold the stock;
   the engine counts each decision once. Two share classes, or two filings that word one
   item differently, still give two rows (about 2% of the rows with a theme). A row that rests on less than 5% of the
-  shares the manager voted at that meeting is left out: at a proxy fight it is the other side's voting card. The position is SHARE-weighted:
+  shares the manager voted at that meeting is left out: mostly it is the same item in other words from a small fund, at a proxy fight the other side's voting card. The position is SHARE-weighted:
   funds routinely file a sliver the other way (mostly under 4% of shares at State
   Street), so the minority side must carry at least 5% of shares voted before
   the position is `SPLIT`. Counting lines instead called 1,147 State Street and

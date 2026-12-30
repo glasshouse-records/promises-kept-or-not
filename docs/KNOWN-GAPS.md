@@ -108,9 +108,17 @@ missing. That is why the votes say `UNRESOLVED`: nobody is named as the voter. B
 5% to ISS and names none either; the same list is used for it. Whether other managers do this was not searched.
 
 **What is left out at a proxy fight.** A seat on the board at a US company is never a row of `proposal_decisions`; a seat voted
-through US-listed shares of a foreign company (Vale, Petrobras) is left out there too. Where a filing calls a nominee a rival's, or two
+through US-listed shares of a foreign company is left out there too, but only where the filing prints the ISIN: most filings of
+2022-23 do not, and there such rows remain (Petrobras, Vale), without a country. Where a filing calls a nominee a rival's, or two
 managers file a seat at a US company as a shareholder's item, all director rows of that meeting are left out of
 `director_decisions`, also where the rival gave up before the vote. A foreign company whose shares exist here only in their US-listed
 form counts as a US company. The vote lines all stay in `votes`.
+
+**Pay votes marked as shareholders' items.** An item the filer marks as proposed by a shareholder is not in `pay_decisions`. In
+about ten rows the filer marked management's own pay item so (Sensata, LiveOne, Philips, Parkland, Dye & Durham, UBS); they stand
+among the shareholder proposals, as filed.
+
+**Few shares.** A row that rests on less than 5% of the shares a manager voted at a meeting is left out. Nearly always the same item
+stands in another row in other words. Where it does not, the decision is only in `votes`.
 
 Something missing here, or wrong in the data? Use the "Report a data error" form.
