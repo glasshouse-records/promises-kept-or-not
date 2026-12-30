@@ -42,7 +42,8 @@ logger = logging.getLogger(__name__)
 AGENCY = "EPA (ECHO)"
 ECHO_ZIP_URL = "https://echo.epa.gov/files/echodownloads/case_downloads.zip"
 CACHE = DATA_DIR / "echo" / "case_downloads.zip"
-CASE_REPORT = "https://echo.epa.gov/enforcement-case-report?id={aid}"
+# By case number: EPA answers "invalid" when the activity id stands here (all links until 2026-12-29).
+CASE_REPORT = "https://echo.epa.gov/enforcement-case-report?id={case_no}"
 
 CONCLUDED = {"Closed", "Concluded", "Final Order Issued", "Final Order Entered"}
 
@@ -56,6 +57,11 @@ def _is(name: str) -> str:
     return normalize_name(name)
 
 
+# Same name, other company. The day from which a defendant so called can be the listed company;
+# '' = never: EPA's "Imperial Oil Company" is an oil blender in Morganville, New Jersey (02-1990-0237),
+# and Phillips 66 was "a division of Phillips Petroleum" (06-1995-0203) until its own listing.
+_LISTED_SINCE = {normalize_name("Imperial Oil Ltd"): "", normalize_name("Phillips 66"): "2012-05-01",
+                 normalize_name("Marathon Petroleum Corp"): "2011-07-01"}
 # Curated targets: normalized names of the hand-verified fossil companies.
 _TARGETS = {normalize_name(n) for n in fossil.FOSSIL_FUEL_CUSIPS.values()}
 
@@ -116,15 +122,18 @@ def parse(zip_path: Path) -> list[EnforcementAction]:
             case_no = (r.get("CASE_NUMBER") or "").strip()
             # EPA's outcome, not its free text or the case title: both name people.
             outcome = (r.get("ENF_OUTCOME_DESC") or "Final Order With Penalty").strip()
-            multi = (f" [case total across {n_defs.get(aid, 1)} defendants]"
+            multi = (f" [{n_defs.get(aid, 1)} defendants; the amount is the case's, not this one's]"
                      if n_defs.get(aid, 1) > 1 else "")
-            for name in names.values():
+            for key, name in names.items():
+                since = _LISTED_SINCE.get(key, "0")
+                if not since or date < since:
+                    continue                   # a namesake
                 out.append(EnforcementAction(
                     agency=AGENCY, company_name=name,
                     resolution_type=resolution, action_date=date,
                     penalty_usd=penalty, primary_ref=case_no,
                     description=outcome + multi,
-                    source_url=CASE_REPORT.format(aid=aid)))
+                    source_url=CASE_REPORT.format(case_no=case_no)))
     return out
 
 

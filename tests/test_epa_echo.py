@@ -57,6 +57,9 @@ def fixture_zip(tmp_path):
         _enf("104", "02-2018-0004", "US v Someone (criminal)", "Criminal", "900000", "05/05/2018"),
         _enf("105", "02-2017-0005", "US v BP Products", "Judicial", "250000", "02/02/2017"),
         _enf("106", "02-2016-0006", "US v Smallco", "Judicial", "10000", "06/06/2016"),
+        _enf("107", "02-1990-0237", "Imperial Oil Co", "Administrative - Formal", "2500", "08/09/2021"),
+        _enf("108", "06-1995-0203", "Phillips 66", "Administrative - Formal", "24000", "06/29/1995"),
+        _enf("109", "06-2015-0001", "Phillips 66", "Administrative - Formal", "900", "06/29/2015"),
     ])
     defendants = _csv(DEF_COLS, [
         {"ACTIVITY_ID": "101", "CASE_NUMBER": "02-2019-0001",
@@ -72,6 +75,10 @@ def fixture_zip(tmp_path):
          "DEFENDANT_NAME": "BP PRODUCTS NORTH AMERICA INC", "NAMED_IN_SETTLEMENT_FLAG": "Y"},
         {"ACTIVITY_ID": "106", "CASE_NUMBER": "02-2016-0006",
          "DEFENDANT_NAME": "SMALLCO LLC", "NAMED_IN_SETTLEMENT_FLAG": "Y"},
+        {"ACTIVITY_ID": "107", "CASE_NUMBER": "02-1990-0237",
+         "DEFENDANT_NAME": "IMPERIAL OIL COMPANY", "NAMED_IN_SETTLEMENT_FLAG": "Y"},
+        *({"ACTIVITY_ID": a, "CASE_NUMBER": c, "DEFENDANT_NAME": "PHILLIPS 66 COMPANY",
+           "NAMED_IN_SETTLEMENT_FLAG": "Y"} for a, c in (("108", "06-1995-0203"), ("109", "06-2015-0001"))),
         # Named in complaint only (not the settlement) — excluded:
         {"ACTIVITY_ID": "101", "CASE_NUMBER": "02-2019-0001",
          "DEFENDANT_NAME": "CHEVRON CORPORATION", "NAMED_IN_SETTLEMENT_FLAG": "N"},
@@ -94,7 +101,9 @@ def test_parse_targets_only_concluded_penalized_exact_matches(fixture_zip):
     assert "02-2018-0004" not in by_ref          # criminal — skipped
     assert "02-2017-0005" not in by_ref          # subsidiary ≠ parent (BP)
     assert "02-2016-0006" not in by_ref          # not a curated company
-    assert len(actions) == 2
+    assert "02-1990-0237" not in by_ref          # an oil blender in New Jersey, not Imperial Oil Ltd
+    assert "06-1995-0203" not in by_ref          # a division of Phillips Petroleum, not today's company
+    assert set(by_ref) == {"02-2019-0001", "02-2020-0002", "06-2015-0001"} and len(actions) == 3
 
 
 def test_parsed_fields_carry_provenance(fixture_zip):
@@ -104,7 +113,7 @@ def test_parsed_fields_carry_provenance(fixture_zip):
     assert a.resolution_type == "civil_violation"          # Judicial
     assert a.action_date == "2019-03-15"                   # ISO
     assert a.penalty_usd == 500000
-    assert a.source_url == "https://echo.epa.gov/enforcement-case-report?id=101"
+    assert a.source_url == "https://echo.epa.gov/enforcement-case-report?id=02-2019-0001"
     assert not a.is_allegation
 
 
