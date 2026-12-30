@@ -191,7 +191,7 @@ vote; the others stood on the wrong side of the 5% rule. Of the director decisio
 **`mgmt_rec` said MIXED in 5,157 decisions** although nearly all shares went one way: 4,133 were with
 management, 1,024 against it.
 
-**`pay_decisions`: votes on payments in a takeover** (about 10,800 rows) stood among the
+**`pay_decisions`: votes on payments in a takeover** (11,962 rows) stood among the
 yearly votes on pay. They are now a kind of their own, `merger`.
 
 **`holdings`: 643 lines of one T. Rowe Price filing** (0001897612-26-000460) give the value in thousands
