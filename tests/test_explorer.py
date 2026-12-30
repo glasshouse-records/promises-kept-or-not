@@ -181,7 +181,7 @@ def test_a_release_that_counts_roll_backs_as_support_is_refused(tmp_path):
 
 
 def test_a_release_with_unmarked_doubtful_directions_is_refused(tmp_path):
-    """2,731 decisions stood on the page as "asks for more of it" although the usual supporters of
+    """2,731 decisions stood on the page as "no sign that it opposes the theme" although the usual supporters of
     climate proposals had turned them down: opponents had filed them."""
     rel, voters = _release(tmp_path), ("a", "b", "c", "d", "e")
     real = [(f"Report on climate risk number {n}", ",climate,", 0) for n in range(30)]
@@ -386,7 +386,7 @@ conn = {query: async (sql) => { asked.push(sql); return {schema:{fields:
 await renderThemes();
 console.log(made.themes.kids[1].kids.map((r) => r.text).join("\\n"));
 console.log(asked[0].includes("coalesce(oppositional, 1)") && asked[0].includes("GROUP BY 1,2,3"));""")
-    assert "climate | asks for more of it | share-weighted | 40 | 4 | 36 | 0 | 10.0%" in out
+    assert "climate | no sign that it opposes the theme | share-weighted | 40 | 4 | 36 | 0 | 10.0%" in out
     assert "climate | asks to undo it, or unclear | share-weighted | 30 | 30 | 0 | 0 | 100.0%" in out
     assert out.strip().endswith("true")
 

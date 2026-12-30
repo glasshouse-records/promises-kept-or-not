@@ -124,8 +124,9 @@ source of truth) that every question goes through:
   lobbying items, a quarter of the climate items and a tenth of the human-rights items set apart were plain requests for more. Give a
   rate with and without them; the tools say how many items were left out. Words also miss requests: a search
   with looser words finds up to 7,500 decisions that touch climate and are not in the climate theme (ending
-  fossil-fuel underwriting, "just transition", Scope 3). Two managers' rates can therefore cover different
-  ballots; compare them on the same ballots with `peers`. Both cases read `is_rollback` in the engine and
+  fossil-fuel underwriting, "just transition", Scope 3). Direction is judged by the wording a filing prints, so
+  one ballot item printed in two ways can count for one manager and be set apart for another. Two managers' rates can therefore
+  cover different ballots; compare them on the same ballots with `peers`. Both cases read `is_rollback` in the engine and
   `oppositional` in the published tables.
 - **What a theme holds.** The word lists are `THEMES` in `src/glasshouse/contradictions.py`. `board-diversity` is only about who sits on the board; civil-rights audits
   and workforce reports are not in it. "Alternative emissions reporting" is a climate request, not a
@@ -512,6 +513,6 @@ both parsers read it.
 - N-PX reporting periods are annual (July–June), filed by end of August;
   vote data lags the meeting by up to 14 months.
 - Adviser labels rest on fund documents that AI agents read and cite in `voting_advisers`;
-  see [docs/ACCURACY.md](docs/ACCURACY.md) for what was checked.
+  see [docs/ACCURACY.md](docs/ACCURACY.md) for what was checked, and what that check could not find (the release it sampled is withdrawn).
 - The title and theme of a proposal are not its full text. Read the proxy statement before drawing
   a conclusion.

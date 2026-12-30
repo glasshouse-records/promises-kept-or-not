@@ -30,7 +30,7 @@ Counts belong to a version: see its `DATASHEET.md` and `COVERAGE.json`.
 
 | Layer | Table(s) | What it holds |
 |---|---|---|
-| Archived policy versions | `commitments`, `policy_versions` | Captures of the managers' proxy-voting documents (our own, the Wayback Machine's, and texts printed in fund SAIs on EDGAR): dates, links, hashes. No policy text. There are gaps between captures. |
+| Archived policy versions | `commitments`, `policy_versions` | Captures of the managers' proxy-voting documents (our own, the Wayback Machine's, and texts printed in fund SAIs on EDGAR): dates, links, hashes. No policy text except short quotes that show which market or which voter a document covers. There are gaps between captures. |
 | Proxy votes | `votes`, `fund_series`, `voting_advisers`, `voting_scope_notes` | Votes of US-registered funds from N-PX, July 2022 to June 2026. The first season (2022-23) comes from text filings, is incomplete, has no share counts (`legacy_format` is set) and must not be compared with later seasons. |
 | Derived decisions | `proposal_decisions`, `director_decisions`, `pay_decisions` | One row per manager, adviser, security and wording of a ballot item: shareholder proposals, director elections, say-on-pay. Built from `votes` by `glasshouse engine build`. |
 | Holdings | `holdings` | From 13-F filings of single legal filers, not whole firms, and from two N-PORT filings of single funds; mostly one quarter (2026-03-31). Shares, options, notes and other instruments are lines of their own: read `filings.form_type`, `title_class`, `put_call` and `shares_type` (some filers write SH for notes) before adding anything up. |
@@ -212,7 +212,8 @@ exact text. No story has been released. See `src/glasshouse/story.py` and
   (`filings.report_type`).
 - What a policy said between captures. Capture dates mean "public by then".
 - Anything about managers with no votes on file. Absence of data is not a clean record.
-- `management_recommendation` is as filed and known to be unreliable. Theme tags are
+- `management_recommendation`, and `mgmt_rec` made from it, is as filed (worked out from the filing's own columns in some 2022-23
+  reports) and known to be unreliable. Theme tags are
   lexical (word matching): leads, not classifications.
 - Whether an enforcement action against a company says anything about the funds that hold its shares.
 

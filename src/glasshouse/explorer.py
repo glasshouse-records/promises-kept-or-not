@@ -653,7 +653,7 @@ function rateCell(f, a) {
 }
 const MIN_FOR_RATE = 20;
 // Whether a FOR vote helps the theme: the release marks proposals that ask to roll it back.
-const ASKS = (undo) => (undo ? "asks to undo it, or unclear" : "asks for more of it");
+const ASKS = (undo) => (undo ? "asks to undo it, or unclear" : "no sign that it opposes the theme");
 const BASIS = {
   shares: "share-weighted",
   lines: "line-weighted (2022-23 legacy, not comparable)",

@@ -324,7 +324,7 @@ NEW_TABLES: dict[str, dict] = {
         "meeting_date": "meeting date, ISO YYYY-MM-DD; as filed where the filer printed no real date", "year": "meeting year; empty then",
         "description": "proposal text as filed",
         "category": "N-PX category_type of the item, as filed", "mgmt_rec": "vote vs management, share-weighted like "
-            "`position`: WITH | AGAINST | MIXED (5% or more each way) | '' (the filing does not say)",
+            "`position`: WITH | AGAINST | MIXED (5% or more each way) | '' (the filing does not say). Many filers fill this in wrongly: do not rely on it",
         "position": "FOR | AGAINST | ABSTAIN | SPLIT | NONE (share-weighted). SPLIT = 5% or more on another side "
                     "than the rest, abstentions included; NONE = no FOR, AGAINST or ABSTAIN line",
         "n_lines": "ballot lines folded into the decision", "n_for": "lines FOR",
