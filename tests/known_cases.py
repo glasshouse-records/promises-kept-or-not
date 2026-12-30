@@ -73,6 +73,7 @@ WHY = {
     "onemeeting": "innocent: 24 votes, all at one meeting of one company",
     "subadvised": "innocent: an outside firm cast the 24 votes against for one of its funds (its own votes: 30 for)",
     "othercard": "innocent: voted for all 24; a few shares were voted against on the other side's voting card",
+    "lostpoint": "innocent: 9,000 shares for all 24; the 9 shares against are printed as 9000000",
 }
 
 
@@ -190,6 +191,13 @@ def build(folder: Path, blind: bool = False) -> tuple[Path, Path]:
             vote(f"N-other{i}", n + 30, "AGAINST")
     for n in range(100, 200):
         vote("N-onebadmonth", n, "FOR")
+    # New York Life at Cummins, 2024-05-14: a batch of lines without the decimal point, 2 shares beat 359
+    for n in range(24):
+        vote("N-lostpoint", n, "FOR", shares=9000)
+    for n in range(24):
+        vote("N-lostpoint", n, "AGAINST", shares=9_000_000, series="S000000002")
+    for n in range(230):
+        vote("N-lostpoint", 1000 + n, "FOR", shares=5_000_000_000, desc="Elect Jane Doe", holder=False)
     for n in range(24):
         vote("N-subadvised", n, "AGAINST", series="S000000009")
     for n in range(30):
@@ -335,6 +343,7 @@ def plans(eng) -> dict[str, tuple[list, dict]]:
         "onemeeting": ([_record("onemeeting")], {"refused": "at 1 company"}),
         "subadvised": ([_record("subadvised", adviser="HOUSE")], {"says": ["30 for, 0 against"]}),
         "othercard": ([_record("othercard")], {"says": ["24 for, 0 against"]}),
+        "lostpoint": ([_record("lostpoint")], {"says": ["24 for, 0 against"]}),
     }
 
 
