@@ -540,6 +540,9 @@ def test_a_release_whose_coverage_list_disagrees_with_its_votes_is_refused():
 
 
 SEATS = (
+    "The election to the Board of Directors of Barnwell of James C. Cornell, Ned L. Sherwood and Gregory W. "
+    "Sullivan, to serve until the 2026 annual meeting: Ned L. Sherwood",
+    "Slate 2 Submitted by Institutional Investors (Assogestioni)",
     "Election of 13 directors for a term to end as of the 2025 annual meeting of shareholders: Betsy Atkins",
     "The Boots Capital nominees OPPOSED by the Company: Charles Campbell Green III",
     "SOC Group nominee OPPOSED by Starbucks: Maria Echaveste",

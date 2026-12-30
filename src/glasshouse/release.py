@@ -638,7 +638,7 @@ shares were filed):
 - `FOR`, `AGAINST` (includes WITHHOLD) or `ABSTAIN`: this answer carries more than 95% of all FOR, AGAINST and
   ABSTAIN shares together. 289,272 shares abstaining and 127 FOR is an ABSTAIN.
 - `SPLIT`: no answer does; the others together carry 5% or more. The 5% floor exists because funds routinely file
-  a sliver the other way (0.2 to 2.5% of shares at State Street).
+  a sliver the other way (mostly under 4% of shares at State Street).
 - `NONE`: no FOR, AGAINST, WITHHOLD or ABSTAIN line (only "other" codes, e.g. a frequency vote).
 
 **How SPLIT and NONE are treated in every rate shown in this documentation and the README

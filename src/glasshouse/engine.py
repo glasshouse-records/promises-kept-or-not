@@ -913,7 +913,7 @@ _OWN_NOMINEE = re.compile(r"\b(?:company|board|management)(?:['’]s)?\s+nominee
 # A ballot line that fills or empties a seat on the board, by the name of the person or the slate.
 _A_SEAT = re.compile(
     r"^\W*(?:proposal \d*\W*)?(?:to |the |proposal to )?(?:re-?)?(?:elect|appoint)(?:ion of)?\b"
-    r"|\bproposals? to (?:re-?)?elect\b|\belection (?:of|as|at)\b|\bnominees?\b|\bnominated\b"
+    r"|\bproposals? to (?:re-?)?elect\b|\belection (?:of|as|at|to)\b|\bslate\b.{0,20}\bsubmitted\b|\bnominees?\b|\bnominated\b"
     r"|\b(?:elect|appoint)\w* .{0,60}\bas (?:an? )?(?:\w+ ){0,4}(?:director|trustee|member|commissioner)"
     r"|\bappointed as (?:an? )?director|\bremov(?:e|ed|al)\b.{0,300}\b(?:directors?|board|chair\w*)\b"
     r"|\brecall\b.{0,80}\bdirector", re.IGNORECASE | re.DOTALL)
