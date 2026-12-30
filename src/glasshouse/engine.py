@@ -39,7 +39,7 @@ import sqlite3
 import statistics
 import time
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -1261,22 +1261,32 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     pgroups = _grouped(led, f"v.category_type = 'SECTION 14A SAY-ON-PAY VOTES' AND {proposer_sql()} <> 'SECURITY HOLDER'",
                        resolvers, False, shared, left_out)
     # Where a filer gives no ISIN, the company's other lines say in which country it issued its shares.
-    countries: dict[str, set] = defaultdict(set)
+    # Most of them must be American: Vale's shares in New York do not make its board a US matter.
+    countries: dict[str, Counter] = defaultdict(Counter)
     for g in (*dgroups.values(), *groups.values(), *pgroups.values()):
         if country := isin_country(g["isins"]):
             for k in _company(g["row"]["cusip"], g["row"]["issuer_name"]):
-                countries[k].add(country)
+                countries[k][country] += 1
+
+    def american(cusip, name):
+        code, by_name = _company(cusip, name)
+        c = countries[by_name] or countries[code]
+        return 2 * c["US"] > c.total()
+
     slivers = _slivers(groups, dgroups, pgroups)
 
     rows, fts, bk_items, line_rows, seats, labels = [], [], [], [], [], []
+    n_seats = 0
     for pid, g in _stable_ids(groups):
         v = g["row"]
         desc = v["d"] or ""
         country = isin_country(g["isins"])
         labels.append((v["accession"], country, desc))
-        code, by_name = _company(v["cusip"], v["issuer_name"])
-        if (country == "US" or country is None and countries[code or by_name] == {"US"}) and is_seat(desc):
-            seats.append((v["iid"], v["cusip"], v["issuer_name"], v["md"] or "", desc))
+        us = american(v["cusip"], v["issuer_name"])
+        if (country == "US" or country is None and us) and is_seat(desc):
+            n_seats += 1
+            if us:
+                seats.append((v["iid"], v["cusip"], v["issuer_name"], v["md"] or "", desc))
             continue
         if id(g) in slivers:
             continue
@@ -1428,7 +1438,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
             [(r[17], r[1], _issuer_code(r[3]), r[4]) for r in rows])),
         "contested_meetings": sum(not k.startswith("~") for k, _day in contested),
         "contested_items_left_out": n_contested,
-        "seats_left_out": len(seats),
+        "seats_left_out": n_seats,
         "slivers_left_out": len(slivers),
         "mislabelled_filings": ",".join(_mislabelled_filings(labels)),
         "policy_versions": n_versions,

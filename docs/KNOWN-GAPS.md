@@ -107,9 +107,10 @@ were taken over before. The gap of 2026 and the Board's list may not be the same
 missing. That is why the votes say `UNRESOLVED`: nobody is named as the voter. BNY leaves the shares of banks of which it holds about
 5% to ISS and names none either; the same list is used for it. Whether other managers do this was not searched.
 
-**What is left out at a proxy fight.** A seat on the board at a US company is never a row of `proposal_decisions`. Where a filing calls
-a nominee a rival's, or two managers file a seat as a shareholder's item, all director rows of that meeting are left
-out of `director_decisions`. That also takes out some foreign companies with US-listed shares, whose minority shareholders name
-candidates in the ordinary way (Vale, Petrobras, AXA, Mitsubishi UFJ and others). The vote lines all stay in `votes`.
+**What is left out at a proxy fight.** A seat on the board at a US company is never a row of `proposal_decisions`; a seat voted
+through US-listed shares of a foreign company (Vale, Petrobras) is left out there too. Where a filing calls a nominee a rival's, or two
+managers file a seat at a US company as a shareholder's item, all director rows of that meeting are left out of
+`director_decisions`, also where the rival gave up before the vote. A foreign company whose shares exist here only in their US-listed
+form counts as a US company. The vote lines all stay in `votes`.
 
 Something missing here, or wrong in the data? Use the "Report a data error" form.
