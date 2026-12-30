@@ -1157,7 +1157,7 @@ institutions:
     voting_scope_notes:
       - "SPDR Series Trust policy lets the Adviser delegate voting to a sub-adviser (https://www.sec.gov/Archives/edgar/data/1064642/000119312526458681/d81837d485bpos.htm); the SAI lists a sub-advisory agreement with Nuveen Asset Management, LLC, and the three SPDR Nuveen municipal bond ETFs (S000017327, S000017333, S000028870) may be voted under Nuveen's policy; whether delegation occurred was not verified and they are not keyed apart."
       - "Banks: from October 2023 on the fund documents say that the Board of the funds, not State Street, votes the shares of 'certain bank and bank holding company securities', by the benchmark policy of the adviser ISS (https://www.sec.gov/Archives/edgar/data/1064642/000119312523264158/). They do not name the banks. Votes from 2023-07-01 at some 300 companies that own a bank in the United States are therefore UNRESOLVED, not State Street's (column issuers of voting_advisers); how they were recognised is in docs/KNOWN-GAPS.md."
-      - "State Street's reports of August 2026 (July 2025 to June 2026) hold no vote at those companies, although the funds held them; the reports do not say why."
+      - "State Street's reports of August 2026 (July 2025 to June 2026) hold no vote at those companies and do not say why."
       - "Holders of certain index ETFs can choose a policy of ISS for their part of the votes (fund document of 2024-10-24, 0001193125-24-242957). Such votes stand in the same filings under State Street and cannot be told apart."
     commitments:
       # SSGA rebranded to "State Street Investment Management" and moved its

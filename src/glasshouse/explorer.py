@@ -426,6 +426,7 @@ select{width:100%;font:500 .95rem var(--sans);padding:.55rem .6rem;color:var(--i
   background:var(--bg);border:1px solid var(--edge);border-radius:6px}
 button{font:600 .85rem var(--sans);padding:.5rem .9rem;color:var(--accent);background:var(--accent-soft);
   border:1px solid var(--edge);border-radius:6px;cursor:pointer}
+details{overflow-wrap:anywhere}
 .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
 table{border-collapse:collapse;width:100%;font:400 .85rem var(--sans)}
 th,td{border-bottom:1px solid var(--line);padding:.4rem .5rem;text-align:left;vertical-align:top}

@@ -466,3 +466,8 @@ def test_a_late_answer_never_stands_under_another_managers_name(tmp_path):
     assert len(out) == 7
     for state in out.values():
         assert state["visible"] and "votes of quick" in state["seasons"] and "slow" not in state["seasons"] + state["notes"]
+
+
+def test_a_long_address_in_a_note_does_not_widen_the_page_on_a_phone():
+    """2026-12-30: the notes on who votes print SEC addresses; at 375 pixels the page was 763 wide."""
+    assert "details{overflow-wrap:anywhere}" in Path(explorer.__file__).read_text()
