@@ -57,6 +57,7 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 | Artisan | the 2026 report names 21 funds and holds votes for 6; shareholder decisions of July 2024 to June 2025 are incomplete (see above) |
 | BlackRock | Master Investment Portfolio masters other than International Tilts; ten series without a proven voting team; funds that also apply the climate guidelines are labelled plain `BIS` |
 | Bank of America, BNP Paribas, UBS | executive-pay votes only; none has a US fund trust whose votes it casts itself |
+| BNY Mellon | two registrants only; the Appreciation Fund is voted by Fayez Sarofim & Co. (`EXTERNAL`), the others by Newton (`NEWTON`), whose policy is not archived; votes at companies with a bank in the United States are `UNRESOLVED` |
 | Brown Advisory | `EXTERNAL` series rest on the SAI's wording "Adviser or Sub-Advisers, as applicable" |
 | Calvert (Morgan Stanley) | Eaton Vance equity registrants |
 | Capital Group | Fixed Income ETF Trust, KKR ETFs, Portfolio Series, American High-Income Trust |
@@ -103,6 +104,12 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 (`issuer_adviser` in `config/institutions.yaml`) holds companies with a bank in the United States that stand in State Street's
 reports until June 2025 and in none of August 2026, while BlackRock and Vanguard voted at nearly all of them, and US banks that
 were taken over before. The gap of 2026 and the Board's list may not be the same; a company can be on ours by mistake, or
-missing. That is why the votes say `UNRESOLVED`: nobody is named as the voter.
+missing. That is why the votes say `UNRESOLVED`: nobody is named as the voter. BNY leaves the shares of banks of which it holds about
+5% to ISS and names none either; the same list is used for it. Whether other managers do this was not searched.
+
+**What is left out at a proxy fight.** A seat on the board at a US company is never a row of `proposal_decisions`. Where a filing calls
+a nominee opposed by the company, or two managers file a seat as a shareholder's item, all director rows of that meeting are left
+out of `director_decisions`. That also takes out some foreign companies with US-listed shares, whose minority shareholders name
+candidates in the ordinary way (Vale, Petrobras, AXA, Mitsubishi UFJ and others). The vote lines all stay in `votes`.
 
 Something missing here, or wrong in the data? Use the "Report a data error" form.

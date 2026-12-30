@@ -14,15 +14,19 @@ Each confirmed report is recorded here.
 ## 2026-12-30: what a second review found
 
 Three AI reviewers checked the repaired data against the original filings before it was to be
-published again. No person has reviewed it. The errors below are in v2026-12-05 too, and were counted there.
+published again, and two more checked it after the next repair. No person has reviewed it. The errors below are in v2026-12-05 too, and were counted there.
 Earlier releases come from the same code; they were not counted one by one.
 
 **Votes under the name of a firm that did not cast them.**
 
-- **State Street: 66,242 vote lines at banks, and 187 shareholder-proposal, 4,748 director and 585 executive-pay
+- **State Street: 69,161 vote lines at banks, and 208 shareholder-proposal, 5,010 director and 601 executive-pay
   decisions.** Since October 2023 its fund documents say that the funds' own Board, not State Street, votes the shares of
   "certain bank and bank holding company securities", by the policy of the adviser ISS. The data showed these votes as State
   Street's, for example at Bank of America, Wells Fargo and Goldman Sachs. From July 2023 on they now say `UNRESOLVED`.
+- **BNY Mellon: 2,289 of its 18,594 vote lines were cast by an outside firm,** Fayez Sarofim & Co., which votes the BNY Mellon
+  Appreciation Fund by its own procedures. A note said so, but the votes counted as BNY's. They now say `EXTERNAL`. The other
+  funds are voted by Newton, a BNY subsidiary, by its own policy (`NEWTON`); 1,221 lines at companies with a bank say
+  `UNRESOLVED`, because BNY leaves certain bank shares to ISS and does not name the banks.
 - **First Trust: 4,717 vote lines.** Ten of its funds leave the voting to another firm (Energy Income
   Partners 3,332 lines; Confluence 634; Janus Henderson 279; Stonebridge 113; First Trust Capital Management
   91; TCW 50), and one reported 218 lines of funds it had taken over. They were labelled `FIRST_TRUST`. The
@@ -40,6 +44,17 @@ Earlier releases come from the same code; they were not counted one by one.
 - **Putnam:** votes before each trust's first SAI on file had no label under Franklin Templeton, which did not
   own Putnam yet. They now say `PUTNAM_EARLIER`.
 
+**Seats on the board counted as shareholder proposals.** In a proxy fight filers mark the candidates as shareholder items: 7,712
+rows of `proposal_decisions` at US companies, most of them at Walt Disney (2024-04-03), Norfolk Southern (2024-05-09), Crown
+Castle (2024-05-22) and Phillips 66 (2025-05-21). They are votes on persons, and they changed the support rate over all
+shareholder proposals at US companies: State Street showed 22.8% instead of 18.7%, Vanguard Capital Management 13.4%
+instead of 8.6%, BlackRock 9.4% instead of 8.2%. These rows are now left out.
+
+**One manager on both sides of one question.** A proxy fight has two voting cards, and some funds report a few shares on the
+other side's card, where the item is worded differently. That sliver stood as a decision of its own: State Street was shown FOR
+and AGAINST one report on lobbying at Norfolk Southern; the FOR was 590 of 1.5 million shares. A decision resting on
+less than 5% of the shares a manager voted at the meeting is now left out.
+
 **Shareholder decisions counted for or against the wrong cause.** The title sounds like a request for more
 climate action or disclosure, the proposal asks for the opposite or for less:
 
@@ -51,7 +66,8 @@ climate action or disclosure, the proposal asks for the opposite or for less:
 director elections, auditors and pay as proposed by shareholders: 270 decisions, 255 of them FOR.
 
 **Nominees of the other side in a proxy fight published as management's nominees.** At least 369 rows of
-`director_decisions` at 32 meetings, for example Walt Disney, 2024-04-03. Contested elections are now left out.
+`director_decisions` at 32 meetings, for example Walt Disney, 2024-04-03, and Starbucks, 2024-03-13. Elections at US companies are now left out where a filing shows
+that rivals stood; a contest that no filing on hand marks can still be in the table.
 
 **Shareholder decisions missing without a word**, because the filer left out who proposed an item, or marked
 every item as management's: Global X from July 2023 to June 2025 (none, against 1,803 in the year before), Diamond Hill

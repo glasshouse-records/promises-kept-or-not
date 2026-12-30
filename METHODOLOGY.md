@@ -45,7 +45,8 @@ source of truth) that every question goes through:
   fund per ballot item. Rates over
   lines weight a proposal by how many of a manager's funds hold the stock;
   the engine counts each decision once. Two share classes, or two filings that word one
-  item differently, still give two rows (about 2% of the rows with a theme). The position is SHARE-weighted:
+  item differently, still give two rows (about 2% of the rows with a theme). A row that rests on less than 5% of the
+  shares the manager voted at that meeting is left out: at a proxy fight it is the other side's voting card. The position is SHARE-weighted:
   funds routinely file a sliver the other way (mostly under 4% of shares at State
   Street), so the minority side must carry at least 5% of shares voted before
   the position is `SPLIT`. Counting lines instead called 1,165 State Street and
@@ -63,8 +64,9 @@ source of truth) that every question goes through:
   known to set it wrongly (`UNUSABLE_LABELS`), an item counts only if its title begins by calling itself a
   shareholder proposal; the others are missing here, see KNOWN-GAPS. The scope is also **management's director nominees**
   (`vote_source = ISSUER`, category `DIRECTOR ELECTIONS`) in a separate table
-  with their own tools. Contested elections at US companies are left out of it whole: the filings do not say
-  reliably whose candidate a nominee is. The filers' category also holds some items that are no
+  with their own tools. Where a filing shows that rivals stood for the board of a US company, the whole election is left out
+  of it: the filings do not say reliably whose candidate a nominee is. Seats on the board of a US company are never
+  shareholder proposals here, whatever the filer calls them. The filers' category also holds some items that are no
   nominee (discharge votes, board size, auditors). Director items are counted per nominee item as filed
   and per meeting; `opposed` is AGAINST or WITHHOLD, share-weighted. N-PX
   never records the reason for a vote, so a director-opposition rate cannot
@@ -192,7 +194,7 @@ are "unknown", not assumed to share anyone's policy.
 The group is resolved per vote line, not per registrant: a registrant's
 `adviser_key` is its default; `adviser_key_history` (inclusive `from`/`until`
 ISO dates, compared with the MEETING date) and `series_adviser` (per fund
-series, optionally dated) override it, in that order (first of all a rule for single companies, `issuer_adviser`, so far only for State Street's bank shares; series rule, then
+series, optionally dated) override it, in that order (first of all a rule for single companies, `issuer_adviser`, so far only for the bank shares of State Street and BNY Mellon; series rule, then
 history, then default). A meeting date that does not parse, on a series or
 registrant that has any dated rule, resolves to `UNDATED`: its own group, never
 paired with a policy (the adviser in force cannot be told). Meeting dates are normalised to ISO only through the month-first forms filers use (M/D/YYYY, M/D/YY) and YYYYMMDD, and only when the result is a real calendar date; anything else is kept as filed and counted as 'date not machine-readable'. A day-first reading is never taken: the one filing whose first field exceeds 12 (0001135428-24-000121) prints a minute there (`30/07/2023` for a 7 December meeting, `00/24/2024`), so no date can be read from it. Rule bounds are
