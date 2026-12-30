@@ -55,6 +55,38 @@ def test_a_policy_that_returns_to_an_earlier_wording_is_a_new_version(conn, tmp_
     assert got == ["2026-01-01", "2026-02-01", "2026-03-01"]
 
 
+def _three(conn, tmp_path, *dated):
+    for i, (day, text, written) in enumerate(dated):
+        _snap(conn, text, day)
+        conn.execute("UPDATE commitments SET doc_created_at=? WHERE id=(SELECT MAX(id) FROM commitments)",
+                     (written,))
+    conn.commit()
+    engine.build(tmp_path / "l.db", tmp_path / "e.db", {})
+    return engine.Engine(tmp_path / "e.db", tmp_path / "l.db")
+
+
+def test_an_older_edition_at_an_old_address_never_replaces_the_newer_one(conn, tmp_path):
+    """GMO: the edition of 2026-01-07 was public from 2026-01-28; the old address still showed that
+    of 2025-02-24 on 2026-03-03, and stood as the policy in force from then on."""
+    e = _three(conn, tmp_path, ("2026-01-28", B, "2026-01-07"), ("2026-03-03", A, "2025-02-24"))
+    got = e.policy_in_force("m", "2026-05-15")["result"]["versions"]
+    assert [v["captured"] for v in got] == ["2026-01-28"]
+    said = e.say_vs_do("m", "climate")["result"]
+    assert [(v["in_force_from"], v["in_force_until"]) for v in said] == [("2026-01-28", None)]
+
+
+def test_a_newer_edition_that_cannot_be_read_ends_the_older_one(conn, tmp_path):
+    """Principal: the edition written 2025-05-20 could not be read, and all votes of that summer
+    stood against the edition of 2024."""
+    e = _three(conn, tmp_path, ("2025-04-01", A, "2024-04-24"), ("2025-05-30", "", "2025-05-20"))
+    r = e.policy_in_force("m", "2025-06-15")
+    assert r["result"]["none_in_force"] and any("cannot be read" in c for c in r["caveats"])
+    assert e.policy_in_force("m", "2025-05-15")["result"]["versions"]
+    said = e.say_vs_do("m", "climate")
+    assert said["result"][0]["in_force_until"] == "2025-05-30"
+    assert any("cannot be read" in c for c in said["caveats"])
+
+
 def test_an_older_copy_of_the_same_text_adds_nothing(conn):
     _snap(conn, A, "2026-01-01")
     assert not cm.record_snapshot(conn, "m", "p", "https://m.example/p", _page(A), "text/html",

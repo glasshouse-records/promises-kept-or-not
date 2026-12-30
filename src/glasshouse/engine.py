@@ -733,6 +733,33 @@ def rule_keys(rules: dict | None) -> set[str]:
 AUTHORED_LAG_DAYS = 30   # authored this long before first capture: a stretch the archive lacks
 
 
+def _reigns(versions: list) -> list[dict]:
+    """The versions of ONE document that took the place of the one before, oldest first, each with
+    `until` (None: still the newest). An edition written before one already public never does: GMO's
+    old address went on showing the text of 2025 after that of 2026 was out. An unreadable one does
+    only if it carries a newer date of its own (Principal, 2025-05-20): from then on it is not known
+    what the policy said. Without one it may be a failed download."""
+    out: list[dict] = []
+    newest = ""
+    for v in sorted((dict(v) for v in versions), key=lambda v: (v["captured"], v["commitment_id"])):
+        written = (v["authored"] or "")[:10]
+        written = written if _valid_day(written) else ""
+        if written and written < newest or v["n_sentences"] < READABLE_MIN and not written > newest:
+            continue
+        newest = max(newest, written)
+        if out:
+            out[-1]["until"] = v["captured"]
+        out.append({**v, "until": None})
+    return out
+
+
+def _by_document(versions) -> dict[str, list]:
+    out: dict[str, list] = defaultdict(list)
+    for v in versions:
+        out[v["doc_label"]].append(v)
+    return out
+
+
 def _authored_gap(v) -> str | None:
     """Caveat for a version whose manager-authored date is more than
     AUTHORED_LAG_DAYS before the day it was first captured: the text may have
@@ -1904,13 +1931,14 @@ class Engine:
                                  f"documents: {', '.join(sorted(labels))}")
             extra += " AND pv.doc_label = ?"
             xp.append(doc_label)
-        rows = [dict(r) for r in self.db.execute(
-            f"""SELECT * FROM policy_versions pv
-               WHERE institution_id=? AND captured <= ? AND n_sentences >= ?{extra}
-               AND captured = (SELECT MAX(captured) FROM policy_versions
-                               WHERE institution_id=pv.institution_id AND n_sentences >= ?
-                                 AND doc_label=pv.doc_label AND captured <= ?)""",
-            (iid, date, READABLE_MIN, *xp, READABLE_MIN, date))]
+        wanted = {r[0] for r in self.db.execute(
+            f"SELECT commitment_id FROM policy_versions pv WHERE institution_id=?{extra}", (iid, *xp))}
+        last = [_reigns(vs)[-1] for _, vs in sorted(_by_document(self.db.execute(
+            "SELECT * FROM policy_versions WHERE institution_id=? AND captured <= ?",
+            (iid, date))).items())]
+        last = [{k: x for k, x in v.items() if k != "until"} for v in last if v["commitment_id"] in wanted]
+        rows = [v for v in last if v["n_sentences"] >= READABLE_MIN]
+        blank = [v for v in last if v["n_sentences"] < READABLE_MIN]
         for r in rows:
             r["readable"] = True
             r["days_since_capture"] = (datetime.fromisoformat(date)
@@ -1923,6 +1951,8 @@ class Engine:
         return _env("policy_in_force", _clean(institution=iid, date=date, adviser=adviser,
                                               doc_label=doc_label), result,
                     [*self._notes(iid),
+                     *[f"{v['doc_label']}: a newer version was public by {v['captured']} and its archived "
+                       "copy cannot be read. What the policy said on this day is not known." for v in blank],
                      "`none_in_force: true` means no readable archived version predates this "
                      "date: the record cannot say what the policy was then. That is an "
                      "absence in the archive, not evidence the manager had no policy.",
@@ -2172,18 +2202,18 @@ class Engine:
         iid = self._inst(institution)
         sc = self._need_adviser(iid, adviser, "say_vs_do")
         self._need_policy(iid, sc)
-        vers = [dict(r) for r in self.db.execute(
-            "SELECT * FROM policy_versions WHERE institution_id=? AND n_sentences >= ? "
-            + ("AND adviser=? " if sc else "") + "ORDER BY captured",
-            (iid, READABLE_MIN, *([sc] if sc else [])))]
+        docs = _by_document(self.db.execute(
+            "SELECT * FROM policy_versions WHERE institution_id=? " + ("AND adviser=? " if sc else ""),
+            (iid, *([sc] if sc else []))))
+        reigns = [v for vs in docs.values() for v in _reigns(vs)]
+        vers = sorted((v for v in reigns if v["n_sentences"] >= READABLE_MIN), key=lambda v: v["captured"])
         last_vote = self.db.execute(
             "SELECT MAX(meeting_date) FROM proposals WHERE institution_id=?"
             + (" AND adviser=?" if sc else ""), (iid, *([sc] if sc else []))).fetchone()[0]
         out = []
         scoped, unscoped = set(), set()
-        for i, v in enumerate(vers):
-            nxt = [x["captured"] for x in vers[i + 1:] if x["doc_label"] == v["doc_label"]]
-            until = nxt[0] if nxt else "9999-12-31"
+        for v in vers:
+            until = v["until"] or "9999-12-31"
             said = [r["text"] for r in self.db.execute(
                 """SELECT s.text FROM policy_fts JOIN policy_sentences s
                    ON s.sentence_id = policy_fts.rowid
@@ -2231,6 +2261,9 @@ class Engine:
                     f"{' by ' + sc if sc else ''} before the first archived text ({first}) "
                     "are set against no version: the record cannot say what the policy "
                     "was when they were cast.")
+        uncovered += [f"{v['doc_label']}: the version archived on {v['captured']} cannot be read; votes from "
+                      f"then{' to ' + v['until'] if v['until'] else ' on'} are set against no text."
+                      for v in reigns if v["n_sentences"] < READABLE_MIN]
         return _env("say_vs_do", _clean(institution=iid, query=query, theme=theme,
                                         adviser=adviser), out,
                     [*self._notes(iid), *uncovered,
