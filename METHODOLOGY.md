@@ -19,7 +19,7 @@ scope notes are the project's own; the notes cite the filings they rest on. The 
 ## Enforcement actions
 
 Only two lists are published, because they name the organisation themselves and link to the case.
-**Most Federal Reserve actions are supervisory orders without any fine:** of 1,556, 284 mention a money
+**Most Federal Reserve actions are supervisory orders without any fine:** of 1,557, 284 mention a money
 penalty. An entry is not a penalty unless its text says so.
 
 - **Federal Reserve enforcement actions** (the Board's own CSV). Rows that name a person, or
@@ -46,11 +46,11 @@ source of truth) that every question goes through:
   lines weight a proposal by how many of a manager's funds hold the stock;
   the engine counts each decision once. Two share classes, or two filings that word one
   item differently, still give two rows (about 2% of the rows with a theme). The position is SHARE-weighted:
-  funds routinely file a sliver the other way (0.2–2.5% of shares at State
+  funds routinely file a sliver the other way (mostly under 4% of shares at State
   Street), so the minority side must carry at least 5% of shares voted before
-  the position is `SPLIT`. Counting lines instead called 801 State Street and
-  604 BlackRock proposals split and dropped them from every rate; share
-  weighting leaves 7 and 3. `SPLIT` is outside the support rate
+  the position is `SPLIT`. Counting lines instead called 1,165 State Street and
+  959 BlackRock proposals split and dropped them from every rate; share
+  weighting leaves 38 and 35 (counted on 2026-12-30). `SPLIT` is outside the support rate
   (FOR / (FOR + AGAINST)) and reported beside it.
 - **Coverage is some of a manager's fund registrants, rarely all** (`COVERAGE.json` counts the filings).
   Figures describe "the funds on file", not the firm.
@@ -92,8 +92,8 @@ source of truth) that every question goes through:
   **Withhold vs abstain is the filer's coding, not ours.** In a US plurality
   election a withheld vote can be filed as WITHHOLD (counted in `opposed`) or
   as ABSTAIN, and N-PX does not define the choice; a change of filing agent
-  changed it (BlackRock BIS, US ISINs, calendar years: `opposed` 1,216 in 2024
-  against 617 in 2025 while `abstain` went from 166 to 570). The director tools
+  changed it (BlackRock BIS, US ISINs, calendar years: `opposed` 1,200 in 2024
+  against 560 in 2025 while `abstain` went from 157 to 566). The director tools
   therefore also report `not_supported` = `opposed` + `abstain` and
   `non_support_rate` = `not_supported` / (`for` + `opposed` + `abstain`); SPLIT
   and NONE items are in neither, as for `opposed`. A result that lists several
