@@ -11,9 +11,10 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
   hold only votes on executive pay, for all their accounts (`filings.report_type`).
 - How much of a manager's votes it cast itself, how much outside advisers cast and how much is unknown stands in
   `COVERAGE.json` and in the table of managers in the datasheet. Look there before you quote a firm: for some most is unknown.
-- **Who proposed an item is the filer's own word.** Where it left the field out, or marked every item as management's, the shareholder
-  proposals are missing from `proposal_decisions`: Global X July 2023 to June 2025, Diamond Hill July 2023 to June 2024,
-  Artisan July 2024 to June 2025. Single proposals are missing for J.P. Morgan, John Hancock, BlackRock and others.
+- **Who proposed an item is the filer's own word.** Where it left the field out, or marked every item as management's, an item
+  counts as a shareholder proposal only if its title says so. Proposals whose title does not are missing from `proposal_decisions`:
+  mainly Global X July 2023 to June 2025, Diamond Hill July 2023 to June 2024 and Artisan July 2024 to June 2025, and single ones for
+  J.P. Morgan, John Hancock, BlackRock and others.
 - One proposal can stand in two rows of one manager if its filings word it in two ways (24 known cases; in 8 the two rows
   give different answers, for example Walt Disney 2024-04-03, political spending). Whether a proposal's direction is unclear is
   also judged by wording, so one item can count for one manager and be set apart for another (27 known meetings).
@@ -53,7 +54,7 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 |---|---|
 | AllianceBernstein | SAIs of 2021 and before; website captures after 2025-07 |
 | American Century | SAIs before 2022; Asset Allocation Portfolios; the 2025 votes of Focused Dynamic Growth Fund (its report holds other funds' votes) |
-| Artisan | the 2026 report names 21 funds and holds votes for 6; no shareholder or director decisions for July 2024 to June 2025 (see above) |
+| Artisan | the 2026 report names 21 funds and holds votes for 6; shareholder decisions of July 2024 to June 2025 are incomplete (see above) |
 | BlackRock | Master Investment Portfolio masters other than International Tilts; ten series without a proven voting team; funds that also apply the climate guidelines are labelled plain `BIS` |
 | Bank of America, BNP Paribas, UBS | executive-pay votes only; none has a US fund trust whose votes it casts itself |
 | Brown Advisory | `EXTERNAL` series rest on the SAI's wording "Adviser or Sub-Advisers, as applicable" |
