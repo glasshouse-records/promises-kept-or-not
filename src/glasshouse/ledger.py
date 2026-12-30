@@ -431,6 +431,21 @@ def _migrate(conn: sqlite3.Connection) -> None:
 UNUSABLE_FILINGS = {
     "0001623632-24-001418": "Federated Hermes, 2024: gives the record date as the meeting date "
                             "(Home Depot 2024-03-18; its sister filings and all others 2024-05-16)",
+    "0001353176-25-000010": "American Century Growth Funds, 2025: the table attached is that of another "
+                            "trust, American Century Capital Portfolios (0000908186-25-000091)",
+    "0000070858-24-000215": "Bank of America, 2024: restated the next day (0000070858-24-000218); two votes "
+                            "it called not applicable were cast FOR",
+    "0001193125-23-221517": "State Street, 2023: restated (0001193125-23-286261); what the restatement "
+                            "does not repeat, the filer took back",
+}
+# The same for one fund of a filing: (accession, fund series).
+UNUSABLE_FUNDS = {
+    ("0001021408-24-005858", "S000027862"): "Invesco Quality Income Fund, a bond fund: the restatement "
+                                            "0001193125-26-413255 gives these votes to S000064650",
+    ("0001021408-24-007174", "S000028760"): "Columbia: the fund's own trust files the same votes in "
+                                            "0001021408-24-007186",
+    ("0001102598-24-000150", "S000003994"): "Pioneer High Yield Fund: its own trust files the same votes "
+                                            "in 0001102598-24-000151",
 }
 
 # Filings whose votes are right and whose word on who proposed an item is wrong: the title says it
@@ -440,6 +455,12 @@ UNUSABLE_LABELS = {
                             "nominees shareholder proposals, and real ones management's",
     "0001438934-24-001477": "Diamond Hill, 2023-24: calls every item the issuer's",
 }
+
+
+def vote_code(filed: str | None) -> str:
+    """The vote as the rules read it. Vanguard files WITHHOLD also as "Withheld", MFS as "WITHOLD"."""
+    code = (filed or "").strip().upper()
+    return "WITHHOLD" if code in ("WITHHELD", "WITHOLD") else code
 
 
 def proposer_sql(alias: str = "v") -> str:
@@ -460,7 +481,7 @@ def dedupe_rules() -> str:
     import hashlib
     import inspect
     parts = [inspect.getsource(dedupe_votes), inspect.getsource(_superseded_ids), _PERIOD_ISO,
-             NON_LEGACY_VOTE_SQL, repr(RESTATED_SHARE), repr(sorted(UNUSABLE_FILINGS))]
+             NON_LEGACY_VOTE_SQL, repr(RESTATED_SHARE), repr(sorted(UNUSABLE_FILINGS)), repr(sorted(UNUSABLE_FUNDS))]
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
 
 
@@ -491,6 +512,9 @@ def dedupe_votes(conn: sqlite3.Connection, ciks: list[str] | None = None) -> int
     for acc in UNUSABLE_FILINGS:
         conn.execute("INSERT INTO repeated SELECT id FROM votes WHERE accession = ? "
                      f"AND {NON_LEGACY_VOTE_SQL}", (acc,))
+    for acc, fund in UNUSABLE_FUNDS:
+        conn.execute("INSERT OR IGNORE INTO repeated SELECT id FROM votes WHERE accession = ? "
+                     f"AND vote_series = ? AND {NON_LEGACY_VOTE_SQL}", (acc, fund))
     periods: dict[tuple, list[tuple]] = defaultdict(list)       # same day: the original comes first
     for cik, period, acc, form in conn.execute(
             f"SELECT cik, {_PERIOD_ISO}, accession, form_type FROM filings {scope} "

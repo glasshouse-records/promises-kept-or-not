@@ -83,7 +83,8 @@ def test_putnam_is_keyed_only_from_each_registrants_earliest_sai_and_never_ended
         rules = engine.normalize_rules(_entry(cik))
         assert engine.resolve_key(rules, "S000099999", first) == "PUTNAM"
         assert engine.resolve_key(rules, "S000099999", SEASON_END) == "PUTNAM", "no later SAI hands voting to Franklin"
-        assert engine.resolve_key(rules, "S000099999", _day_before(first)) is None, cik
+        # never None: unlabelled lines would stand in one group with Franklin's own
+        assert engine.resolve_key(rules, "S000099999", _day_before(first)) == "PUTNAM_EARLIER", cik
 
 
 def test_existing_franklin_registrants_are_keyed_franklin_from_their_own_sai():

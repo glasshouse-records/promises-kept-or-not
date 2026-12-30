@@ -74,6 +74,20 @@ def test_a_filing_of_a_shared_trust_says_that_it_does_not_name_the_votes_owner(c
     assert "votes.institution_id" in fields["shared_trust"]
 
 
+def test_the_coverage_list_says_who_cast_the_votes(conn, tmp_path):
+    """All votes under WisdomTree are those of outside advisers; the list gave one total."""
+    assert [dataset.voter_kind(k) for k in ("BIS", "EXTERNAL", "UNRESOLVED", "UNDATED", "unlabelled", None)] == [
+        "named_adviser", "outside_adviser", "not_established", "not_established", "not_established", "not_split"]
+    entry = {"cik": "1", "name": "M Funds", "adviser_key_history": [{"key": "EXTERNAL", "from": "2020-01-01"}]}
+    _build(conn, tmp_path, {"m": {**REGISTRY["m"], "npx_ciks": [entry]}})
+    out = tmp_path / "rel" / "vt"
+    row = json.loads((out / "COVERAGE.json").read_text())[0]
+    assert row["votes_by_voter"] == {"outside_adviser": row["votes"]}
+    assert "| outside adviser 100% |" in (out / "DATASHEET.md").read_text()
+    assert dataset._voters_note({"votes": 100_000, "votes_by_voter": {
+        "named_adviser": 99_999, "outside_adviser": 1}}) == "named adviser 99.9%, outside adviser 0.1%"
+
+
 def test_a_sound_ledger_is_released(conn, tmp_path):
     assert UNFIT(conn) == []
     _build(conn, tmp_path)

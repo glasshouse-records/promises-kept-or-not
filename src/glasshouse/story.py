@@ -50,6 +50,7 @@ import yaml
 from . import engine
 from .contradictions import THEMES
 from .http import DATA_DIR
+from .ledger import vote_code
 
 DESK_DIR = DATA_DIR / "desk"
 CONFIG = Path("config")
@@ -418,7 +419,7 @@ def _vote(eng, spec) -> Fact:
     counts = {"FOR": 0.0, "AGAINST": 0.0, "ABSTAIN": 0.0}
     for ln in eng.db.execute("SELECT how_voted, shares FROM proposal_lines WHERE proposal_id=?",
                              (r["proposal_id"],)):
-        how = (ln["how_voted"] or "").strip().upper()
+        how = vote_code(ln["how_voted"])
         how = "AGAINST" if how == "WITHHOLD" else how
         if how in counts:
             counts[how] += ln["shares"] or 0

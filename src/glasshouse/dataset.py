@@ -55,9 +55,9 @@ DATA_DICTIONARY: dict[str, dict] = {
         "source_url": "EDGAR directory of the filing (primary source)",
         "retrieval_date": "date Glasshouse fetched the filing",
         "partial": "1 if a limited smoke run stopped before the filing's last table (votes incomplete, replaced on the next ingest); 0 for a complete filing",
-        "notes": "note, for a few 2022-23 filings whose header states the wrong period: the header value and the evidence for the period used"},
-    "votes": {"_": "Proxy votes from N-PX, one row per voteRecord (de-duplicated, cast votes "
-        "only). Carries no source_url or retrieval_date: join votes.accession → "
+        "notes": "note where something filed was corrected: a wrong period in the header (2022-23), or holdings stated in thousands of dollars"},
+    "votes": {"_": "Proxy votes from N-PX, one row per voteRecord (de-duplicated; lines "
+        "without any vote code are left out, but codes such as DID NOT VOTE or TAKE NO ACTION are in it). Carries no source_url or retrieval_date: join votes.accession → "
         "filings.accession for them. ALWAYS filter is_duplicate = 0 before aggregating "
         "shares_voted (the release already does).",
         "id": "row id in the Glasshouse ledger (an integer assigned at ingest, not an SEC "
@@ -135,8 +135,9 @@ DATA_DICTIONARY: dict[str, dict] = {
         "resolution_type": "administrative_action | civil_violation (neither is a criminal "
                            "conviction)",
         "penalty_usd": "penalty in US dollars where the EPA list states one; for cases with "
-                       "several defendants it is the case total, as `description` says; 0 = "
-                       "not stated here",
+                       "several defendants it is the case total, as `description` says. 0 in "
+                       "every Federal Reserve row: that list has no column for amounts, and most of "
+                       "its actions carry no fine",
         "primary_ref": "EPA case number; for the Federal Reserve, action type and date",
         "description": "wording from the source; says when a Federal Reserve order was "
                        "terminated",
@@ -208,6 +209,26 @@ _KIND_SQL = (f"CASE WHEN {proposer_sql()}='SECURITY HOLDER' THEN 'shareholder_pr
 _KIND_LABEL = {"shareholder_proposals": "shareholder proposals",
                "director_elections": "director elections", "say_on_pay": "say-on-pay",
                "management_other": "other management proposals"}
+
+
+# Who cast an institution's vote lines, as far as its funds' filings say.
+VOTERS = ("named_adviser", "outside_adviser", "not_established", "not_split")
+
+
+def voter_kind(adviser_key: str | None) -> str:
+    from .engine import CATCH_ALL, EXTERNAL
+    if adviser_key is None:
+        return "not_split"
+    return "outside_adviser" if adviser_key == EXTERNAL else \
+        "not_established" if adviser_key in CATCH_ALL else "named_adviser"
+
+
+def _voters_note(row: dict) -> str:
+    """Shares that never round up to "all" or down to "none"."""
+    total, by = row["votes"], row.get("votes_by_voter") or {}
+    return ", ".join(f"{k.replace('_', ' ')} " + ("100%" if by[k] == total else
+                                                 f"{min(max(100 * by[k] / total, 0.1), 99.9):.1f}%")
+                     for k in VOTERS if by.get(k)) or "—"
 
 
 def _kinds_note(kinds: list[str]) -> str:
@@ -456,13 +477,18 @@ def build_datasheet(conn: sqlite3.Connection, shared: dict | None = None,
         *[f"- {g}" for g in pkg["provenance_guarantees"]],
         "", "## Coverage (what is actually in this snapshot — partial by design)",
         "", "Every figure below counts the rows shipped in `facts/` (the release filter is "
-        "applied first: de-duplicated, validated, cast votes only), not the working ledger.",
+        "applied first: de-duplicated, validated, lines without a vote code left out), not the working ledger.",
         "", "| Institution | N-PX filings | votes | vote dates | kinds of votes shipped "
-        "| holdings | policy versions |",
-        "|---|--:|--:|---|---|--:|--:|",
+        "| who cast them | holdings | policy versions |",
+        "|---|--:|--:|---|---|---|--:|--:|",
         *[f"| {r['institution']} | {r['npx_filings']} | {r['votes']:,} | {r['vote_dates']} "
-          f"| {r['vote_kinds_note']} | {r['holdings']:,} | {r['policy_versions']} |"
+          f"| {r['vote_kinds_note']} | {_voters_note(r)} | {r['holdings']:,} | {r['policy_versions']} |"
           for r in cov],
+        "", "`who cast them` follows `votes.adviser_key`: a named adviser; an outside adviser "
+        "(`EXTERNAL`: another firm decided, so these are not the institution's own votes); not "
+        "established (`UNRESOLVED`, `UNDATED`, `unlabelled`); or not split (no key: the filings read "
+        "name one adviser group, or none was looked up). Never quote a rate for an institution "
+        "without choosing the key first.",
         "", "_Institutions in the registry but not yet ingested are omitted — "
         "absence here means no data, not a clean record._", "",
         *([f"{others:,} vote lines belong to funds of other firms that share a trust with one of these "

@@ -46,6 +46,22 @@ def w(tmp_path):
     return World(tmp_path)
 
 
+def test_a_withheld_vote_is_read_however_the_filer_spells_it(w):
+    """Vanguard's outside advisers file "Withheld", MFS "WITHOLD": 20 decisions said "no vote"."""
+    w.filing("O")
+    for i, how in enumerate(("Withheld", "WITHOLD", "Withhold", "None")):
+        w.vote("O", how, cusip=f"{i}0231G102", name=f"Co{i}")
+    got = w.engine().db.execute("SELECT position FROM proposals ORDER BY issuer_name").fetchall()
+    assert [r[0] for r in got] == ["AGAINST", "AGAINST", "AGAINST", "NONE"]
+
+
+def test_a_donation_to_a_president_is_no_request_for_lobbying_disclosure():
+    for text in ("Shareholder Proposal Regarding Political Donations to Facilitate Lobbying",
+                 "Donate SEK 1 Billion to Donald Trump's Administration to Facilitate Lobbying"):
+        assert engine.is_rollback(text), text
+    assert not engine.is_rollback("Shareholder Proposal Regarding Report on Political Donations and Lobbying")
+
+
 # ---------------------------------------------------------------- amendments
 
 def test_an_amendment_filed_the_same_day_with_a_lower_number_still_replaces(w):

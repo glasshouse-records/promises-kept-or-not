@@ -5,8 +5,8 @@ type: dataset
 abstract: >-
   A public-interest dataset of what large asset managers wrote in their
   proxy-voting policies (archived versions with dates) beside how their US funds
-  voted (SEC Form N-PX), what they held (13-F / N-PORT) and penalties from
-  official lists. Every row traces to its source. It records votes, texts and
+  voted (SEC Form N-PX), what they held (13-F / N-PORT) and enforcement actions
+  from two official lists. Every vote traces to its filing. It records votes, texts and
   dates and makes no claim about motive or wrongdoing. Known errors in published
   versions are listed in docs/CORRECTIONS.md of the code repository.
 authors:

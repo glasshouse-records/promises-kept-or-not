@@ -157,3 +157,25 @@ def test_an_empty_scope_does_nothing(tmp_path):
     assert ledger.dedupe_votes(c, ciks=[]) == 0
     assert c.execute("SELECT COUNT(*) FROM dedupe_runs").fetchone()[0] == 0
     assert len(_live(c)) == 2
+
+
+def test_votes_a_filer_took_back_or_filed_under_a_second_trust_count_once(tmp_path):
+    """Found in the review of 2026-12-29: 7,311 votes stood twice for American Century, 876 for Invesco."""
+    c = ledger.connect(tmp_path / "l.db")
+    whole, (acc, fund) = "0001353176-25-000010", ("0001021408-24-005858", "S000027862")
+    assert (acc, fund) in ledger.UNUSABLE_FUNDS
+    for a, cik in ((whole, "1"), (acc, "2"), ("OTHER", "3")):
+        _filing(c, a, "N-PX", "2025-08-20", cik=cik)
+    _vote(c, whole, "X", "FOR", 1)
+    _vote(c, acc, "X", "FOR", 2, series=fund)
+    _vote(c, acc, "X", "FOR", 3)              # the filing's other funds stay
+    _vote(c, "OTHER", "X", "FOR", 4, series=fund)
+    c.commit()
+    ledger.dedupe_votes(c)
+    assert _live(c) == [(acc, "X", "FOR", 3), ("OTHER", "X", "FOR", 4)]
+    before = ledger.dedupe_rules()
+    ledger.UNUSABLE_FUNDS["z", "z"] = "a new one"
+    try:
+        assert ledger.dedupe_rules() != before
+    finally:
+        del ledger.UNUSABLE_FUNDS["z", "z"]

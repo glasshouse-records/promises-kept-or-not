@@ -56,3 +56,16 @@ def test_left_out_registrants_are_absent():
     ciks = {str(e["cik"]) for e in N["npx_ciks"]}
     assert not ciks & LEFT_OUT
     assert set(ADDED) <= ciks
+
+
+def test_putnams_votes_before_its_filings_name_it_never_stand_among_franklins_own():
+    """The review of 2026-12-29 found 508 such decisions pooled with Franklin's under `unlabelled`."""
+    putnam = [e for e in N["npx_ciks"] if "PUTNAM" in str(e.get("adviser_key_history"))]
+    assert len(putnam) == 13
+    for e in putnam:
+        start = next(r["from"] for r in e["adviser_key_history"] if r["key"] == "PUTNAM")
+        assert _key(str(e["cik"]), start) == "PUTNAM"
+        day_before = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
+        assert _key(str(e["cik"]), day_before) == "PUTNAM_EARLIER"
+    assert not any("PUTNAM_EARLIER" in str(c.get("adviser_key")) + str(c.get("adviser_key_history"))
+                   for c in N["commitments"])

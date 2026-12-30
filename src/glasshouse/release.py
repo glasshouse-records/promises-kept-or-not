@@ -276,7 +276,9 @@ NEW_TABLES: dict[str, dict] = {
         "until": "last meeting date (inclusive, ISO) the rule covers; NULL = unbounded",
         "adviser": "adviser's full name as recorded in the registry; filled only where "
                    "the rule's key is the registrant's default key",
-        "adviser_source": "SEC filing URL that names the adviser",
+        "adviser_source": "SEC filing that says who votes for the registrant's funds. For a rule about one fund or a later "
+                          "period it can be older than the rule and name the adviser before; the filing behind such a rule "
+                          "is named beside it in config/institutions.yaml in the code",
         "adviser_verified": "date the source was checked"},
     "voting_scope_notes": {"_": "Verbatim caveats the registry records about who votes an "
         "institution's shares. Read them before pooling votes.",
@@ -309,22 +311,26 @@ NEW_TABLES: dict[str, dict] = {
         "markets_evidence": "the document's own words stating that scope, verbatim; '' when "
                             "`markets` is empty"},
     "proposal_decisions": {"_": "DERIVED. One row per (manager, adviser, company, meeting, "
-        "proposal) decision on shareholder-sponsored proposals, rebuilt from `votes` by "
-        "src/glasshouse/engine.py (`glasshouse engine build`). Not a ledger table.",
+        "proposal wording) decision on items the FILER marked as a shareholder's, rebuilt from `votes` by "
+        "src/glasshouse/engine.py (`glasshouse engine build`). Not a ledger table. In China, Italy and Brazil the mark mostly "
+        "stands on routine items, and filers set it differently from year to year: never quote a rate over all rows, "
+        "use one theme or isin_country = 'US'. Two share classes or two wordings of one item are two rows "
+        "(about 2% of the rows with a theme).",
         "proposal_id": "engine id: a hash of the decision's identity (manager, company, "
             "meeting, wording, adviser); later builds of the same ledger give the same id. "
             "Bundles built before 2026-11-28 number rows by build order",
         "institution_id": "→ institutions.id", "issuer_name": "company voted on, as filed",
         "cusip": "security CUSIP, as filed",
-        "meeting_date": "meeting date, ISO YYYY-MM-DD", "year": "meeting year",
+        "meeting_date": "meeting date, ISO YYYY-MM-DD; as filed where the filer printed no real date", "year": "meeting year; empty then",
         "description": "proposal text as filed",
         "category": "N-PX category_type of the item, as filed", "mgmt_rec": "vote vs management, share-weighted like "
             "`position`: WITH | AGAINST | MIXED (5% or more each way) | '' (the filing does not say)",
-        "position": "FOR | AGAINST | ABSTAIN | SPLIT | NONE (share-weighted)",
+        "position": "FOR | AGAINST | ABSTAIN | SPLIT | NONE (share-weighted). SPLIT = 5% or more on another side "
+                    "than the rest, abstentions included; NONE = no FOR, AGAINST or ABSTAIN line",
         "n_lines": "ballot lines folded into the decision", "n_for": "lines FOR",
         "n_against": "lines AGAINST or WITHHOLD", "n_other": "lines ABSTAIN or with another code",
         "themes": "lexical theme tags ',climate,' — a lead, not a classification",
-        "oppositional": "1 if the proposal asks to roll back the theme, or if its direction is unclear (the title does not say, or fewer than one in five of the managers that usually support the theme voted for it): never count it as support for the theme",
+        "oppositional": "1 if the proposal asks to roll back the theme, or if its direction is unclear (at least three managers that usually support the theme voted and fewer than one in five of them for it; a title both sides use without most of them; or another wording of such an item): never count it as support for the theme. Real but unpopular requests are among them. Also set on rows without a theme",
         "ballot_key": "same proposal across managers (strict match)",
         "adviser_key": "voting adviser group. NULL = institution has fewer than two known "
                        "advisers; 'unlabelled' = no adviser on record; UNRESOLVED / EXTERNAL / "
@@ -340,13 +346,14 @@ NEW_TABLES: dict[str, dict] = {
                         "NULL if none, malformed or lines disagree; same derivation as "
                         "director_decisions.isin_country. Compare with "
                         "policy_versions.markets before setting a policy against a vote"},
-    "director_decisions": {"_": "DERIVED. One row per management director-nominee item "
-        "(`vote_source = ISSUER`, category DIRECTOR ELECTIONS) per manager and adviser, "
+    "director_decisions": {"_": "DERIVED. One row per item the filer put under "
+        "`vote_source = ISSUER`, category DIRECTOR ELECTIONS (nominees, and some slates, discharge votes, board sizes "
+        "and auditors; contested elections at US companies are left out) per manager and adviser, "
         "rebuilt from `votes` by src/glasshouse/engine.py. Not a ledger table.",
         "director_id": "engine row id; not stable across rebuilds",
         "institution_id": "→ institutions.id", "issuer_name": "company voted on, as filed",
         "cusip": "security CUSIP, as filed",
-        "meeting_date": "meeting date, ISO YYYY-MM-DD", "year": "meeting year",
+        "meeting_date": "meeting date, ISO YYYY-MM-DD; as filed where the filer printed no real date", "year": "meeting year; empty then",
         "nominee_item": "the ballot line as filed (names the nominee)",
         "position": "FOR | AGAINST (incl. WITHHOLD) | ABSTAIN | SPLIT | NONE",
         "n_lines": "ballot lines folded in", "n_for": "lines FOR", "n_against": "lines AGAINST or WITHHOLD",
@@ -369,7 +376,7 @@ NEW_TABLES: dict[str, dict] = {
         "pay_id": "engine row id; not stable across rebuilds",
         "institution_id": "→ institutions.id", "issuer_name": "company voted on, as filed",
         "cusip": "security CUSIP, as filed",
-        "meeting_date": "meeting date, ISO YYYY-MM-DD", "year": "meeting year",
+        "meeting_date": "meeting date, ISO YYYY-MM-DD; as filed where the filer printed no real date", "year": "meeting year; empty then",
         "description": "the ballot line as filed",
         "kind": "approval = the yearly FOR/AGAINST vote on pay; merger = a FOR/AGAINST vote on payments "
                 "in a takeover (golden parachutes), opposed far more often; frequency = a say-on-pay frequency "
@@ -395,6 +402,9 @@ NEW_TABLES: dict[str, dict] = {
 
 # The two columns appended to the shipped `votes` table at release time.
 VOTES_ADDED_COLS = ["institution_id", "adviser_key"]
+# ... and the one appended to `filings`.
+FILINGS_ADDED = {"shared_trust": "1 = funds of other firms file in this trust too: the filing can hold none of "
+                 "the institution's votes. Take the owner of a vote from votes.institution_id, never from here"}
 VOTES_ADDED: dict[str, str] = {
     "institution_id": "→ institutions.id: the institution of the filing (copied from "
                       "filings.institution_id so a vote needs no join to name it). Empty where "
@@ -414,6 +424,7 @@ VOTES_ADDED: dict[str, str] = {
 COLUMN_DICTIONARY: dict[str, dict] = {
     **{t: dict(d) for t, d in dataset.DATA_DICTIONARY.items()}, **NEW_TABLES}
 COLUMN_DICTIONARY["votes"].update(VOTES_ADDED)
+COLUMN_DICTIONARY["filings"].update(FILINGS_ADDED)
 
 
 def _http(u) -> bool:
@@ -447,6 +458,7 @@ def votes_rows(conn: sqlite3.Connection, cols: list[str], where: str, rules: dic
     def fn():
         cache: dict[tuple, str | None] = {}
         fn.shipped = Counter()          # lines per institution, for check_coverage
+        fn.voters = Counter()           # the same by who cast them, for the coverage list
         for r in conn.execute(
                 f"SELECT {sel}, f.institution_id AS _iid, f.cik AS _cik, {iso} AS _md "
                 f"FROM votes v LEFT JOIN filings f ON f.accession = v.accession {where}"):
@@ -462,6 +474,7 @@ def votes_rows(conn: sqlite3.Connection, cols: list[str], where: str, rules: dic
                         r["vote_series"], r["_md"]) or engine.UNLABELLED
                 adv = cache[k]
             fn.shipped[iid] += 1
+            fn.voters[iid, dataset.voter_kind(adv)] += 1
             yield tuple(r[c] for c in cols) + (iid, adv)
     return fn
 
@@ -609,7 +622,7 @@ CODE_LISTS_MD = """\
 (`Take No Action`, `TAKE NO ACTION`, `Takenoaction`). Lines with an empty value are not shipped.
 
 - `FOR`: voted for the item.
-- `AGAINST`: voted against. `WITHHOLD` (a withheld director vote) is counted as AGAINST by the engine.
+- `AGAINST`: voted against. `WITHHOLD` (a withheld director vote, also filed as `Withheld` or `WITHOLD`) is counted as AGAINST by the engine.
 - `ABSTAIN`: abstained. Whether a withheld director vote is filed as WITHHOLD or ABSTAIN is the filer's coding choice.
 - Anything else, as filed (frequency votes `ONE YEAR`, `1 YEAR`, `TWO YEARS`, `THREE YEARS`; `TAKE NO ACTION`; `DO NOT VOTE`; `NONE`; `Not Applicable`): the engine counts these lines as "other": in no FOR, AGAINST or ABSTAIN tally. A filed `NONE` is a `how_voted` value; the position `NONE` below is something else.
 
@@ -657,7 +670,7 @@ An adviser key is a short label for WHO votes a registrant's shares (and, in `po
 whose policy a document is). Real keys (BIS, BAIS, VPM, TRPA, ...) are defined by rows of
 `voting_advisers`. Special values:
 
-- `UNRESOLVED`: the registry could not establish which adviser votes this series for these dates (BlackRock series with 2025 votes that appear in no 2025-26 policy table). Never comparable with any policy.
+- `UNRESOLVED`: the filings read do not establish which adviser votes this series for these dates, or name several. Never comparable with any policy.
 - `EXTERNAL`: a series advised by an outside manager, so no archived policy of the institution governs it.
 - `UNDATED`: the meeting date does not parse, on a series or registrant that has a dated rule, so the adviser in force cannot be told.
 - `unlabelled`: used by `votes`, `proposal_decisions` and `director_decisions` for an institution that has adviser groups, where this line resolves to no key.
@@ -730,11 +743,10 @@ def _derived_extra(pkg: dict, datasheet: str, notes: dict) -> str:
     else:
         warn += ["**This bundle was built with `--no-derived`: `proposal_decisions`, "
                  "`director_decisions` and `pay_decisions` are NOT included.**", ""]
-    # `votes` ships two columns the ledger table does not have: document them in its section.
-    i = datasheet.index("### `votes`")
-    j = datasheet.index("\n\n", i)
-    added = "".join(f"\n- **{k}** — {VOTES_ADDED[k]}" for k in VOTES_ADDED_COLS)
-    datasheet = datasheet[:j] + added + datasheet[j:]
+    # Columns the ledger tables do not have: document them in the tables' own sections.
+    for table, extra in (("votes", {k: VOTES_ADDED[k] for k in VOTES_ADDED_COLS}), ("filings", FILINGS_ADDED)):
+        j = datasheet.index("\n\n", datasheet.index(f"### `{table}`"))
+        datasheet = datasheet[:j] + "".join(f"\n- **{k}** — {v}" for k, v in extra.items()) + datasheet[j:]
     marker = "## Provenance guarantees"
     datasheet = datasheet.replace(marker, "\n".join(warn) + "\n" + marker, 1)
 
@@ -1011,10 +1023,8 @@ def _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived, max_
                                       for k in VOTES_ADDED_COLS]
     votes_res["description"] += (" Shipped with two columns added at release time, "
                                  "institution_id and adviser_key (see Joins).")
-    next(r for r in pkg["resources"] if r["name"] == "filings")["schema"]["fields"].append(
-        {"name": "shared_trust", "description": "1 = funds of other firms file in this trust too: the "
-         "filing can hold none of the institution's votes. Take the owner of a vote from "
-         "votes.institution_id, never from here"})
+    next(r for r in pkg["resources"] if r["name"] == "filings")["schema"]["fields"] += [
+        {"name": k, "description": v} for k, v in FILINGS_ADDED.items()]
     for name, spec in NEW_TABLES.items():
         if name not in tables:
             continue
@@ -1044,6 +1054,8 @@ def _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived, max_
     (d / "datapackage.json").write_text(json.dumps(pkg, indent=2))
     cov = dataset.coverage(conn, adv_ctx[2])
     check_coverage(cov, votes.shipped)
+    for row in cov:
+        row["votes_by_voter"] = {k: n for k in dataset.VOTERS if (n := votes.voters[row["institution_id"], k])}
     (d / "DATASHEET.md").write_text(_derived_extra(
         pkg, dataset.build_datasheet(conn, adv_ctx[2], cov),
         {"omitted": omitted, "derived": not no_derived, "ledger_max_vote_id": max_vote_id}))
@@ -1095,7 +1107,7 @@ def _readme(pkg: dict, tables: dict, version: str, with_sqlite: bool = False) ->
         "## What this is",
         "A primary-source-cited, deduplicated, **versioned** snapshot of what major "
         "financial institutions say (archived policy documents) versus what they do "
-        "(SEC N-PX proxy votes and 13-F / N-PORT holdings), plus penalties from two "
+        "(SEC N-PX proxy votes and 13-F / N-PORT holdings), plus enforcement actions from two "
         "official lists. Built for researchers and journalists to find and cite insights.", "",
         "## Verify it (don't trust us)",
         "```sh",

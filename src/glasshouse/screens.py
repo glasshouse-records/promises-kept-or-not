@@ -84,7 +84,7 @@ from pathlib import Path
 from . import engine
 from .contradictions import THEMES as POLICY_THEMES
 from .http import DATA_DIR
-from .ledger import NON_LEGACY_VOTE_SQL, iso_meeting_date, proposer_sql
+from .ledger import NON_LEGACY_VOTE_SQL, iso_meeting_date, proposer_sql, vote_code
 
 MIN_BALLOTS = 30
 MIN_MANAGERS = 3
@@ -346,7 +346,7 @@ def _positions(lines) -> dict[str, tuple[str, str | None]]:
     seen: dict[str, set] = defaultdict(set)
     names: dict[str, str | None] = {}
     for ln in lines:
-        hv = (ln["how_voted"] or "").upper()
+        hv = vote_code(ln["how_voted"])
         if hv in ("FOR", "AGAINST", "WITHHOLD"):
             seen[ln["fund_series"]].add("FOR" if hv == "FOR" else "AGAINST")
             names[ln["fund_series"]] = ln["fund_series_name"]

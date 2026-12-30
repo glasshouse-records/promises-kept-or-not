@@ -31,6 +31,7 @@ source_url) that `verify.py` resolves when it checks a draft.
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import logging
 import re
@@ -50,7 +51,14 @@ from .contradictions import (
     proposal_is_oppositional,
 )
 from .http import DATA_DIR
-from .ledger import DB_PATH, NON_LEGACY_VOTE_SQL, _thousands_filings, iso_meeting_date, proposer_sql
+from .ledger import (
+    DB_PATH,
+    NON_LEGACY_VOTE_SQL,
+    _thousands_filings,
+    iso_meeting_date,
+    proposer_sql,
+    vote_code,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -384,7 +392,8 @@ _ROLLBACK_OTHER = re.compile(
     r"|\breturn\s+on\s+investment\s+(?:of|from|in)\s+(?:[\w'’]+\s+){0,3}?(?:emissions?|ghg|climate|net[\s-]?zero)"
     r"|\badditional\s+carbon\s+capture\s+and\s+storage\s+and\s+emissions\s+report\b"   # Exxon Mobil, 2023
     r"|\bcongruen\w+\s+of\s+security\b[^.]{0,40}\bclimate"
-    r"|\bimpact\s+of\s+climate\s+commitments?\b", re.IGNORECASE)
+    r"|\bimpact\s+of\s+climate\s+commitments?\b"
+    r"|\bdonat\w+\b[^.]{0,60}\bto\s+facilitate\s+lobbying\b", re.IGNORECASE)   # Evolution AB, 2025: "Donate SEK 1 Billion"
 _NOT_ROLLBACK = re.compile(
     r"\bclimate\b.{0,25}\brisks?\b.{0,25}\b(retirement|401|pension|beneficiar)", re.IGNORECASE)
 
@@ -804,7 +813,8 @@ _FREQ_DESC = re.compile(r"frequen|how often|every\s+((one|1|two|2|three|3)\s*(\(
 
 # Payments promised to managers when the company is sold: put to a vote together with the
 # merger, opposed twice as often as a year's pay.
-_MERGER_PAY = re.compile(r"golden\s+parachute|\bmergers?\b|change\s+(?:in|of)\s+control|\bacquisition\b",
+_MERGER_PAY = re.compile(r"golden\s+parachute|\bmergers?\b|change\s+(?:in|of)\s+control|\bacquisition\b"
+                        r"|\b(?:will|may)\s+(?:or\s+may\s+)?(?:become\s+payable|be\s+paid\s+or\s+become\s+payable)\b",
                          re.IGNORECASE)
 
 
@@ -950,7 +960,7 @@ def _grouped(led: sqlite3.Connection, which: str,
         if keep_lines:
             g["lines"].append((v["vseries"], v["how_voted"], v["shares_voted"]))
         mr = (v["mr"] or "").strip().upper()
-        hv = (v["how_voted"] or "").strip().upper()
+        hv = vote_code(v["how_voted"])
         if mr in ("FOR", "AGAINST") and hv in ("FOR", "AGAINST", "WITHHOLD", "ABSTAIN"):
             side = "with_m" if mr == "FOR" else "against_m"
             g[side] += 1
@@ -1361,6 +1371,7 @@ def rules_sha() -> str:
         h.update(Path(f).read_bytes())
     # ... and what `ledger` says about a line's day and about filings that cannot be used
     h.update(repr((iso_meeting_date("d"), NON_LEGACY_VOTE_SQL, proposer_sql())).encode())
+    h.update(inspect.getsource(vote_code).encode())
     return h.hexdigest()
 
 
@@ -2827,7 +2838,7 @@ class Engine:
                               "accession": v["accession"], "source_url": v["source_url"]})
         tot = defaultdict(float)
         for ln in lines:
-            hv = (ln["how_voted"] or "").upper()
+            hv = vote_code(ln["how_voted"])
             tot["for" if hv == "FOR" else "against" if hv in ("AGAINST", "WITHHOLD")
                 else "other"] += ln["shares"] or 0.0
         return _env("fund_votes", _clean(proposal_id=proposal_id, adviser=adviser),
@@ -2876,7 +2887,7 @@ class Engine:
             pos: dict = defaultdict(set)
             for row in b["rows"]:
                 for ln in lines.get(row["proposal_id"], ()):
-                    hv = (ln["how_voted"] or "").upper()
+                    hv = vote_code(ln["how_voted"])
                     if hv in ("FOR", "AGAINST", "WITHHOLD"):
                         pos[ln["fund_series"]].add("FOR" if hv == "FOR" else "AGAINST")
             f_ids = {s for s, v in pos.items() if v == {"FOR"}}
@@ -3389,7 +3400,7 @@ def _series_position(lines) -> str:
     sf = sa = 0.0
     b, sb = 0, 0.0
     for ln in lines:
-        hv = (ln["how_voted"] or "").strip().upper()
+        hv = vote_code(ln["how_voted"])
         sh = ln.get("shares") or 0.0
         if hv == "FOR":
             f, sf = f + 1, sf + sh

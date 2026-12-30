@@ -138,9 +138,9 @@ def test_the_page_refuses_data_of_another_release(tmp_path):
     stub = ("const document={getElementById:()=>({}),createElement:()=>({}),createTextNode:(t)=>t};"
             "let give; globalThis.fetch=async()=>new Response(give);")
     tail = ("db={registerFileBuffer:async()=>0}; conn={query:async()=>0}; const fs=await import('node:fs');"
-            f"give=fs.readFileSync({json.dumps(str(out / 'filings.parquet'))}); await fetchFile('filings','f');"
+            f"give=fs.readFileSync({json.dumps(str(out / 'commitments.parquet'))}); await fetchFile('commitments','f');"
             "console.log('right file taken'); give=Buffer.from('PAR1 another'); "
-            "try{await fetchFile('filings','f');console.log('WRONG FILE TAKEN')}catch(e){console.log(e.message)}")
+            "try{await fetchFile('commitments','f');console.log('WRONG FILE TAKEN')}catch(e){console.log(e.message)}")
     r = subprocess.run(["node", "--input-type=module", "-e", stub + code + tail], capture_output=True, text=True)
     assert "right file taken" in r.stdout and "not the file of this release" in r.stdout, r.stdout + r.stderr
 

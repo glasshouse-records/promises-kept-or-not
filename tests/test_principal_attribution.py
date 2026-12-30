@@ -89,6 +89,10 @@ def test_affiliates_with_their_own_policy_never_carry_the_pgi_key():
     assert _key("898745", "S000047839", "2023-09-01") == "ORIGIN"
     assert _key("898745", "S000047839", "2024-12-26") == "ORIGIN"
     assert _key("898745", "S000047839", "2025-06-30") == "UNRESOLVED"
+    # International Fund I: the prospectuses of 2021, 2023 and 2024 name Origin, that of 2025 no longer
+    assert _key("898745", "S000007083", "2023-09-01") == "ORIGIN"
+    assert _key("898745", "S000007083", "2024-12-26") == "UNRESOLVED"
+    assert _key("898745", "S000007083", "2025-06-30") == "PRINCIPAL"
     assert _key("12601", "S000042784", "2025-06-30") == "UNRESOLVED"       # Spectrum sleeve in a PGI account
 
 

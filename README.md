@@ -2,8 +2,9 @@
 
 Glasshouse is a dataset. It puts public records side by side: what large asset managers
 wrote in their proxy-voting policies, how their US funds voted (SEC form N-PX), what they held,
-and penalties from two official lists. Every row traces to its source and the date it was
-fetched, directly or through its filing (`votes.accession` → `filings.accession`). It records
+and enforcement actions from two official lists. Every vote, holding, policy capture and enforcement
+action traces to its source and the date it was fetched, directly or through its filing
+(`votes.accession` → `filings.accession`). It records
 votes, texts and dates. It makes no claim about why anyone voted or wrote anything.
 
 > **Read this before using a published version.** Every version up to and including 2026-12-05
@@ -31,15 +32,15 @@ Counts belong to a version: see its `DATASHEET.md` and `COVERAGE.json`.
 |---|---|---|
 | Archived policy versions | `commitments`, `policy_versions` | Captures of the managers' proxy-voting documents (our own, the Wayback Machine's, and texts printed in fund SAIs on EDGAR): dates, links, hashes. No policy text. There are gaps between captures. |
 | Proxy votes | `votes`, `fund_series`, `voting_advisers`, `voting_scope_notes` | Votes of US-registered funds from N-PX, July 2022 to June 2026. The first season (2022-23) comes from text filings, is incomplete, has no share counts (`legacy_format` is set) and must not be compared with later seasons. |
-| Derived decisions | `proposal_decisions`, `director_decisions`, `pay_decisions` | One row per manager, adviser and ballot item: shareholder proposals, director elections, say-on-pay. Built from `votes` by `glasshouse engine build`. |
+| Derived decisions | `proposal_decisions`, `director_decisions`, `pay_decisions` | One row per manager, adviser, security and wording of a ballot item: shareholder proposals, director elections, say-on-pay. Built from `votes` by `glasshouse engine build`. |
 | Holdings | `holdings` | From 13-F filings of single legal filers, not whole firms, and from two N-PORT filings of single funds; mostly one quarter (2026-03-31). Shares, options, notes and other instruments are lines of their own: read `filings.form_type`, `title_class`, `put_call` and `shares_type` (some filers write SH for notes) before adding anything up. |
-| Penalties | `enforcement_actions` | Only two official lists: the Federal Reserve's enforcement actions and EPA's concluded cases against listed fossil-fuel companies. Organisations only, no people. An action is not a criminal conviction. **Not true of the versions published so far, see above.** |
+| Enforcement actions | `enforcement_actions` | Only two official lists: the Federal Reserve's enforcement actions, most of them supervisory orders without a fine, and EPA's concluded cases against listed fossil-fuel companies. Organisations only, no people. An action is not a criminal conviction. **Not true of the versions published so far, see above.** |
 
 Who is covered: run `glasshouse ask coverage`, or read the coverage table in the version's
 `DATASHEET.md`. What is missing, manager by manager: [docs/KNOWN-GAPS.md](docs/KNOWN-GAPS.md).
 No data about a manager is not a clean record.
 
-## Four things to know before comparing a policy with votes
+## Five things to know before comparing a policy with votes
 
 **1. Votes belong to the adviser that cast them, not to the brand.** One manager
 can have funds voted by different advisers under different policies. Group by
@@ -53,7 +54,8 @@ was the archived version, and the archive has gaps.** Check `policy_in_force`
 before pairing. Example: UBS has two archived versions. The 2026 text was
 written 2026-05-15 and first captured 2026-11-17, after every vote on file (the
 last meeting is 2026-06-30). Votes in 2026 are compared with the 2024 text, or
-not at all. Vanguard's 2022 text is the only capture before 2026-01-12.
+not at all. Vanguard's US policy has four captures before 2026-01-12 (2022-01-17,
+2023-01-28, 2024-03-03, 2025-02-09), then one text for each of its two advisers.
 
 **3. N-PX never says why, and filers code withheld votes differently.** A
 withheld director vote may be filed as WITHHOLD or as ABSTAIN. N-PX does not
@@ -64,6 +66,11 @@ define the choice, and a change of filing agent changes it. Compare
 both sides. Where the managers that usually support a theme did not support an item, its
 direction counts as unclear (`oppositional = 1` in `proposal_decisions`) and it is left out of
 every rate. Read the proposal in the company's proxy statement before you conclude anything.
+
+**5. A "shareholder proposal" is any item the filer marked as one.** In China, Italy and Brazil these
+are mostly routine items, such as directors named by a controlling shareholder, and filers mark them
+differently from year to year. Never quote a support rate over all shareholder proposals: use one theme,
+or `isin_country` = 'US'.
 
 Also: `isin_country` is the country that issued the ISIN, not where the
 company runs. Never sum `shares_voted` without `is_duplicate = 0` (the release
@@ -103,7 +110,7 @@ GROUP BY ROLLUP(adviser_key) ORDER BY items;
 ```
 
 The ratio is non-support: (AGAINST + ABSTAIN) / (FOR + AGAINST + ABSTAIN). It leaves
-`SPLIT` (the manager's own funds voted both ways) and `NONE` (no for, against or
+`SPLIT` (at least 5% on another side than the rest: the manager's own funds voted differently, or some abstained) and `NONE` (no for, against or
 abstain vote) out of both numerator and denominator, because counting them as
 support or as opposition would state a position the manager did not take. They
 are still in `items`. In pandas: `pd.read_parquet('facts/director_decisions.parquet')`.
@@ -149,7 +156,7 @@ for SEC fair access. Use your own; the code does not hide who you are.
 
 ```sh
 export GLASSHOUSE_CONTACT="your-name-and-your-own-email"   # sent in the User-Agent
-glasshouse init-db                                          # 0.2 s; registers 20 institutions
+glasshouse init-db                                          # 0.2 s; registers 67 institutions
 glasshouse ingest npx --institution bnp_paribas --max-filings 1   # about 2 s, one small filing
 glasshouse engine build                                     # 0.2 s on that tiny ledger
 glasshouse ask tools                                        # every question the engine answers
@@ -184,10 +191,11 @@ exact text. No story has been released. See `src/glasshouse/story.py` and
 ## How trust is enforced
 
 - Every ledger row has `source_url` and `retrieval_date`, or links by `accession` to a
-  `filings` row that has them. Penalties come from a closed list of official sources.
+  `filings` row that has them. Enforcement actions come from a closed list of official sources.
 - N-PX as filed repeats vote lines. Lines flagged `is_duplicate` stay in the working
   ledger; the release keeps only the rest.
-- No AI output enters the record. Free public sources only; blocked ones are documented, not
+- No AI writes votes, dates or amounts. The adviser rules and the scope notes were worked out by AI agents
+  from the filings they cite. Free public sources only; blocked ones are documented, not
   bypassed.
 - A release is refused if the record is damaged, a table is empty, the index is out of date, or
   a private text or a possible private person is in it.
@@ -198,13 +206,15 @@ exact text. No story has been released. See `src/glasshouse/story.py` and
 ## What it cannot tell you
 
 - Why a fund voted a way, or why a policy changed.
-- What a manager as a whole did. N-PX covers US-registered funds only, a handful of
-  registrants per manager. Separate accounts and non-US funds are absent.
+- What a manager as a whole did. These are votes of US-registered funds, and not of all of them. Separate
+  accounts and non-US funds are absent, with one exception: UBS, BNP Paribas, Bank of America and part of Goldman
+  Sachs are the firms' own reports, which hold only say-on-pay votes, for all their accounts
+  (`filings.report_type`).
 - What a policy said between captures. Capture dates mean "public by then".
 - Anything about managers with no votes on file. Absence of data is not a clean record.
 - `management_recommendation` is as filed and known to be unreliable. Theme tags are
   lexical (word matching): leads, not classifications.
-- Whether a penalty against a company says anything about the funds that hold its shares.
+- Whether an enforcement action against a company says anything about the funds that hold its shares.
 
 ## Status, citing, corrections, licence
 
