@@ -6,8 +6,22 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 
 ## All managers
 
-- Only votes of US-registered funds (Form N-PX). Separate accounts, non-US funds and the
-  managers' own institutional reports are not in it.
+- Only votes of US-registered funds (Form N-PX). Separate accounts and non-US funds are not in it. Exception: UBS, BNP
+  Paribas, Bank of America and part of Goldman Sachs stand here with their own reports as institutional managers, which
+  hold only votes on executive pay, for all their accounts (`filings.report_type`).
+- How much of a manager's votes it cast itself, how much outside advisers cast and how much is unknown stands in
+  `COVERAGE.json` and in the table of managers in the datasheet. Look there before you quote a firm: for some most is unknown.
+- **Who proposed an item is the filer's own word.** Where it left the field out, or marked every item as management's, the shareholder
+  proposals are missing from `proposal_decisions`: Global X July 2023 to June 2025, Diamond Hill July 2023 to June 2024,
+  Artisan July 2024 to June 2025. Single proposals are missing for J.P. Morgan, John Hancock, BlackRock and others.
+- One proposal can stand in two rows of one manager if its filings word it in two ways (24 known cases; in 8 the two rows
+  give different answers, for example Walt Disney 2024-04-03, political spending). Whether a proposal's direction is unclear is
+  also judged by wording, so one item can count for one manager and be set apart for another (27 known meetings).
+- Votes repeated inside or across filings are counted as filed where it cannot be shown which is wrong: two VictoryShares ETFs
+  (S000080688, S000080690), Thrivent 4,750 lines of 2026, Morgan Stanley China A Share Fund 661 lines, VanEck 7 lines.
+- EPA's own case page and its bulk file can differ: for Marathon Oil (05-1999-0757) the page says $3,904,000, the file and this
+  dataset $3,700,000.
+- The word lists behind the themes miss proposals whose title does not say what they are about; see the table in `METHODOLOGY.md`.
 - Many registrants are left out on purpose: bond, municipal and money-market funds, funds of
   funds, and trusts voted entirely by outside sub-advisers.
 - `aum_usd_tr` in the registry is an unverified estimate and is not published as a fact.
@@ -38,7 +52,8 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 | Manager | What is missing or uncertain |
 |---|---|
 | AllianceBernstein | SAIs of 2021 and before; website captures after 2025-07 |
-| American Century | SAIs before 2022; Asset Allocation Portfolios |
+| American Century | SAIs before 2022; Asset Allocation Portfolios; the 2025 votes of Focused Dynamic Growth Fund (its report holds other funds' votes) |
+| Artisan | the 2026 report names 21 funds and holds votes for 6; no shareholder or director decisions for July 2024 to June 2025 (see above) |
 | BlackRock | Master Investment Portfolio masters other than International Tilts; ten series without a proven voting team; funds that also apply the climate guidelines are labelled plain `BIS` |
 | Bank of America, BNP Paribas, UBS | executive-pay votes only; none has a US fund trust whose votes it casts itself |
 | Brown Advisory | `EXTERNAL` series rest on the SAI's wording "Adviser or Sub-Advisers, as applicable" |
@@ -46,40 +61,40 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 | Capital Group | Fixed Income ETF Trust, KKR ETFs, Portfolio Series, American High-Income Trust |
 | Citigroup, PIMCO (Allianz), Wells Fargo | no votes and no policy versions |
 | Columbia | the separate Responsible Investment policy; its filings from August 2023 in the older format |
-| Dimensional | master-fund filings before July 2023; social and sustainability series are set beside the standard text before 2024-02-28, as the SAI then said |
+| Dimensional | **its reports of 2025 and 2026 stop at 500,000 records: most votes of June 2025 and all 2026 votes of 15 funds are missing**; master-fund filings before July 2023; social and sustainability series are set beside the standard text before 2024-02-28, as the SAI then said |
 | Dodge & Cox | website editions of March 2023 and March 2024 (the SAI-printed text is on file) |
 | Domini | older website editions; the last sentence of the 2022 text is cut off in the filing itself |
-| Federated Hermes | the May 2026 edition of the Hermes policy; the Core Trust |
+| Federated Hermes | the 2024 votes of Federated Hermes Index Trust (0001623632-24-001418 gives the wrong dates); the May 2026 edition of the Hermes policy; the Core Trust |
 | Fidelity | trusts added in November 2026 are labelled from SAIs of July 2025 on; Covington Trust mixes funds voted by Geode and by Fidelity |
-| First Trust | no policy text of its own before 2023-04-28; Vest, WCM and Energy Income Partners series are labelled from their own SAIs |
-| Franklin Templeton, Putnam | Mutual Series, Templeton Growth and Templeton Funds and the ETF, Strategic and VIP trusts are `UNRESOLVED`; Putnam meetings before each trust's first SAI are unlabelled |
+| First Trust | no policy text of its own before 2023-04-28; funds voted by a sub-adviser (Vest, WCM, Energy Income Partners, Stonebridge, Confluence, TCW and others) are labelled `EXTERNAL` from their own SAIs |
+| Franklin Templeton, Putnam | Mutual Series, Templeton Growth and Templeton Funds and the ETF, Strategic and VIP trusts are `UNRESOLVED`; Putnam meetings before each trust's first SAI are `PUTNAM_EARLIER` |
 | Global X | the Catholic and ESG voting addenda are named in the SAIs but never printed; those series have no policy text |
-| GMO, GQG | the GQG funds sit in a shared trust: only about 7% of the lines filed under `gqg` are GQG funds, the rest are other advisers' and unlabelled |
+| GQG | its funds sit in a trust shared with other firms; only the GQG funds' votes are kept under its name |
 | Goldman Sachs | Goldman Sachs Trust II (several managers) is `UNRESOLVED` |
 | Guggenheim | only the SAI's summary of the policy, not the full text; none for its two closed-end funds |
 | Harris / Oakmark | its series inside Natixis trusts are not set beside Harris's policy |
-| Invesco | one trust is unlabelled; QQQ Trust is not included |
+| Invesco | the 2025 votes of Exchange-Traded Fund Trust II (its report holds no vote table); one trust is unlabelled; QQQ Trust is not included |
 | Janus Henderson | the policy summary printed before 2023; the March 2023 and February 2024 website editions |
 | JPMorgan | Undiscovered Managers Funds; one 2026 filing without a vote table |
 | Lord Abbett | website editions from November 2022 to February 2025 are on file only as printed in SAIs |
 | MFS | editions before 2023; municipal trusts |
 | Morgan Stanley | SAIs before 2023; three small registrants |
 | Natixis, Virtus | Vaughan Nelson, Gateway, AEW, Duff & Phelps, SGA, NFJ, Westchester and AlphaSimplex series are `UNRESOLVED`; Virtus closed-end funds |
-| Neuberger Berman | its site blocks automated reading, so there is no direct copy; the Wayback Machine is used |
-| New York Life | about 11% of its votes are `UNRESOLVED`; about two weeks in August and September 2024 may carry the wrong adviser label (`NYLIM` instead of `INDEXIQ`) |
+| Neuberger Berman | some fund codes in its filings are placeholders; its site blocks automated reading, so there is no direct copy; the Wayback Machine is used |
+| New York Life | about 10% of its votes are `UNRESOLVED`; about two weeks in August and September 2024 may carry the wrong adviser label (`NYLIM` instead of `INDEXIQ`) |
 | Nuveen | SAIs before 2023 (earlier meetings unlabelled) |
 | Pacer | its policy is the Glass Lewis text as printed in the SAI |
 | Parametric | its site blocks automated reading; its current policy is not archived |
 | Parnassus | no 2026 edition for Funds II |
-| PGIM | PGIM Quantitative Solutions and PGIM, Inc. publish no full policy; multi-manager and target-date funds are `UNRESOLVED` |
+| PGIM | 8,579 lines of meetings outside the year of the report; PGIM Quantitative Solutions and PGIM, Inc. publish no full policy; multi-manager and target-date funds are `UNRESOLVED` |
 | Principal | the capture of 2025-05-30 is a picture of text and cannot be read; nothing from its website before February 2025 |
 | ProShares | the policy says it follows ISS guidelines, which are copyrighted and not archived |
 | T. Rowe Price | four smaller registrants |
 | Thrivent | publishes no stand-alone policy; January to April 2023 is `UNRESOLVED` for the Series Fund |
-| Vanguard | about 40 index funds let investors choose a voting policy, so one line of votes can follow several policies; multi-adviser funds are unlabelled; its US policy texts are not in force for companies elsewhere |
+| Vanguard | 32 index funds let investors choose a voting policy, so one line of votes can follow several policies; multi-adviser funds are unlabelled; its US policy texts are not in force for companies elsewhere |
 | VanEck | some lines in its 2024 filings are garbled as filed and are left out; the China funds' sub-adviser may be the voter |
-| Victory Capital | meetings from 2025-04-01 to 2025-07-24 of the former Pioneer funds are `UNRESOLVED`; the full 46-page policy is gone from its site |
+| Victory Capital | the 2024 votes of Pioneer Series Trust VII (its report holds another trust's votes); meetings from 2025-04-01 to 2025-07-24 of the former Pioneer funds are `UNRESOLVED`; the full 46-page policy is gone from its site |
 | Voya | four trusts have only a few votes; the May 2022 edition |
-| WisdomTree | votes no series itself: all its votes are `EXTERNAL`, and it has no policy of its own |
+| WisdomTree | its 2024 report says "Yes" for 1,353 votes, which is counted as no vote; votes no series itself: all its votes are `EXTERNAL`, and it has no policy of its own |
 
 Something missing here, or wrong in the data? Use the "Report a data error" form.

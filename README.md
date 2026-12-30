@@ -224,6 +224,8 @@ Cite the version you used:
 > (say vs. do)*, version 2026-12-05 [Data set]. Zenodo.
 > https://doi.org/10.5281/zenodo.25390585
 
+(This and every earlier version is withdrawn; a corrected one is not published yet.)
+
 To refer to the dataset in general (every version), use
 https://doi.org/10.5281/zenodo.24321606. The bundle's `DATASHEET.md` records the
 code commit that built it. Metadata: `CITATION.cff`. Steps for a new version:
@@ -237,5 +239,6 @@ their size, in [docs/CORRECTIONS.md](docs/CORRECTIONS.md) and corrected in a new
 Leads, not findings: any say-versus-do gap you derive is a lead. Check the proposal
 text, the adviser, and the policy in force on the meeting date first.
 
-Licence: code MIT (`LICENSE`); data CC-BY-4.0 (declared in `datapackage.json` and
-`CITATION.cff`; no separate data licence file in the repo).
+Licence: code MIT (`LICENSE`). Data: CC-BY-4.0 for our own selection and arrangement (declared in
+`datapackage.json` and `CITATION.cff`). The words of the filings and the CUSIP and ISIN numbers in them belong to others;
+this licence gives no rights in those.

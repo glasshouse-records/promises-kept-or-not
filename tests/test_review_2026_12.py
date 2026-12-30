@@ -157,3 +157,11 @@ def test_no_story_is_told_about_votes_nobody_is_on_record_for(tmp_path):
     assert story._record(eng, {"institution": "m", "adviser": "OWN", "subject": "directors"}).text
     with pytest.raises(story.StoryError):
         story._record(eng, {"institution": "m", "adviser": "EXTERNAL", "subject": "directors"})
+
+
+def test_a_package_names_itself_by_the_release_people_cite(conn, tmp_path):
+    rel._build(conn, tmp_path)
+    out = tmp_path / "rel" / "vt"
+    assert '"version": "t"' in (out / "datapackage.json").read_text()
+    assert "version t (commit" in (sheet := (out / "DATASHEET.md").read_text())
+    assert "aum_usd_tr" not in sheet

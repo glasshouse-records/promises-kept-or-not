@@ -46,6 +46,8 @@ def test_schroders_and_fund_of_funds_series_are_not_attributed():
     assert engine.resolve_key(sch, "S000054851", "2026-03-01") is None   # Hartford Schroders US MidCap Opportunities
     assert engine.resolve_key(sch, "S000004013", "2026-03-01") == "WELLINGTON"  # Growth Opportunities
     hmf = engine.normalize_rules(_entry("1006415"))
+    # Climate Opportunities: Wellington and Schroders side by side; FOR and AGAINST at Norsk Hydro, 2026-05-07
+    assert engine.resolve_key(hmf, "S000053012", "2026-05-07") is None
     assert engine.resolve_key(hmf, "S000003579", "2026-03-01") is None   # Moderately Aggressive Allocation: HFMC
     assert engine.resolve_key(hmf, "S000003604", "2026-03-01") == "WELLINGTON"  # Capital Appreciation
 

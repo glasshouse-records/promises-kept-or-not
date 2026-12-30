@@ -2541,7 +2541,7 @@ institutions:
           S000032811: [{key: WELLINGTON, from: "2025-07-01"}]  # The Hartford World Bond Fund; SAI 0001193125-26-074898 filed 2026-02-26
           S000049412: [{key: WELLINGTON, from: "2025-07-01"}]  # Hartford Sustainable Municipal Bond Fund; SAI 0001193125-26-074898 filed 2026-02-26
           S000049413: [{key: WELLINGTON, from: "2025-07-01"}]  # Hartford Municipal Short Duration Fund; SAI 0001193125-26-074898 filed 2026-02-26
-          S000053012: [{key: WELLINGTON, from: "2025-07-01"}]  # Hartford Climate Opportunities Fund; SAI 0001193125-26-074898 filed 2026-02-26
+          # S000053012, Hartford Climate Opportunities Fund, has no key: Wellington AND Schroders run it, each on its own (SAI 0001193125-26-074898 filed 2026-02-26); the votes do not say whose they are
           S000055770: [{key: WELLINGTON, from: "2025-07-01"}]  # Hartford Global Impact Fund; SAI 0001193125-26-074898 filed 2026-02-26
           S000076486: [{key: WELLINGTON, from: "2025-07-01"}]  # Hartford Dynamic Bond Fund; SAI 0001193125-26-074898 filed 2026-02-26
         name: "Hartford Mutual Funds, Inc."
@@ -2558,8 +2558,8 @@ institutions:
         name: "Hartford Mutual Funds II, Inc."
         validated: "2026-11-17"   # entity name confirmed via data.sec.gov submissions API
     voting_scope_notes:
-      - "Wellington votes the proxies of the Hartford series keyed WELLINGTON (45: all 12 Hartford Series Fund HLS funds, 31 Hartford Mutual Funds series, 2 Hartford Mutual Funds II series) per each series' own SAI, which states Wellington Management is the fund's sub-adviser and that HFMC delegated proxy voting to the sub-adviser; keyed from 2025-07-01 (the N-PX period of the SAIs read), earlier meetings stay unlabelled."
-      - "Left unlabelled, not attributed: Hartford Schroders series (Schroder Investment Management North America is sub-adviser), the Funds of Funds (Conservative, Moderate and Moderately Aggressive Allocation, Checks and Balances: HFMC votes underlying-fund proxies), Hybrid and Credit Opportunities (not named with Wellington in the SAI), and other Hartford trusts or older filings not read. Unlabelled lines are not asserted to be voted by anyone."
+      - "Wellington votes the proxies of the Hartford series keyed WELLINGTON (44: all 12 Hartford Series Fund HLS funds, 30 Hartford Mutual Funds series, 2 Hartford Mutual Funds II series) per each series' own SAI, which states Wellington Management is the fund's sub-adviser and that HFMC delegated proxy voting to the sub-adviser; keyed from 2025-07-01 (the N-PX period of the SAIs read), earlier meetings stay unlabelled."
+      - "Left unlabelled, not attributed: Hartford Schroders series (Schroder Investment Management North America is sub-adviser), Hartford Climate Opportunities Fund (Wellington and Schroders vote it side by side), the Funds of Funds (Conservative, Moderate and Moderately Aggressive Allocation, Checks and Balances: HFMC votes underlying-fund proxies), Hybrid and Credit Opportunities (not named with Wellington in the SAI), and other Hartford trusts or older filings not read. Unlabelled lines are not asserted to be voted by anyone."
       - "Vanguard: only Vanguard Explorer Value Fund (S000028087, Vanguard Scottsdale Funds) is a tracked Vanguard series with Wellington as one of several outside advisers; it stays EXTERNAL (Ariel, Frontier and Wellington each vote their own sleeve and no sleeve split is in the N-PX). Vanguard's Wellington-managed trusts (Windsor, Wellington Fund, Wellesley Income) and John Hancock series are not tracked and their SAIs were not read, so nothing is keyed."
       - "The Wellington Management Co LLP N-PX filers (CIK 1633863 and affiliates) are institutional-manager reports and are not ingested here; the sub-advised fund votes appear in the Hartford trusts' own N-PX, so ingesting both would count the same ballots twice."
     commitments:

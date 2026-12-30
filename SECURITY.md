@@ -57,9 +57,15 @@ The maintainer's playbooks for leaked secrets, account takeover, bad code on
 ## Supported versions
 
 The project is maintained by one person on a best-effort basis; there is no
-response-time guarantee. The latest Zenodo version is the supported one. Older
-versions stay citable (each has its own DOI) but are superseded by any later
-correction.
+response-time guarantee. The latest Zenodo version that is not marked as withdrawn is the supported one. All
+versions up to and including v2026-12-05 are withdrawn ([docs/CORRECTIONS.md](docs/CORRECTIONS.md)); their DOIs stay.
+
+## Changes offered by strangers
+
+A green tick on a pull request proves nothing: it can change the tests themselves. Read it on GitHub first. Never
+check out a stranger's branch, run its gates or open it in Claude Code on the computer that holds the data: its
+tests, scripts and `.mcp.json` would run with the owner's rights, beside the policy captures that cannot be
+fetched again and the GitHub login.
 
 ## Accepted dependency advisories
 
@@ -69,6 +75,6 @@ re-checked whenever Dependabot proposes an update.
 | Package (locked) | Advisories | Why accepted | Clears when |
 |---|---|---|---|
 | `mcp` 1.29.0 | GHSA for OAuth credential leak, cross-resource bearer tokens, cross-origin redirects, `$ref` fetching, StreamableHTTP session exhaustion (fixed in 1.30.0) | Pulled in only by `semgrep`, which pins `mcp==1.29.0` exactly. It runs in CI over this repository's own source; no MCP HTTP client or server is started. Glasshouse's own MCP server (`engine_mcp`, optional `[mcp]` extra, unpinned floor) speaks stdio, not HTTP. | `semgrep` releases with `mcp>=1.30` |
-| `wcmatch` 8.5.2 | ReDoS on multi-star patterns (fixed in 11.2) | Pulled in only by `semgrep` (`wcmatch~=8.3`). Matches only this repository's own file names in CI; no untrusted names. | `semgrep` allows `wcmatch>=11.2` |
+| `wcmatch` 8.5.2 | ReDoS on multi-star patterns (fixed in 11.2; the one of GHSA-5fhc-4v76-7q52 in 13.0.0) | Pulled in only by `semgrep` (`wcmatch~=8.3`). Matches only this repository's own file names in CI; no untrusted names. | `semgrep` allows `wcmatch>=13` |
 
 These tools never ship in a release or run against outside input.

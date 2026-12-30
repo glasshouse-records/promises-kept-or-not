@@ -176,6 +176,10 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
     if not tips:
         return out
     known = ["--not", *had] if (had := on_server(remote)) else []
+    # Every path of every commit that is sent: `rev-list` below names a renamed file only as it is now.
+    paths = git("log", "--format=", "--name-only", "--no-renames", "-m", "-z", *tips, *known).split(b"\0")
+    if any(private(p) for p in set(paths)):
+        out.append("a file path in an earlier commit")
     listed = git("rev-list", "--objects", *tips, *known).splitlines()
     ids = [ln.split(b" ", 1)[0] for ln in listed]
     names = {ln.split(b" ", 1)[0]: ln.split(b" ", 1)[1] for ln in listed if b" " in ln}

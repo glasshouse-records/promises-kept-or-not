@@ -1012,7 +1012,7 @@ def _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived, max_
                         "parquet": f"facts/{pq_name}" if pq_name else None}
 
     # Self-description, generated from the data so it cannot drift.
-    pkg = dataset.build_datapackage(conn)
+    pkg = dataset.build_datapackage(conn, version)
     pkg["derived_tables_included"] = not no_derived
     pkg["engine"] = {"ledger_max_vote_id": max_vote_id if not no_derived else
                      eng_meta.get("ledger_max_vote_id"),
@@ -1057,7 +1057,7 @@ def _build(conn, eng, root, version, with_parquet, with_sqlite, no_derived, max_
     for row in cov:
         row["votes_by_voter"] = {k: n for k in dataset.VOTERS if (n := votes.voters[row["institution_id"], k])}
     (d / "DATASHEET.md").write_text(_derived_extra(
-        pkg, dataset.build_datasheet(conn, adv_ctx[2], cov),
+        pkg, dataset.build_datasheet(conn, adv_ctx[2], cov, version),
         {"omitted": omitted, "derived": not no_derived, "ledger_max_vote_id": max_vote_id}))
     (d / "COVERAGE.json").write_text(json.dumps(cov, indent=2))
 

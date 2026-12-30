@@ -11,6 +11,71 @@ Found an error? Report it with the "Report a data error" form on the code
 repository's Issues page (github.com/glasshouse-records/promises-kept-or-not/issues/new/choose).
 Each confirmed report is recorded here.
 
+## 2026-12-30: what a second review found
+
+Three AI reviewers checked the repaired data against the original filings before it was to be
+published again. No person has reviewed it. The errors below are in v2026-12-05 too, and were counted there.
+Earlier releases come from the same code; they were not counted one by one.
+
+**Votes under the name of a firm that did not cast them.**
+
+- **First Trust: 4,717 vote lines.** Ten of its funds leave the voting to another firm (Energy Income
+  Partners 3,332 lines; Confluence 634; Janus Henderson 279; Stonebridge 113; First Trust Capital Management
+  91; TCW 50), and one reported 218 lines of funds it had taken over. They were labelled `FIRST_TRUST`. The
+  yearly filing holds one document per fund, and only the first had been read.
+- **Wellington: 1,511 lines** of one fund (Hartford Climate Opportunities Fund, 2025-26), which Wellington and Schroders
+  run side by side: the filing does not say who cast which vote.
+- **Principal: 4,635 lines** of one fund (International Fund I, S000007083) were labelled `PRINCIPAL`. Until
+  2024 its only sub-adviser was Origin Asset Management; those lines now say `ORIGIN` or `UNRESOLVED`.
+- **Schwab: 66,791 lines** stood under the name "Charles Schwab Trust Company". That company cast none of them. The
+  funds' votes are cast by Charles Schwab Investment Management, Inc. (Schwab Asset Management).
+- **Putnam:** votes before each trust's first SAI on file had no label under Franklin Templeton, which did not
+  own Putnam yet. They now say `PUTNAM_EARLIER`.
+
+**Shareholder decisions counted for or against the wrong cause.** The title sounds like a request for more
+climate action or disclosure, the proposal asks for the opposite or for less:
+
+- Walt Disney, 2026-03-18, return on investment from climate commitments: 31 decisions (24 AGAINST, 7 ABSTAIN).
+- Exxon Mobil, carbon capture: 8 decisions (7 AGAINST, 1 FOR).
+- Evolution AB, donation "to facilitate lobbying": 38 decisions (30 AGAINST, 7 NONE, 1 ABSTAIN).
+
+**Management's own items published as shareholder proposals.** One J.P. Morgan filing (0001193125-26-375638) marks
+director elections, auditors and pay as proposed by shareholders: 270 decisions, 255 of them FOR.
+
+**Nominees of the other side in a proxy fight published as management's nominees.** At least 369 rows of
+`director_decisions` at 32 meetings, for example Walt Disney, 2024-04-03. Contested elections are now left out.
+
+**Shareholder decisions missing without a word**, because the filer left out who proposed an item, or marked
+every item as management's: Global X from July 2023 to June 2025 (none, against 1,803 in the year before), Diamond Hill
+from July 2023 to June 2024 (none), Artisan from July 2024 to June 2025 (none, nor any director decisions).
+
+**Votes that the filer had taken back or filed under the wrong fund, counted as well.** American Century 7,400 lines,
+Invesco 901, Columbia 659, Pioneer 37, State Street 15, Bank of America 6. For PGIM's Advanced Series Trust the 170,588 lines
+of the first report were used, not the restatement of 2026-11-25 (0000814679-26-000098).
+
+**"Withheld" read as no vote.** 52 lines spell it "Withheld" or "WITHOLD" (Vanguard 28, MFS 24). The decisions
+that rest on them said NONE, or FOR.
+
+**`mgmt_rec` said WITH or AGAINST in 927 decisions in which no vote was cast** (`position` = NONE; 916 WITH, 11 AGAINST).
+
+**`enforcement_actions`.**
+
+- One of the 44 EPA rows is another company: "IMPERIAL OIL COMPANY" (02-1990-0237, $2,500) is an oil blender in New
+  Jersey, not Canada's Imperial Oil. **That row is retracted.** Seven rows for Phillips 66 (1991 to 1998) and one for Marathon
+  Petroleum (1989) are older than the listed companies of that name. They are withdrawn.
+- None of the 44 EPA links opened its case.
+- `penalty_usd` was 0 in all 1,564 Federal Reserve rows, although 284 of them are about a fine. The field is now empty
+  there. Most rows (1,280) name no fine at all: they are agreements and orders, so "penalty" was the wrong word for them.
+- Four Federal Reserve rows showed a fine as one organisation's that was assessed on several parties together. Two orders against
+  JPMorgan Chase of 2013-01-14 stood as one.
+
+**Support rates over "all shareholder proposals".** The search page showed them. That category holds every item a filer marks
+that way, among them tens of thousands of routine elections in China and Taiwan, and filers changed how they mark them. Such a
+rate says nothing about a manager. The page now shows rates only by theme or for US companies.
+
+**Fix.** Each error has a test (`tests/test_review_2026_12.py` and the tests of the parts concerned). No corrected
+release has been published yet.
+
 ## 2026-12-24: most of the enforcement table is withdrawn
 
 **Do not use `enforcement_actions` from any release up to and including v2026-12-05.**
@@ -40,9 +105,11 @@ kinds of rows. 13,314 should not have been published, in four groups:
   aircraft and kept names after the US Treasury removed them. Withdrawn: use the Treasury's own
   current list.
 
-**What remains.** About 1,600 rows from two official lists that name the penalised organisation and
-link the case: the Federal Reserve (1,564 rows in
-v2026-12-05) and EPA (44). Federal Reserve rows now carry a
+**What remains.** About 1,600 rows from two official lists that name the organisation: the Federal Reserve
+(1,564 rows in v2026-12-05) and EPA (44). Of these, 13 more should not have been there: five Federal Reserve
+rows only announced a proceeding (Daiwa Bank 1995, four BCCI companies 1991), three stood twice, and five
+EPA rows (four Chevron, one Occidental) are no longer shown as concluded cases with a penalty. See also the
+entry of 2026-12-30. Federal Reserve rows now carry a
 working link (1,532 did not) and say when an order was terminated (1,228 were when
 checked, and the table did not say so).
 
@@ -59,7 +126,7 @@ come from the same code and carry the same kinds of error; they were not counted
 **`votes`: 14,769 lines counted twice.** They repeat a vote that another line
 already holds. 10,696 come from one Federated Hermes filing (0001623632-24-001418) that gives the
 record date where the meeting date belongs, so its votes also stand on the wrong day (609
-shareholder decisions). The others: Invesco 3,358, J.P. Morgan 299, WisdomTree 117, VanEck 82,
+shareholder, 955 pay and 7,639 director decisions). The others: Invesco 3,358, J.P. Morgan 299, WisdomTree 117, VanEck 82,
 Morgan Stanley 77, GQG 71, First Trust 69.
 
 **`proposal_decisions`: 6,445 decisions under the name of a manager whose votes they are not.**
@@ -71,7 +138,7 @@ The same funds stand under these names in the other tables: `votes` GQG 257,246 
 `pay_decisions` 9,121, 954 and 94. The coverage list (`DATASHEET.md`, `COVERAGE.json`) gives the
 three totals as if they were these managers' own, and no date range for GQG.
 
-**WisdomTree: 7,582 shareholder decisions without a warning.** WisdomTree Asset Management casts none of these
+**WisdomTree: 7,582 shareholder, 7,005 pay and 121,647 director decisions, and 1,189,379 vote lines, without a warning.** WisdomTree Asset Management casts none of these
 votes itself; its funds' sub-advisers do. The rows had an empty `adviser_key` and now say `EXTERNAL`.
 
 **Themes: 2,285 decisions counted on the wrong side or on an unclear one.** 439 are votes on
@@ -79,18 +146,20 @@ proposals that ask to *undo* climate or human-rights commitments (433 of them AG
 counted as votes on proposals in favour. 1,846 are on proposals whose title does not show the direction
 (1,763 AGAINST). Both are now set apart (`oppositional`). In the other direction, 181
 decisions on "alternative emissions reporting" had been set apart and are counted again. On climate, 33 of
-97 support rates (one per manager and adviser, with at least 10 votes for or against in v2026-12-05) move by
-more than 2 points, all upwards. If the items of unclear direction stay counted, only 10 move that far; the
+97 support rates (one per manager and adviser, with at least 10 votes for or against in v2026-12-05, without
+WisdomTree and rows labelled `unlabelled`) move by more than 2 points, all upwards. With those rows it is 38 of 116, one of them downwards. If the items of unclear direction stay counted, only 10 move that far; the
 others move because such items are now left out. That rule is cautious and can also leave out a
 real request (`METHODOLOGY.md`), so those old rates were uncertain, not proven wrong. The largest move outside
 `board-diversity` is 19 points (`human-rights`, Domini, 31 votes).
 
 **Themes: 2,390 decisions did not belong to their theme**: 2,082 to `board-diversity`, 308 to
 `human-rights`. 422 were missing from `board-diversity`. Rates on `board-diversity` in v2026-12-05 should
-not be used: 38 of 42 move by more than 2 points, by up to 64, and most now rest on few votes.
+not be used: 38 of 42 (45 of 50 with WisdomTree and `unlabelled`) move by more than 2 points, by up to 64, and most now rest on few votes.
 
-**`position` of 405 decisions.** 57 abstentions were shown as something else, the others stood on the wrong
-side of the 5% rule.
+**`position` of 405 shareholder, 4,611 director and 78 pay decisions.** Of the 405, 57 abstentions were shown as
+something else; 20 were wrong because other firms' votes were mixed in, and 14 of these showed the opposite
+vote; the others stood on the wrong side of the 5% rule. Of the director decisions, 3,596 said FOR and are SPLIT
+(most: Vanguard 2,300 of the 4,611, John Hancock 718, Wellington 586).
 
 **`mgmt_rec` said MIXED in 5,157 decisions** although nearly all shares went one way: 4,133 were with
 management, 1,024 against it.
@@ -103,8 +172,8 @@ of dollars, not dollars. The 827 lines of two N-PORT reports belong to single fu
 and include derivatives, and some filers mark convertible notes as shares: read
 `filings.form_type` and `title_class` before using an amount.
 
-**`filings`: 11 filings carry a period one year too early** (2022-06-30 instead of 2023-06-30): nine of
-American Century, one each of Allspring and J.P. Morgan, with 577,767 vote lines. The meeting dates are right.
+**`filings`: 11 filings carry a wrong period.** Ten say 2022-06-30 instead of 2023-06-30 (nine of American
+Century, one of J.P. Morgan), one of Allspring says 2023-06-01; together 577,767 vote lines. The meeting dates are right.
 
 **Fix.** The rules are repaired and tested (`tests/test_attack_votes.py`, `tests/test_attack_round4.py`,
 `tests/test_attack_round5.py`). No corrected release has been published yet.

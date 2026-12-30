@@ -426,8 +426,9 @@ def pinned_git_state():
         _PINNED_GIT = prev
 
 
-def build_datapackage(conn: sqlite3.Connection) -> dict:
-    """Frictionless-style descriptor so the dataset is machine-self-describing."""
+def build_datapackage(conn: sqlite3.Connection, version: str = "") -> dict:
+    """Frictionless-style descriptor so the dataset is machine-self-describing. `version`: the
+    release's own name, the one it is cited by; without it the version of the code."""
     counts = _counts(conn)
     git = _PINNED_GIT or git_state()
     resources = []
@@ -439,11 +440,11 @@ def build_datapackage(conn: sqlite3.Connection) -> dict:
                                   for k, v in fields.items() if k != "_"]},
         })
     return {
-        "name": "glasshouse-evidence", "version": __version__,
+        "name": "glasshouse-evidence", "version": version or __version__,
         "title": "Glasshouse — institutional accountability evidence dataset",
         "description": "What major financial institutions say (archived policies) "
-                       "vs. do (SEC N-PX votes, 13-F/N-PORT holdings) and the "
-                       "enforcement record. Public, primary-source-cited, deduplicated.",
+                       "vs. do (SEC N-PX votes, 13-F/N-PORT holdings), and enforcement actions "
+                       "from two official lists. Public, primary-source-cited, deduplicated.",
         "licenses": [{"name": "CC-BY-4.0",
                       "path": "https://creativecommons.org/licenses/by/4.0/"}],
         "created": date.today().isoformat(), "git_commit": git["commit"][:7],
@@ -454,8 +455,8 @@ def build_datapackage(conn: sqlite3.Connection) -> dict:
             "and `fund_series` rows carry neither: each links by accession to its `filings` row "
             "(votes.accession = filings.accession), which does.",
             "votes are de-duplicated: every shipped row has is_duplicate = 0.",
-            "enforcement_actions holds only rows of two official lists that name the penalised "
-            "organisation and link the case: no individuals, no pending cases, nothing typed "
+            "enforcement_actions holds only rows of two official lists that name the "
+            "organisation and link the case, or the list where the case has no page: no individuals, no pending cases, nothing typed "
             "by hand.",
         ],
         "resources": resources,
@@ -463,8 +464,8 @@ def build_datapackage(conn: sqlite3.Connection) -> dict:
 
 
 def build_datasheet(conn: sqlite3.Connection, shared: dict | None = None,
-                    cov: list[dict] | None = None) -> str:
-    pkg = build_datapackage(conn)
+                    cov: list[dict] | None = None, version: str = "") -> str:
+    pkg = build_datapackage(conn, version)
     cov = coverage(conn, shared) if cov is None else cov
     others = (sum(r["rowCount"] for r in pkg["resources"] if r["name"] == "votes")
               - sum(r["votes"] for r in cov))
@@ -528,20 +529,17 @@ def build_datasheet(conn: sqlite3.Connection, shared: dict | None = None,
         "matching is lexical, so confirm each proposal's text and intent, and the "
         "in-force policy version, against the linked primary source before publishing.",
         "- This dataset contains no findings and no accusations: records only.",
-        "- `aum_usd_tr` (in any derived analysis) is **managed / voting AUM**, never "
-        "balance-sheet or custody assets.",
         "",
         "## Corrections",
-        "Found an error? Please open an issue at the project repository (or contact the "
-        "maintainer) with the table, the row, and the primary-source link. Provenance "
-        "is the core value — corrections are welcomed and versioned.",
+        "Found an error? Use the \"Report a data error\" form at "
+        "github.com/glasshouse-records/promises-kept-or-not/issues/new/choose, with the table, the row and the "
+        "primary-source link. Every confirmed error is listed in `docs/CORRECTIONS.md` there.",
         "",
         "## Limitations", "See METHODOLOGY.md for the full source list, the "
-        "resolution-type table, the say-vs-do precision rules, and known-blocked "
-        "sources. This is a partial, growing snapshot; the coverage table above states "
-        "the current boundary — absence means uncollected, not clean.",
+        "rules of counting and the sources that refuse automated reading. The data is partial and was "
+        "frozen on 2026-11-29; the coverage table above states what is in it. Absence means not collected, not clean.",
         "",
-        f"_License: data CC-BY-4.0. Cite as: Glasshouse evidence dataset, v{pkg['version']} "
+        f"_License: data CC-BY-4.0. Cite as: Glasshouse evidence dataset, version {pkg['version']} "
         f"(commit {pkg['git_commit']}), {pkg['created']}._",
     ]
     return "\n".join(lines) + "\n"
