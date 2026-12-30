@@ -50,9 +50,9 @@ source of truth) that every question goes through:
   funds routinely file a sliver the other way (mostly under 4% of shares at State
   Street), so the minority side must carry at least 5% of shares voted before
   the position is `SPLIT`. Where a filer lost the decimal point in a batch of lines, the count is
-  read as meant (twelve filings, `docs/KNOWN-GAPS.md`). Counting lines instead called 1,147 State Street and
+  read as meant (twelve filings, `docs/KNOWN-GAPS.md`). Counting lines instead called 1,145 State Street and
   959 BlackRock proposals split and dropped them from every rate; share
-  weighting leaves 32 and 35 (counted on 2026-12-30). `SPLIT` is outside the support rate
+  weighting leaves 30 and 35 (counted on 2026-12-30). `SPLIT` is outside the support rate
   (FOR / (FOR + AGAINST)) and reported beside it.
 - **Coverage is some of a manager's fund registrants, rarely all** (`COVERAGE.json` counts the filings).
   Figures describe "the funds on file", not the firm.

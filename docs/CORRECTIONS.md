@@ -57,6 +57,15 @@ other side's card, where the item is worded differently. That sliver stood as a 
 and AGAINST one report on lobbying at Norfolk Southern; the FOR was 590 of 1.5 million shares. A decision resting on
 less than 5% of the shares a manager voted at the meeting is now left out.
 
+**Two shares counted as two million.** Twelve filings of 2024 lost the decimal point in batches of about 500 lines: 3458.000000
+became 3458000000. In 8,032 lines of `votes` the share count is therefore a million times too large, and the few shares in such a
+line outvoted all others. 175 decisions were wrong because of it, 174 of New York Life (150 on directors, 18 on shareholder
+proposals, 6 on pay) and one of Capital Group (pay at Adobe, 2024-04-17). 31 said FOR and are AGAINST, all of New York Life's IndexIQ
+funds (`INDEXIQ`): for example eight directors of Cummins (2024-05-14), five of Cadence Design Systems (2024-05-02) and the pay vote
+at Avangrid (2023-07-18). The other 144 said FOR (110) or AGAINST (34) and are `SPLIT`. The decisions are now weighted with the
+counts as they were meant, and all 175 were recalculated from the original filings. `votes` still shows the counts as filed; the filings
+are listed in [KNOWN-GAPS.md](KNOWN-GAPS.md).
+
 **A shareholder proposal shown as a vote on pay.** At Meta (2026-05-27) a shareholder asked for a yearly vote on pay. 13 rows of
 `pay_decisions` showed the votes on that request as votes on Meta's pay itself. Items of shareholders are now left out there.
 
