@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import bz2
 import getpass
-import gzip
 import html
 import io
 import lzma
@@ -47,7 +46,7 @@ SECRETS = re.compile(
     rb"|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{40}|[sr]k_live_[0-9A-Za-z]{20}|hf_[A-Za-z0-9]{30}|npm_[A-Za-z0-9]{36}"
     rb"|pypi-[A-Za-z0-9_-]{50}|PuTTY-User-Key-F" rb"ile|-----BEGIN [A-Z ]*PRIV" rb"ATE KEY"
     # Zenodo's tokens and the second AWS key have no mark of their own: the name beside them says what they are.
-    rb"|(?i:zenodo[\w-]{0,20}|aws_secret_access_key|secretaccesskey)[\"'\s]{0,3}[:=][\s\"']{0,3}[A-Za-z0-9/+]{40}"
+    rb"|(?i:zenodo[\w-]{0,20}|aws_secret_access_key|secretaccesskey)(?:[\"'\s]{0,3}[:=][\s\"']{0,3}|\s)[A-Za-z0-9/+]{40}"
     rb"|(?i:access_token=|\bbearer\s{1,3})[A-Za-z0-9._/+-]{30}"
     rb"|(?i:https?)://[^\s/:@\"'<>{}$]{1,64}:[^\s/:@\"'<>{}$]{8,}@")
 # Signs nobody sees: soft hyphen, zero-width space and joiners, direction marks, byte-order mark.
@@ -122,13 +121,18 @@ def pattern(words: list[str]) -> tuple[re.Pattern, re.Pattern | None]:
                        + rb")(?![a-z\x80-\xff])", re.IGNORECASE) if short else None)
 
 
+# Such a file may hold several streams.
+PACKED = {b"BZh": bz2.BZ2Decompressor, b"\xfd7zXZ\0": lzma.LZMADecompressor,
+          b"\x1f\x8b": lambda: zlib.decompressobj(31)}
+
+
 def streams(new, body: bytes) -> bytes:
     """What can be read of a packed file: all its streams, also one that is cut off."""
     out, size = [], 0
     while body and size < UNPACKED_MAX:
         try:
             out.append((one := new()).decompress(body, UNPACKED_MAX - size))
-        except (OSError, EOFError, lzma.LZMAError):
+        except (OSError, EOFError, zlib.error, lzma.LZMAError):
             break
         size += len(out[-1])
         if not one.eof:
@@ -149,10 +153,8 @@ def layers(body: bytes, depth: int = 3) -> list[bytes]:
     if any(x in body for x in (b"\xc2\xad", b"\xe2\x80", b"\xe2\x81", b"\xef\xbb\xbf")):
         out.append(_UNSEEN.sub("", body.decode("utf-8", "replace")).encode())
     try:
-        if body[:3] == b"BZh" or body[:6] == b"\xfd7zXZ\0":           # such a file may hold several streams
-            inside = [streams(bz2.BZ2Decompressor if body[:3] == b"BZh" else lzma.LZMADecompressor, body)]
-        elif body[:2] == b"\x1f\x8b":
-            inside = [gzip.GzipFile(fileobj=io.BytesIO(body)).read(UNPACKED_MAX)]
+        if new := next((n for mark, n in PACKED.items() if body.startswith(mark)), None):
+            inside = [streams(new, body)]
         elif body[:4] == b"PK\x03\x04":
             z = zipfile.ZipFile(io.BytesIO(body))
             if sum(i.file_size for i in z.infolist()) >= UNPACKED_MAX:

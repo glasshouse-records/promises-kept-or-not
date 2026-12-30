@@ -353,6 +353,9 @@ TOKENS = {
     "second xz stream": lzma.compress(b"x") + lzma.compress(b"hf" + b"_" + A[:34]),
     "cut-off bz2": bz2.compress(b"hf" + b"_" + A[:34])[:-6],
     "cut-off second stream": bz2.compress(b"hf" + b"_" + A[:34]) + bz2.compress(b"x")[:-6],
+    "xz with padding": lzma.compress(b"x") + b"\0" * 4 + lzma.compress(b"hf" + b"_" + A[:34]),
+    "cut-off gz": gzip.compress(b"hf" + b"_" + A[:34] + b" " + bytes(range(256)))[:-90], "second gz stream": gzip.compress(b"x") + gzip.compress(b"hf" + b"_" + A[:34]),
+    "Zenodo, command": b"upload --zenodo-tok" + b"en " + A[:60],
     "header": b"Authorization: Bear" + b"er " + A[:40], "address with a token": b"https://x.org/f?access_tok" + b"en=" + A[:40],
     "Zenodo, dash": b"zenodo-tok" + b"en: " + A[:60], "AWS, JSON": b'"SecretAccess' + b'Key": "' + A[:40] + b'"'}
 

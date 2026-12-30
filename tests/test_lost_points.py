@@ -79,3 +79,46 @@ def test_round_numbers_a_manager_really_held_stay(w, lines, shares):
     e = w.engine()
     assert _of(e) == {"Report on climate": "FOR"}
     assert e.db.execute("SELECT value FROM meta WHERE key='lost_point_lines'").fetchone()[0] == "0"
+
+
+@pytest.mark.parametrize("category, table", [("DIRECTOR ELECTIONS", "director_votes"),
+                                             ("SECTION 14A SAY-ON-PAY VOTES", "pay_votes")])
+def test_votes_on_directors_and_pay_are_repaired_too(w, category, table):
+    """157 of the 175 decisions this error turned round were on directors (150) and pay (7)."""
+    w.filing("N")
+    w.vote("N", "AGAINST", "Jane Doe", fund="S1", shares=359)
+    _batch(w)
+    w.vote("N", "FOR", "Jane Doe", fund="S2", shares=2 * MILLION)
+    w.c.execute("UPDATE votes SET vote_source='ISSUER', category_type=? WHERE issuer_name='Exxon'", (category,))
+    assert [r[0] for r in w.engine().db.execute(f"SELECT position FROM {table}")] == ["AGAINST"]
+
+
+def test_with_or_against_management_is_weighed_with_the_true_count(w):
+    w.filing("N")
+    w.vote("N", "AGAINST", "Report on climate", fund="S1", shares=359)
+    _batch(w)
+    w.vote("N", "FOR", "Report on climate", fund="S2", shares=2 * MILLION)
+    w.c.execute("UPDATE votes SET management_recommendation=CASE how_voted WHEN 'FOR' THEN 'AGAINST' ELSE 'FOR' END "
+                "WHERE issuer_name='Exxon'")
+    assert w.engine().db.execute("SELECT mgmt_rec FROM proposals WHERE issuer_name='Exxon'").fetchone()[0] == "WITH"
+
+
+def test_a_line_without_a_count_does_not_end_a_batch(w):
+    w.filing("N")
+    w.vote("N", "AGAINST", "Report on climate", fund="S1", shares=359)
+    _batch(w, lines=120)
+    w.vote("N", "FOR", "Report on tax", shares=None)
+    _batch(w, lines=120)
+    w.vote("N", "FOR", "Report on climate", fund="S2", shares=2 * MILLION)
+    assert _of(w.engine())["Report on climate"] == "AGAINST"
+
+
+def test_a_line_of_another_filing_keeps_its_count(w):
+    """Its number lies inside the batch, but two million shares there are two million."""
+    w.filing("N")
+    w.filing("O", inst="other", cik="2")
+    _batch(w, lines=125)
+    w.vote("O", "FOR", "Report on climate", fund="S8", shares=2 * MILLION)
+    _batch(w, lines=125)
+    w.vote("O", "AGAINST", "Report on climate", fund="S9", shares=359)
+    assert _of(w.engine())["Report on climate"] == "FOR"

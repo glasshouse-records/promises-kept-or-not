@@ -55,6 +55,13 @@ and why it was not fixed now. It becomes a documented gap in the release, which
 is honest and cheap. Fix it in a separate, tested change only if it is worth
 it, and rerun the update afterwards.
 
+## Share counts without their decimal point
+
+The rule for this (`_lost_points` in `engine.py`) was made for twelve filings of 2024 and fits them exactly. In new filings it can
+miss a damaged batch: one under 200 lines, one in which no count reaches a billion, or one cut into short pieces by small split
+votes. It could also shrink 200 or more true round millions in a row, if one of them is a billion. After an ingest, look at
+`lost_point_batches` in the index's `meta` table: open each filing that is new there and compare a few lines with the original.
+
 ## After the script
 
 Do the owner's checklist it prints (Zenodo new version, the files to upload,
