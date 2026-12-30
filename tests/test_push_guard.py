@@ -338,3 +338,54 @@ def test_a_name_made_of_folder_and_file_stays(repo):
     run("git", "mv", "a.txt", f"{first}/{last}.txt", check=True)
     _commit(run)
     assert run("git", "push", "origin", "main").returncode != 0
+
+
+# Every mark is put together here, so that this file holds none.
+A = b"a1B2" * 20
+TOKENS = {
+    "GitHub, fine-grained": b"github" + b"_pat_" + A[:60], "GitLab": b"glpat" + b"-" + A[:20], "AWS": b"ASI" + b"A" + b"Q7" * 8,
+    "AWS, second key": b"aws_secret_access" + b"_key = " + A[:40], "Slack": b"xapp" + b"-" + A[:20],
+    "Google": b"AIz" + b"a" + A[:35], "Stripe": b"sk_li" + b"ve_" + A[:20], "Hugging Face": b"hf" + b"_" + A[:34],
+    "npm": b"npm" + b"_" + A[:36], "PyPI": b"pypi" + b"-" + A[:50], "PuTTY": b"PuTTY-User-Key" + b"-File-3: x",
+    "Zenodo": b"ZENODO_TOK" + b"EN=" + A[:60], "web address": b"https://jane:" + b"Hunter2Hunter2" + b"@example.org/x",
+    "UTF-16": (b"hf" + b"_" + A[:34]).decode().encode("utf-16"),
+    "second stream": bz2.compress(b"x") + bz2.compress(b"hf" + b"_" + A[:34])}
+
+
+@pytest.mark.parametrize("kind", TOKENS)
+def test_a_token_of_any_usual_service_is_stopped(repo, kind):
+    work, run, _ = repo
+    (work / "notes.bin").write_bytes(TOKENS[kind])
+    _commit(run)
+    r = run("git", "push", "origin", "main")
+    assert r.returncode != 0 and "access token" in r.stderr
+
+
+@pytest.mark.parametrize("where", ["message", "file name", "branch"])
+def test_a_token_outside_the_files_is_stopped(repo, where):
+    work, run, _ = repo
+    token = "hf" + "_" + A[:34].decode()
+    (work / (token if where == "file name" else "a.txt")).write_text("harmless")
+    _commit(run, token if where == "message" else "work")
+    branch = token if where == "branch" else "main"
+    if where == "branch":
+        run("git", "branch", token, check=True)
+    assert run("git", "push", "origin", branch).returncode != 0
+
+
+def test_a_file_name_that_only_a_merge_had_is_seen(repo):
+    work, run, _ = repo
+    (work / "a.txt").write_text("a")
+    _commit(run)
+    run("git", "checkout", "-q", "-b", "side", check=True)
+    (work / "b.txt").write_text("b")
+    _commit(run)
+    run("git", "checkout", "-q", "main", check=True)
+    (work / "c.txt").write_text("c")
+    _commit(run)
+    run("git", "merge", "-q", "--no-ff", "--no-commit", "side", check=True)
+    (work / "zebrafinch-dev.txt").write_text("harmless")
+    _commit(run, "merge")
+    run("git", "mv", "zebrafinch-dev.txt", "notes.txt", check=True)
+    _commit(run, "rename")
+    assert run("git", "push", "origin", "main").returncode != 0

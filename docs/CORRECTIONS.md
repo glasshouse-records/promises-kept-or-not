@@ -44,8 +44,8 @@ Earlier releases come from the same code; they were not counted one by one.
 - **Putnam:** votes before each trust's first SAI on file had no label under Franklin Templeton, which did not
   own Putnam yet. They now say `PUTNAM_EARLIER`.
 
-**Seats on the board counted as shareholder proposals.** In a proxy fight filers mark the candidates as shareholder items: 7,712
-rows of `proposal_decisions` at US companies, most of them at Walt Disney (2024-04-03), Norfolk Southern (2024-05-09), Crown
+**Seats on the board counted as shareholder proposals.** In a proxy fight filers mark the candidates as shareholder items: 9,184
+rows of `proposal_decisions` at US companies (7,712 of them marked `isin_country` = US), most of them at Walt Disney (2024-04-03), Norfolk Southern (2024-05-09), Crown
 Castle (2024-05-22) and Phillips 66 (2025-05-21). They are votes on persons, and they changed the support rate over all
 shareholder proposals at US companies: State Street showed 22.8% instead of 18.7%, Vanguard Capital Management 13.4%
 instead of 8.6%, BlackRock 9.4% instead of 8.2%. These rows are now left out.
@@ -54,6 +54,9 @@ instead of 8.6%, BlackRock 9.4% instead of 8.2%. These rows are now left out.
 other side's card, where the item is worded differently. That sliver stood as a decision of its own: State Street was shown FOR
 and AGAINST one report on lobbying at Norfolk Southern; the FOR was 590 of 1.5 million shares. A decision resting on
 less than 5% of the shares a manager voted at the meeting is now left out.
+
+**A shareholder proposal shown as a vote on pay.** At Meta (2026-05-27) a shareholder asked for a yearly vote on pay. 13 rows of
+`pay_decisions` showed the votes on that request as votes on Meta's pay itself. Items of shareholders are now left out there.
 
 **Shareholder decisions counted for or against the wrong cause.** The title sounds like a request for more
 climate action or disclosure, the proposal asks for the opposite or for less:

@@ -655,13 +655,25 @@ def _rule_list(spec) -> list[tuple]:
     return out
 
 
+_ISSUER = re.compile(r"[0-9A-Z]{6}|[A-Z]{2}[0-9A-Z]{9}[0-9]")
+
+
+def _six(code) -> str:
+    """The six signs that name a company, from a CUSIP or from an ISIN of the United States or Canada
+    (which holds the CUSIP); another ISIN stays whole."""
+    c = str(code or "").strip().upper()
+    if len(c) == 12 and c[:2].isalpha():
+        return c[2:8] if c[:2] in ("US", "CA") else c
+    return c[:6] if len(c) in (6, 8, 9) else c
+
+
 def normalize_rules(entry: dict) -> dict:
     """The registrant's key rules, as plain data (stored in the engine so query
     time resolves exactly as build time did). Resolution order, per vote line: issuer rule
     (`issuer_adviser`: one voter for the shares of certain companies, in all funds) -> series
     rule matching the meeting date -> registrant history -> default."""
     return {"default": adviser_key(entry),
-            "issuers": [[*_rule_list(r)[0], sorted(str(c).strip().upper() for c in r["issuers"])]
+            "issuers": [[*_rule_list(r)[0], sorted({_six(c) for c in r["issuers"]})]
                         for r in entry.get("issuer_adviser") or []],
             "history": _rule_list(entry.get("adviser_key_history")),
             "series": {str(sid).strip().upper(): _rule_list(spec)
@@ -701,7 +713,7 @@ def resolve_key(rules: dict | None, series, md, cusip=None, isin=None) -> str | 
     def undated(lst):
         return not day and any(lo or hi for _k, lo, hi in lst)
     series_rules = rules["series"].get((series or "").strip().upper(), [])
-    mine = {(cusip or "").strip().upper()[:6], (isin or "").strip().upper()} if rules.get("issuers") else ()
+    mine = {_six((cusip or "").strip()[:9]), _six(isin), (isin or "").strip().upper()} if rules.get("issuers") else ()
     issuer_rules = [r[:3] for r in rules.get("issuers") or [] if not mine.isdisjoint(r[3])]
     for lst in (issuer_rules, series_rules, rules["history"]):
         hit = pick(lst)
@@ -717,6 +729,9 @@ def validate_rules(rules: dict, where: str) -> None:
     calendar days, `from` <= `until`, and no two rules of one list may cover the
     same day (the first would silently win). `where` names the registrant or
     document in the error."""
+    for c in {c for r in rules.get("issuers") or [] for c in r[3]}:
+        if not _ISSUER.fullmatch(c):
+            raise ValueError(f"{where}, issuer {c!r}: name a company by the first six signs of its CUSIP or by its ISIN")
     lists = [("adviser_key_history", rules["history"])] + [
         (f"issuer {c}", [r[:3] for r in rules["issuers"] if c in r[3]])
         for c in {c for r in rules.get("issuers") or [] for c in r[3]}] + [
@@ -822,7 +837,8 @@ _FREQ_DESC = re.compile(r"frequen|how often|every\s+((one|1|two|2|three|3)\s*(\(
 # Payments promised to managers when the company is sold: put to a vote together with the
 # merger, opposed twice as often as a year's pay.
 _MERGER_PAY = re.compile(r"golden\s+parachute|\bmergers?\b|change\s+(?:in|of)\s+control|\bacquisition\b"
-                        r"|\b(?:will|may)\s+(?:or\s+may\s+)?(?:become\s+payable|be\s+paid\s+or\s+become\s+payable)\b",
+                        r"|\b(?:will|may)\s+(?:or\s+may\s+)?(?:become\s+payable|be\s+paid\s+or\s+become\s+payable)\b"
+                        r"|\b(?:in\s+connection\s+with|relat(?:ing|ed)\s+to)\s+(?:the\s+)?(?:proposed\s+)?(?:transactions?|sale)\b",
                          re.IGNORECASE)
 
 
@@ -891,6 +907,9 @@ _RIVAL = re.compile(
     r"|\bopposed by the (?:company|board)\b|\b(?:share|stock)holder nominee|\bopposition nominee"
     r"|\bnominees? of (?:the |a )?(?:dissident|(?:share|stock)holder)"
     r"|\bnot (?:recommended|endorsed) by (?:the )?(?:company|board)\b", re.IGNORECASE)
+# A shareholder that only campaigns against the company's own nominee puts nobody up: Harley-Davidson 2025.
+_OWN_NOMINEE = re.compile(r"\b(?:company|board|management)(?:['’]s)?\s+nominees?\b.{0,40}\bopposed by\b"
+                          r"(?!\s*(?:the )?(?:company|board))", re.IGNORECASE)
 # A ballot line that fills or empties a seat on the board, by the name of the person or the slate.
 _A_SEAT = re.compile(
     r"^\W*(?:proposal \d*\W*)?(?:to |the |proposal to )?(?:re-?)?(?:elect|appoint)(?:ion of)?\b"
@@ -927,7 +946,7 @@ def _contested(sponsored: list[tuple], items: list[tuple]) -> set[tuple[str, str
     out: set[tuple[str, str]] = set()
     who: dict[tuple, set] = defaultdict(set)
     for c, name, d, title in items:
-        if d and _RIVAL.search(title or ""):
+        if d and _RIVAL.search(_OWN_NOMINEE.sub(" ", title or "")):
             out |= {(k, d) for k in _company(c, name) if k.strip("~")}
     for iid, c, name, d, title in sponsored:
         if d and is_seat(title):
@@ -946,7 +965,7 @@ def _slivers(*groupings: dict[tuple, dict]) -> set[int]:
     lobbying report at Norfolk Southern (2024-05-09), the FOR with 590 of 1.5 million shares. The
     second largest item is the measure, so that one mistyped number hides nothing."""
     top: dict[tuple, list[float]] = defaultdict(lambda: [0.0, 0.0])
-    def cast(g): return g["sf"] + g["sa"] + g["sb"]
+    def cast(g): return g["sf"] + g["sa"] + g["sb"] + g["sq"]
     for groups in groupings:
         for k, g in groups.items():
             two = top[k[:4]]
@@ -1008,7 +1027,7 @@ def _grouped(led: sqlite3.Connection, which: str,
             g = groups[key] = {"row": v, "adviser": adv, "era": era,
                                "extra": len(seen_adv) > 1, "isins": set(), "for": 0, "against": 0, "abstain": 0, "other": 0,
                                "n": 0, "with_m": 0, "against_m": 0, "with_m_sh": 0.0, "against_m_sh": 0.0,
-                               "sf": 0.0, "sa": 0.0, "sb": 0.0, "freq": 0,
+                               "sf": 0.0, "sa": 0.0, "sb": 0.0, "sq": 0.0, "freq": 0,
                                "lines": []}
         # N-PX's "management recommendation" element records whether THIS vote
         # went with (FOR) or against (AGAINST) management — not what management
@@ -1022,9 +1041,11 @@ def _grouped(led: sqlite3.Connection, which: str,
             side = "with_m" if mr == "FOR" else "against_m"
             g[side] += 1
             g[side + "_sh"] += v["shares_voted"] or 0.0
-        g["freq"] += hv in _FREQ_VOTES
         g["n"] += 1
         sh = v["shares_voted"] or 0.0
+        if hv in _FREQ_VOTES:
+            g["freq"] += 1
+            g["sq"] += sh
         if hv == "FOR":
             g["for"] += 1
             g["sf"] += sh
@@ -1237,8 +1258,14 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
                        "('ISSUER', 'UNKNOWN')", resolvers, False, shared, left_out)
     # Management's say-on-pay items (N-PX category SECTION 14A SAY-ON-PAY VOTES), so
     # pay policy can be set beside pay votes. Frequency items are kept, marked.
-    pgroups = _grouped(led, "v.category_type = 'SECTION 14A SAY-ON-PAY VOTES'", resolvers, False,
-                       shared, left_out)
+    pgroups = _grouped(led, f"v.category_type = 'SECTION 14A SAY-ON-PAY VOTES' AND {proposer_sql()} <> 'SECURITY HOLDER'",
+                       resolvers, False, shared, left_out)
+    # Where a filer gives no ISIN, the company's other lines say in which country it issued its shares.
+    countries: dict[str, set] = defaultdict(set)
+    for g in (*dgroups.values(), *groups.values(), *pgroups.values()):
+        if country := isin_country(g["isins"]):
+            for k in _company(g["row"]["cusip"], g["row"]["issuer_name"]):
+                countries[k].add(country)
     slivers = _slivers(groups, dgroups, pgroups)
 
     rows, fts, bk_items, line_rows, seats, labels = [], [], [], [], [], []
@@ -1247,7 +1274,8 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         desc = v["d"] or ""
         country = isin_country(g["isins"])
         labels.append((v["accession"], country, desc))
-        if country == "US" and is_seat(desc):
+        code, by_name = _company(v["cusip"], v["issuer_name"])
+        if (country == "US" or country is None and countries[code or by_name] == {"US"}) and is_seat(desc):
             seats.append((v["iid"], v["cusip"], v["issuer_name"], v["md"] or "", desc))
             continue
         if id(g) in slivers:
@@ -2543,7 +2571,8 @@ class Engine:
 
     _DIRECTOR_CAVEATS = [
         "Covers management's nominees only (N-PX source ISSUER, category DIRECTOR "
-        "ELECTIONS). Dissident nominees in contested elections are in proposals().",
+        "ELECTIONS). Where a filing shows that rivals stood for the board of a US company, that "
+        "election is left out here and in proposals(); its lines are in the votes table.",
         "`opposed` = AGAINST or WITHHOLD, weighted across the funds on file as stated below. "
         "ABSTAIN is counted separately, though in some markets it is the only way to "
         "oppose a nominee, and in US plurality elections withhold vs abstain is a filer's "
@@ -2892,7 +2921,7 @@ class Engine:
                 FROM votes v JOIN filings f ON f.accession = v.accession
                 WHERE f.institution_id=? AND v.is_duplicate=0 AND {NON_LEGACY_VOTE_SQL}
                   AND {proposer_sql()}='SECURITY HOLDER' AND {iso}=?
-                  AND (UPPER(TRIM(v.cusip))=? OR (?='' AND v.issuer_name=?))""",
+                  AND UPPER(TRIM(IFNULL(v.cusip,'')))=? AND (?<>'' OR v.issuer_name=?)""",
                 (r["institution_id"], r["meeting_date"], r["cusip"], r["cusip"],
                  r["issuer_name"])):
             if r["adviser"] and (resolve_key(rules.get(_norm_cik(v["cik"])),
@@ -3042,7 +3071,7 @@ class Engine:
 
     def bulk_fund_lines(self, pids, names: dict, series=None) -> dict[int, list]:
         """The fund lines behind each proposal in `pids`.
-        Reads the lines recorded at build (`fund_votes` re-reads the ledger, ~0.3 s a
+        Reads the lines recorded at build (`fund_votes` re-reads the ledger, seconds to minutes a
         call, too slow for thousands of proposals); a test pins the two together. Raises
         if the engine predates `proposal_lines`. `series`, if given,
         keeps only those fund series. Returns pid -> lines with fund_series,

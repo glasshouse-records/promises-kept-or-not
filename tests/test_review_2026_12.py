@@ -242,3 +242,29 @@ def test_the_bank_list_holds_foreign_and_renamed_banks():
     for cusip in ("203607106", "840441109", "E19790109", "J4599L102", "J7771X109", "Y7749X101", "42234Q102"):
         assert engine.resolve_key(rules, "S000006408", "2024-06-20", cusip) == "UNRESOLVED", cusip
     assert engine.resolve_key(rules, "S000006408", "2024-06-20", "P1506A107") == "SSGA"     # Santander Chile: voted in 2026
+
+
+BANK = {"cik": "1", "adviser_key": "ALPHA", "series_adviser": {"S1": [{"key": "EXTERNAL"}]},
+        "issuer_adviser": [{"key": "UNRESOLVED", "issuers": ["060505"]}]}
+
+
+def test_the_company_rule_comes_first_and_reads_the_code_inside_an_isin():
+    r = engine.normalize_rules(BANK)
+    assert engine.resolve_key(r, "S1", "2024-05-01", "060505104") == "UNRESOLVED"
+    assert engine.resolve_key(r, "S1", "2024-05-01", "", "US0605051046") == "UNRESOLVED"
+    assert engine.resolve_key(r, "S1", "2024-05-01", "037833100", "US0378331005") == "EXTERNAL"
+
+
+@pytest.mark.parametrize("issuers, dates", [
+    (["60505"], {}), (["BANK OF AMERICA"], {}), (["060505"], {"from": "2024-13-01"}),
+    (["060505"], {"from": "2025-01-01", "until": "2024-01-01"})])
+def test_a_rule_for_a_company_that_cannot_work_is_refused(issuers, dates):
+    bad = dict(BANK, issuer_adviser=[{"key": "UNRESOLVED", "issuers": issuers, **dates}])
+    with pytest.raises(ValueError):
+        engine.validate_rules(engine.normalize_rules(bad), "x")
+
+
+def test_one_company_under_two_rules_is_refused():
+    bad = dict(BANK, issuer_adviser=[{"key": "A", "issuers": ["060505"]}, {"key": "B", "issuers": ["US0605051046"]}])
+    with pytest.raises(ValueError, match="overlap"):
+        engine.validate_rules(engine.normalize_rules(bad), "x")

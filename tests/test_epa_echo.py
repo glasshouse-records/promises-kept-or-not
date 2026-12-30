@@ -144,3 +144,8 @@ def test_our_own_namesakes_do_not_count_as_cases_the_source_took_back(tmp_path, 
         ledger.replace_enforcement_list(conn, epa_echo.AGENCY, real[:still_listed], epa_echo.namesake)
     assert conn.execute("SELECT COUNT(*) FROM enforcement_actions WHERE source_kind='live'").fetchone()[0] \
         == (20 if refused else 12)
+
+
+def test_a_case_of_the_first_listed_day_is_the_listed_companys():
+    assert epa_echo.namesake("Phillips 66", "2012-04-30")
+    assert not epa_echo.namesake("Phillips 66", "2012-05-01")

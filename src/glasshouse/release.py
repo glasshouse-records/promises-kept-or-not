@@ -313,7 +313,9 @@ NEW_TABLES: dict[str, dict] = {
         "markets_evidence": "the document's own words stating that scope, verbatim; '' when "
                             "`markets` is empty"},
     "proposal_decisions": {"_": "DERIVED. One row per (manager, adviser, company, meeting, "
-        "proposal wording) decision on items the FILER marked as a shareholder's, rebuilt from `votes` by "
+        "proposal wording) decision on items the filer marked as a shareholder's (where it left the mark blank, on items whose "
+        "title says so). Left out: seats on the board of US companies, and rows resting on under 5% of the shares the manager "
+        "voted at the meeting. Rebuilt from `votes` by "
         "src/glasshouse/engine.py (`glasshouse engine build`). Not a ledger table. In China, Italy and Brazil the mark mostly "
         "stands on routine items, and filers set it differently from year to year: never quote a rate over all rows, "
         "use one theme or isin_country = 'US'. Two share classes or two wordings of one item are two rows "
@@ -343,14 +345,14 @@ NEW_TABLES: dict[str, dict] = {
                         "'xml-no-shares' = XML lines that filed no share counts, also by line count. Line-weighted and share-weighted positions are not comparable "
                         "in rates across periods; legacy and XML lines are never pooled into "
                         "one decision",
-        "vote_id": "→ votes.id of a representative line",
+        "vote_id": "→ votes.id of the first line; not in votes.parquet if that line holds no vote",
         "isin_country": "country that ISSUED the ISIN (not where the company is run); "
                         "NULL if none, malformed or lines disagree; same derivation as "
                         "director_decisions.isin_country. Compare with "
                         "policy_versions.markets before setting a policy against a vote"},
-    "director_decisions": {"_": "DERIVED. One row per item the filer put under "
-        "`vote_source = ISSUER`, category DIRECTOR ELECTIONS (nominees, and some slates, discharge votes, board sizes "
-        "and auditors; contested elections at US companies are left out) per manager and adviser, "
+    "director_decisions": {"_": "DERIVED. One row per item in the filer's "
+        "category DIRECTOR ELECTIONS that is not marked as a shareholder's (nominees, and some slates, discharge votes, board sizes "
+        "and auditors; elections at US companies where a filing shows rivals are left out) per manager and adviser, "
         "rebuilt from `votes` by src/glasshouse/engine.py. Not a ledger table.",
         "director_id": "engine row id; not stable across rebuilds",
         "institution_id": "→ institutions.id", "issuer_name": "company voted on, as filed",
@@ -367,7 +369,7 @@ NEW_TABLES: dict[str, dict] = {
                         "'xml-no-shares' = XML lines that filed no share counts, also by line count. Line-weighted and share-weighted positions are not comparable "
                         "in rates across periods; legacy and XML lines are never pooled into "
                         "one decision",
-        "vote_id": "→ votes.id of a representative line",
+        "vote_id": "→ votes.id of the first line; not in votes.parquet if that line holds no vote",
         "isin_country": "country that ISSUED the ISIN (not where the company is run); "
                         "NULL if none, malformed or lines disagree"},
     "pay_decisions": {"_": "DERIVED. One row per management say-on-pay item (N-PX category "
@@ -396,7 +398,7 @@ NEW_TABLES: dict[str, dict] = {
                         "'xml-no-shares' = XML lines that filed no share counts, also by line count. Line-weighted and share-weighted positions are not comparable "
                         "in rates across periods; legacy and XML lines are never pooled into "
                         "one decision",
-        "vote_id": "→ votes.id of a representative line",
+        "vote_id": "→ votes.id of the first line; not in votes.parquet if that line holds no vote",
         "isin_country": "country that ISSUED the ISIN (not where the company is run); "
                         "NULL if none, malformed or lines disagree"},
 }

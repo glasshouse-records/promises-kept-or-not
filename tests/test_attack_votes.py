@@ -620,3 +620,104 @@ def test_one_mistyped_share_count_hides_no_other_vote(w):
     for text, n in (("Report on lobbying", 100), ("Report on climate", 100), ("Report on pay", 10**9)):
         w.vote("N", "AGAINST", text, shares=n)
     assert w.engine().db.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 3
+
+
+def test_a_seat_without_an_isin_is_no_proposal_either(w):
+    """980 rows at 45 meetings (Walt Disney, Norfolk Southern): some filers give no ISIN."""
+    _seats(w, "A", "a", "Elect Mary Roe")
+    _seats(w, "B", "b", "Election of 13 directors: Betsy Atkins", "Report on Lobbying", source="SECURITY HOLDER")
+    _seats(w, "C", "c", "Election of 13 directors: Betsy Atkins", source="SECURITY HOLDER")
+    w.c.execute("UPDATE votes SET isin=NULL WHERE accession IN ('B','C')")
+    e = w.engine().db
+    assert [r[0] for r in e.execute("SELECT description FROM proposals")] == ["Report on Lobbying"]
+    assert e.execute("SELECT COUNT(*) FROM director_votes").fetchone()[0] == 0          # and it was a contest
+
+
+def test_a_seat_at_a_foreign_company_stays_where_the_filer_put_it(w):
+    _seats(w, "A", "a", "Elect Yang Yan as Director", source="SECURITY HOLDER")
+    w.c.execute("UPDATE votes SET isin='CNE000001HR3', cusip='Y9866G101'")
+    assert w.engine().db.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("title", [
+    "COMPANY NOMINEE OPPOSED BY H PARTNERS: Jochen Zeitz",
+    "COMPANY NOMINEES OPPOSED BY THE BIGLARI GROUP To elect ten (10) directors: Gilbert Davila",
+    "Election of Directors: David Goebel (Company nominee opposed by Biglari)"])
+def test_a_shareholder_against_the_companys_own_nominee_makes_no_contest(w, title):
+    """Harley-Davidson, Cracker Barrel, Jack in the Box: 1,789 real votes were left out."""
+    _seats(w, "A", "a", "Elect Mary Roe", title)
+    assert _directors(w) == 2
+
+
+def test_a_rival_named_beside_the_company_nominees_is_still_a_rival(w):
+    _seats(w, "A", "a", "Elect Mary Roe",
+           "Company nominees: Stilwell nominees OPPOSED by the Company: Joseph D. Stilwell")
+    assert _directors(w) == 0
+
+
+def _pay(w, acc, *items):
+    w.filing(acc)
+    for text, how, shares, source in items:
+        w.vote(acc, how, text, shares=shares)
+        w.c.execute("UPDATE votes SET vote_source=?, category_type='SECTION 14A SAY-ON-PAY VOTES' "
+                    "WHERE id=(SELECT MAX(id) FROM votes)", (source,))
+
+
+def test_a_shareholder_proposal_is_no_vote_on_managements_pay(w):
+    """Meta, 2026-05-27: FOR a yearly vote on pay read as approval of the pay."""
+    _pay(w, "A", ("A shareholder proposal regarding annual vote regarding executive pay", "FOR", 9, "SECURITY HOLDER"),
+         ("Advisory vote on executive compensation", "FOR", 9, "ISSUER"))
+    assert [r[0] for r in w.engine().db.execute("SELECT description FROM pay_votes")] == [
+        "Advisory vote on executive compensation"]
+
+
+@pytest.mark.parametrize("text", [
+    "To approve the compensation payments that will or may be paid to named executive officers in connection with the transactions",
+    "compensatory arrangements between Avadel and its named executive officers relating to the Transaction",
+    "certain compensation arrangements for named executive officers in connection with the Proposed Transactions",
+    "compensation of its named executive officers in connection with the Sale"])
+def test_pay_for_selling_the_company_is_no_yearly_pay(w, text):
+    _pay(w, "A", (text, "AGAINST", 9, "ISSUER"))
+    assert w.engine().db.execute("SELECT kind FROM pay_votes").fetchone()[0] == "merger"
+
+
+def test_how_often_to_vote_on_pay_is_a_cast_vote(w):
+    """State Street at Apollo, 2026-06-08: 1,265,818 shares for ONE YEAR and 2,214 abstaining."""
+    _pay(w, "A", ("Frequency of the vote on pay", "ONE YEAR", 10_000, "ISSUER"),
+         ("Frequency of the vote on pay", "ABSTAIN", 20, "ISSUER"),
+         ("Advisory vote on executive compensation", "FOR", 10_000, "ISSUER"),
+         ("Ratify the second plan of compensation", "FOR", 10_000, "ISSUER"),
+         ("Advisory vote on compensation, blue card", "AGAINST", 20, "ISSUER"))
+    got = {r[0] for r in w.engine().db.execute("SELECT description FROM pay_votes")}
+    assert len(got) == 3 and "Advisory vote on compensation, blue card" not in got
+
+
+def test_slivers_leave_the_directors_but_never_a_pool_of_unknown_voters(w):
+    w.filing("N")
+    for text, n in (("Elect A", 9000), ("Elect B", 9000), ("Elect A, blue card", 9)):
+        w.vote("N", "FOR", text, shares=n)
+    w.c.execute("UPDATE votes SET vote_source='ISSUER', category_type='DIRECTOR ELECTIONS'")
+    assert _directors(w) == 2
+    w.c.commit()
+    engine.build(w.folder / "l.db", w.folder / "e.db",
+                 {"m": {"npx_ciks": [{"cik": "1", "adviser_key": "UNRESOLVED", "adviser_source": "https://x"}]}})
+    n = engine.sqlite3.connect(w.folder / "e.db").execute("SELECT COUNT(*) FROM director_votes").fetchone()[0]
+    assert n == 3
+
+
+def test_two_companies_with_a_like_name_are_not_one_contest(w):
+    _seats(w, "A", "a", "Elect Mary Roe")
+    w.c.execute("UPDATE votes SET issuer_name='First Financial Bankshares', cusip='32020R109'")
+    _seats(w, "B", "b", "Dissident nominee: John Doe")
+    w.c.execute("UPDATE votes SET issuer_name='First Horizon Corporation' WHERE accession='B'")
+    assert _directors(w) == 1
+
+
+def test_the_lines_behind_a_decision_are_of_one_company_only(w):
+    """Without a company code KGHM's votes stood behind a decision at PKO Bank Polski."""
+    w.filing("A")
+    for name in ("PKO Bank Polski", "KGHM Polska Miedz"):
+        w.vote("A", "FOR", "Elect a member", cusip="", name=name)
+    e = w.engine()
+    pid = e.db.execute("SELECT proposal_id FROM proposals WHERE issuer_name LIKE 'PKO%'").fetchone()[0]
+    assert len(e.fund_votes(pid)["result"]["lines"]) == 1

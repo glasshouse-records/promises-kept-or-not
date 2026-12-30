@@ -39,10 +39,16 @@ UNPACKED_MAX = 300_000_000       # a bigger packed file is refused, not skipped
 os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"      # look at what is sent, not at a local stand-in
 
 
-# Tokens of GitHub, AWS, Slack, OpenAI and Anthropic, and private keys. The keys' words are cut in two here so that
-# this file is not one of them.
-SECRETS = re.compile(rb"gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60}|AKIA[0-9A-Z]{16}|xox[abprs]-[0-9A-Za-z-]{20}"
-                     rb"|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{40}|-----BEGIN [A-Z ]*PRIV" rb"ATE KEY")
+# Tokens of the usual services, passwords inside a web address, and private keys. The keys' words are cut in two here so
+# that this file is not one of them.
+SECRETS = re.compile(
+    rb"gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60}|glpat-[A-Za-z0-9_-]{20}"
+    rb"|A[KS]IA[0-9A-Z]{16}|xox[abprs]-[0-9A-Za-z-]{20}|xapp-[0-9A-Za-z-]{20}|AIza[0-9A-Za-z_-]{35}"
+    rb"|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{40}|[sr]k_live_[0-9A-Za-z]{20}|hf_[A-Za-z0-9]{30}|npm_[A-Za-z0-9]{36}"
+    rb"|pypi-[A-Za-z0-9_-]{50}|PuTTY-User-Key-F" rb"ile|-----BEGIN [A-Z ]*PRIV" rb"ATE KEY"
+    # Zenodo's tokens and the second AWS key have no mark of their own: the name beside them says what they are.
+    rb"|(?i:zenodo\w{0,20}|aws_secret_access_key)[\"'\s]{0,3}[:=][\s\"']{0,3}[A-Za-z0-9/+]{40}"
+    rb"|(?i:https?)://[^\s/:@\"'<>{}$]{1,64}:[^\s/:@\"'<>{}$]{8,}@")
 # Signs nobody sees: soft hyphen, zero-width space and joiners, direction marks, byte-order mark.
 _UNSEEN = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 
@@ -127,9 +133,9 @@ def layers(body: bytes, depth: int = 3) -> list[bytes]:
     if any(x in body for x in (b"\xc2\xad", b"\xe2\x80", b"\xe2\x81", b"\xef\xbb\xbf")):
         out.append(_UNSEEN.sub("", body.decode("utf-8", "replace")).encode())
     try:
-        if body[:3] == b"BZh" or body[:6] == b"\xfd7zXZ\0":
-            unpack = bz2.BZ2Decompressor() if body[:3] == b"BZh" else lzma.LZMADecompressor()
-            inside = [unpack.decompress(body, UNPACKED_MAX)]
+        if body[:3] == b"BZh" or body[:6] == b"\xfd7zXZ\0":           # such a file may hold several streams
+            opened = bz2.BZ2File if body[:3] == b"BZh" else lzma.LZMAFile
+            inside = [opened(io.BytesIO(body)).read(UNPACKED_MAX)]
         elif body[:2] == b"\x1f\x8b":
             inside = [gzip.GzipFile(fileobj=io.BytesIO(body)).read(UNPACKED_MAX)]
         elif body[:4] == b"PK\x03\x04":
@@ -166,19 +172,22 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
     def private(text: bytes) -> bool:
         return bool(rx.search(text) or short and b"\0" not in text and short.search(text))
 
+    def secret(text: bytes) -> bool:
+        return bool(SECRETS.search(text) or b"\0" in text and SECRETS.search(text.replace(b"\0", b"")))    # UTF-16
+
     def tree_names(body: bytes) -> bytes:
         return re.sub(rb"\0.{20}", b"\n", body, flags=re.DOTALL)
     tips = [sha for _, sha in refs if sha != ZERO]
     out += [f"a file path in {t[:10]}" for t in tips            # also of a file that only moved
             if any(private(x) for x in git("ls-tree", "-r", "-z", "--name-only", t).split(b"\0"))]
     out += [f"branch or tag name {i + 1}" for i, (name, sha) in enumerate(refs)
-            if sha != ZERO and private(name.encode())]          # a leaked branch can be deleted
+            if sha != ZERO and (private(name.encode()) or secret(name.encode()))]          # a leaked branch can be deleted
     if not tips:
         return out
     known = ["--not", *had] if (had := on_server(remote)) else []
     # Every path of every commit that is sent: `rev-list` below names a renamed file only as it is now.
     paths = git("log", "--format=", "--name-only", "--no-renames", "-m", "-z", *tips, *known).split(b"\0")
-    if any(private(p) for p in set(paths)):
+    if any(private(p) or secret(p) for p in set(paths)):
         out.append("a file path in an earlier commit")
     listed = git("rev-list", "--objects", *tips, *known).splitlines()
     ids = [ln.split(b" ", 1)[0] for ln in listed]
@@ -196,7 +205,7 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
             where = f"file object {sha[:10].decode()}"
         if private(names.get(sha, b"")) or kind == b"tree" and private(tree_names(body)) or any(private(x) for x in layers(body)):
             out.append(f"{where} contains a private word")
-        if kind != b"tree" and any(SECRETS.search(x) for x in layers(body)):
+        if kind != b"tree" and any(secret(x) for x in layers(body)):
             out.append(f"{where} contains an access token or a private key")
         if kind in (b"commit", b"tag"):
             head = body.split(b"\n\n", 1)[0]

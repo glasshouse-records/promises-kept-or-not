@@ -88,7 +88,7 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 | Pacer | its policy is the Glass Lewis text as printed in the SAI |
 | Parametric | its site blocks automated reading; its current policy is not archived |
 | Parnassus | no 2026 edition for Funds II |
-| PGIM | 8,579 lines of meetings outside the year of the report; PGIM Quantitative Solutions and PGIM, Inc. publish no full policy; multi-manager and target-date funds are `UNRESOLVED` |
+| PGIM | 7 lines of two meetings (Amrize, Link REIT) that its corrected report of November 2026 no longer holds; 8,579 lines of meetings outside the year of the report; PGIM Quantitative Solutions and PGIM, Inc. publish no full policy; multi-manager and target-date funds are `UNRESOLVED` |
 | Principal | the capture of 2025-05-30 is a picture of text and cannot be read; nothing from its website before February 2025 |
 | ProShares | the policy says it follows ISS guidelines, which are copyrighted and not archived |
 | State Street | votes at some 300 companies that own a bank in the United States are `UNRESOLVED` from July 2023 (see below); the reports of August 2026 hold no vote at them; votes that fund holders direct themselves cannot be told apart |
@@ -108,7 +108,7 @@ missing. That is why the votes say `UNRESOLVED`: nobody is named as the voter. B
 5% to ISS and names none either; the same list is used for it. Whether other managers do this was not searched.
 
 **What is left out at a proxy fight.** A seat on the board at a US company is never a row of `proposal_decisions`. Where a filing calls
-a nominee opposed by the company, or two managers file a seat as a shareholder's item, all director rows of that meeting are left
+a nominee a rival's, or two managers file a seat as a shareholder's item, all director rows of that meeting are left
 out of `director_decisions`. That also takes out some foreign companies with US-listed shares, whose minority shareholders name
 candidates in the ordinary way (Vale, Petrobras, AXA, Mitsubishi UFJ and others). The vote lines all stay in `votes`.
 

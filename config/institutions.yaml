@@ -796,7 +796,8 @@ institutions:
         # one of January 2023 (0001193125-23-016290) does not say so. No document names the banks. Listed here: the companies
         # with a bank in the United States whose votes State Street filed until June 2025 and no longer in August 2026, while
         # BlackRock and Vanguard voted at them; and the banks taken over before that. `issuers`: CUSIP (six signs) or ISIN.
-        # Searched again on 2026-12-30, foreign codes included: the last 17 codes of the list.
+        # Searched again on 2026-12-30, foreign codes included: the last 17 codes of the list. One is there out of caution:
+        # HomeStreet merged with Mechanics, at which State Street did file votes in 2026.
         issuer_adviser: &state_street_banks
           - key: UNRESOLVED
             from: "2023-07-01"
