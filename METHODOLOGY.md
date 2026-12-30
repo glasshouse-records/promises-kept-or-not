@@ -49,9 +49,9 @@ source of truth) that every question goes through:
   shares the manager voted at that meeting is left out: at a proxy fight it is the other side's voting card. The position is SHARE-weighted:
   funds routinely file a sliver the other way (mostly under 4% of shares at State
   Street), so the minority side must carry at least 5% of shares voted before
-  the position is `SPLIT`. Counting lines instead called 1,165 State Street and
+  the position is `SPLIT`. Counting lines instead called 1,147 State Street and
   959 BlackRock proposals split and dropped them from every rate; share
-  weighting leaves 38 and 35 (counted on 2026-12-30). `SPLIT` is outside the support rate
+  weighting leaves 32 and 35 (counted on 2026-12-30). `SPLIT` is outside the support rate
   (FOR / (FOR + AGAINST)) and reported beside it.
 - **Coverage is some of a manager's fund registrants, rarely all** (`COVERAGE.json` counts the filings).
   Figures describe "the funds on file", not the firm.
@@ -94,8 +94,8 @@ source of truth) that every question goes through:
   **Withhold vs abstain is the filer's coding, not ours.** In a US plurality
   election a withheld vote can be filed as WITHHOLD (counted in `opposed`) or
   as ABSTAIN, and N-PX does not define the choice; a change of filing agent
-  changed it (BlackRock BIS, US ISINs, calendar years: `opposed` 1,200 in 2024
-  against 560 in 2025 while `abstain` went from 157 to 566). The director tools
+  changed it (BlackRock BIS, US ISINs, calendar years: `opposed` 1,202 in 2024
+  against 563 in 2025 while `abstain` went from 167 to 570). The director tools
   therefore also report `not_supported` = `opposed` + `abstain` and
   `non_support_rate` = `not_supported` / (`for` + `opposed` + `abstain`); SPLIT
   and NONE items are in neither, as for `opposed`. A result that lists several
