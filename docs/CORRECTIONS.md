@@ -49,7 +49,7 @@ Earlier releases come from the same code; they were not counted one by one.
 **Seats on the board counted as shareholder proposals.** In a proxy fight filers mark the candidates as shareholder items: 8,799
 rows of `proposal_decisions` at US companies or on US-listed shares (7,739 of them marked `isin_country` = US), most of them at Walt Disney (2024-04-03), Norfolk Southern (2024-05-09), Crown
 Castle (2024-05-22) and Phillips 66 (2025-05-21). They are votes on persons, and they changed the support rate over all
-shareholder proposals at US companies: State Street showed 22.8% instead of 18.7%, Vanguard Capital Management 13.4%
+shareholder proposals at US companies: State Street showed 22.8% instead of 18.8%, Vanguard Capital Management 13.4%
 instead of 8.6%, BlackRock's stewardship team (`BIS`) 9.4% instead of 8.2%. These rows are now left out.
 
 **One manager on both sides of one question.** A proxy fight has two voting cards, and some funds report a few shares on the
