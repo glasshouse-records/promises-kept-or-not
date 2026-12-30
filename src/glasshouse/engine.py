@@ -887,24 +887,73 @@ def _mislabelled_filings(items: list[tuple]) -> list[str]:
 
 
 _RIVAL = re.compile(
-    r"\bdissident\b|\bopposed by the (?:company|board)\b|\b(?:share|stock)holder nominee"
-    r"|\bnominees? of (?:the |a )?(?:dissident|(?:share|stock)holder)|\bopposition nominee"
+    r"\bdissident\b|\bnominees?\b.{0,40}\bopposed by\b|\bopposed\b.{0,40}\bnominees?\b"
+    r"|\bopposed by the (?:company|board)\b|\b(?:share|stock)holder nominee|\bopposition nominee"
+    r"|\bnominees? of (?:the |a )?(?:dissident|(?:share|stock)holder)"
     r"|\bnot (?:recommended|endorsed) by (?:the )?(?:company|board)\b", re.IGNORECASE)
-_A_SEAT = re.compile(r"^\W*(?:to )?elect\b|^\W*(?:re-?)?election (?:of|at)\b|\bnominee\b", re.IGNORECASE)
+# A ballot line that fills or empties a seat on the board, by the name of the person or the slate.
+_A_SEAT = re.compile(
+    r"^\W*(?:proposal \d*\W*)?(?:to |the |proposal to )?(?:re-?)?(?:elect|appoint)(?:ion of)?\b"
+    r"|\bproposals? to (?:re-?)?elect\b|\belection (?:of|as|at)\b|\bnominees?\b|\bnominated\b"
+    r"|\b(?:elect|appoint)\w* .{0,60}\bas (?:an? )?(?:\w+ ){0,4}(?:director|trustee|member|commissioner)"
+    r"|\bappointed as (?:an? )?director|\bremov(?:e|ed|al)\b.{0,300}\b(?:directors?|board|chair\w*)\b"
+    r"|\brecall\b.{0,80}\bdirector", re.IGNORECASE | re.DOTALL)
+# The same words in a request about HOW directors are elected or removed.
+_ABOUT_SEATS = re.compile(
+    r"\bcumulative\b|\bannually\b|\bannual election|\bmajority\b|\bplurality\b|\bvoting standard"
+    r"|\brequest\w*|\brequire\b|\brequirement|\bpolicy\b|\bdeclassif|\breport\b|\bdisclos|\btreatment\b"
+    r"|\bwith(?:out| or without) cause\b|\bcandidate (?:lists?|considerations?)\b|\bfair\b"
+    r"|\bproposals? (?:regarding|on|for|entitled|relat\w+)\b|\badvisory (?:vote|basis)\b|\bauditors?\b"
+    r"|\baccount(?:ants?|ing)\b|\bdiversity\b|\bpolitical\b", re.IGNORECASE)
+
+
+def is_seat(title: str | None) -> bool:
+    """Whether a ballot line elects or removes a member of the board. In a proxy fight filers call
+    these lines shareholder proposals; they are votes on persons, not on a request."""
+    return bool(_A_SEAT.search(title or "") and not _ABOUT_SEATS.search(title or ""))
+
+
+def _company(cusip: str | None, name: str | None) -> tuple[str, str]:
+    """The company of a line by its code, and by the start of its name (some lines have no code)."""
+    return (cusip or "").strip().upper()[:6], "~" + re.sub(r"[^a-z0-9]", "", (name or "").lower())[:18]
 
 
 def _contested(sponsored: list[tuple], items: list[tuple]) -> set[tuple[str, str]]:
-    """Meetings (issuer code, day) at which rivals stood for the board: some filer calls a nominee
+    """Meetings (company, day) at which rivals stood for the board: some filer calls a nominee
     opposed by the company, or two managers file a seat at a US company as a shareholder's item. All
     nominees of such a meeting are left out: Trian's candidates at Walt Disney (2024-04-03) stood as
-    management's, and one nominee is on every proxy card. `sponsored`: (institution, CUSIP, day,
-    title) of shareholder items; `items`: (CUSIP, day, title) of nominees."""
-    out = {((c or "").strip().upper()[:6], d or "") for c, d, title in items if _RIVAL.search(title or "")}
+    management's, and one nominee is on every proxy card. `sponsored`: (institution, CUSIP, name, day,
+    title) of shareholder items; `items`: (CUSIP, name, day, title) of nominees."""
+    out: set[tuple[str, str]] = set()
     who: dict[tuple, set] = defaultdict(set)
-    for iid, c, d, title in sponsored:
-        if _A_SEAT.search(title or "") and "proposal" not in title.lower():
-            who[((c or "")[:6], d)].add(iid)
-    return {k for k in out | {k for k, m in who.items() if len(m) >= 2} if k[0] and k[1]}
+    for c, name, d, title in items:
+        if d and _RIVAL.search(title or ""):
+            out |= {(k, d) for k in _company(c, name) if k.strip("~")}
+    for iid, c, name, d, title in sponsored:
+        if d and is_seat(title):
+            for k in _company(c, name):
+                who[k, d].add(iid)
+    return out | {k for k, m in who.items() if len(m) >= 2 and k[0].strip("~")}
+
+
+def _is_contested(contested: set, cusip: str | None, name: str | None, day: str) -> bool:
+    return any((k, day) in contested for k in _company(cusip, name))
+
+
+def _slivers(*groupings: dict[tuple, dict]) -> set[int]:
+    """Groups (by `id`) in which a manager cast under 5% of the shares it cast at that meeting. A
+    proxy fight has two cards that word one item differently: State Street stood FOR and AGAINST one
+    lobbying report at Norfolk Southern (2024-05-09), the FOR with 590 of 1.5 million shares. The
+    second largest item is the measure, so that one mistyped number hides nothing."""
+    top: dict[tuple, list[float]] = defaultdict(lambda: [0.0, 0.0])
+    def cast(g): return g["sf"] + g["sa"] + g["sb"]
+    for groups in groupings:
+        for k, g in groups.items():
+            two = top[k[:4]]
+            if (n := cast(g)) > two[1]:
+                two[:] = sorted((*two, n), reverse=True)[:2]
+    return {id(g) for groups in groupings for k, g in groups.items()
+            if k[1] not in CATCH_ALL and 0 < cast(g) < SPLIT_FLOOR * top[k[:4]][1]}
 
 
 def _grouped(led: sqlite3.Connection, which: str,
@@ -1183,11 +1232,26 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         eng.executemany("INSERT INTO adviser_scope VALUES (?,?)", [(iid, k) for k in sorted(keys)])
     resolvers = {iid: rules[iid] for iid in split}
     groups = _grouped(led, f"{proposer_sql()} = 'SECURITY HOLDER'", resolvers, True, shared, left_out)
+    # Management's director nominees: where board-composition policy is acted on.
+    dgroups = _grouped(led, f"v.category_type = 'DIRECTOR ELECTIONS' AND {proposer_sql()} IN "
+                       "('ISSUER', 'UNKNOWN')", resolvers, False, shared, left_out)
+    # Management's say-on-pay items (N-PX category SECTION 14A SAY-ON-PAY VOTES), so
+    # pay policy can be set beside pay votes. Frequency items are kept, marked.
+    pgroups = _grouped(led, "v.category_type = 'SECTION 14A SAY-ON-PAY VOTES'", resolvers, False,
+                       shared, left_out)
+    slivers = _slivers(groups, dgroups, pgroups)
 
-    rows, fts, bk_items, line_rows = [], [], [], []
+    rows, fts, bk_items, line_rows, seats, labels = [], [], [], [], [], []
     for pid, g in _stable_ids(groups):
         v = g["row"]
         desc = v["d"] or ""
+        country = isin_country(g["isins"])
+        labels.append((v["accession"], country, desc))
+        if country == "US" and is_seat(desc):
+            seats.append((v["iid"], v["cusip"], v["issuer_name"], v["md"] or "", desc))
+            continue
+        if id(g) in slivers:
+            continue
         themes = [t for t, rx in theme_rx.items() if rx.search(desc)]
         md = v["md"] or ""
         year = int(md[:4]) if md[:4].isdigit() else None
@@ -1206,7 +1270,7 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
                      int(is_rollback(desc)),
                      bkey,
                      v["accession"], v["source_url"] or "", v["id"], g["adviser"],
-                     _weight_basis(g), isin_country(g["isins"])))
+                     _weight_basis(g), country))
         fts.append((pid, desc, v["issuer_name"] or ""))
         line_rows += [(pid, *ln) for ln in g["lines"]]
         g["lines"] = []
@@ -1220,18 +1284,17 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
     del line_rows
     eng.executemany("INSERT INTO proposal_fts(rowid, description, issuer_name) VALUES (?,?,?)", fts)
 
-    # Management's director nominees: where board-composition policy is acted on.
-    dgroups = _grouped(led, f"v.category_type = 'DIRECTOR ELECTIONS' AND {proposer_sql()} IN "
-                       "('ISSUER', 'UNKNOWN')", resolvers, False, shared, left_out)
-    contested = _contested([(r[1], r[3], r[4], r[6]) for r in rows if r[22] == "US"],
-                           [(g["row"]["cusip"], g["row"]["md"], g["row"]["d"]) for g in dgroups.values()])
+    contested = _contested(seats, [(g["row"]["cusip"], g["row"]["issuer_name"], g["row"]["md"], g["row"]["d"])
+                                   for g in dgroups.values()])
     drows, n_contested = [], 0
     for did, g in _ids(dgroups):
         v = g["row"]
         md = v["md"] or ""
         cusip = (v["cusip"] or "").strip().upper()
-        if (cusip[:6], md) in contested:
+        if _is_contested(contested, cusip, v["issuer_name"], md):
             n_contested += 1
+            continue
+        if id(g) in slivers:
             continue
         drows.append((did, v["iid"], v["issuer_name"], cusip, md,
                       int(md[:4]) if md[:4].isdigit() else None, v["d"] or "", _position(g),
@@ -1240,14 +1303,11 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
                       v["accession"], v["source_url"] or "", v["id"],
                       isin_country(g["isins"]), g["adviser"], _weight_basis(g)))
     eng.executemany("INSERT INTO director_votes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", drows)
-    del dgroups
 
-    # Management's say-on-pay items (N-PX category SECTION 14A SAY-ON-PAY VOTES), so
-    # pay policy can be set beside pay votes. Frequency items are kept, marked.
-    pgroups = _grouped(led, "v.category_type = 'SECTION 14A SAY-ON-PAY VOTES'", resolvers, False,
-                       shared, left_out)
     prows = []
     for pid_, g in _ids(pgroups):
+        if id(g) in slivers:
+            continue
         v = g["row"]
         md = v["md"] or ""
         cusip = (v["cusip"] or "").strip().upper()
@@ -1338,9 +1398,11 @@ def build(ledger_path: Path = DB_PATH, engine_path: Path = ENGINE_PATH,
         "shared_trust_lines_left_out": len(left_out),
         "shifted_filings": ",".join(_shifted_filings(
             [(r[17], r[1], _issuer_code(r[3]), r[4]) for r in rows])),
-        "contested_meetings": len(contested),
+        "contested_meetings": sum(not k.startswith("~") for k, _day in contested),
         "contested_items_left_out": n_contested,
-        "mislabelled_filings": ",".join(_mislabelled_filings([(r[17], r[22], r[6]) for r in rows])),
+        "seats_left_out": len(seats),
+        "slivers_left_out": len(slivers),
+        "mislabelled_filings": ",".join(_mislabelled_filings(labels)),
         "policy_versions": n_versions,
         "policy_sentences": sid,
         "ledger_max_vote_id": led.execute("SELECT MAX(id) FROM votes").fetchone()[0],

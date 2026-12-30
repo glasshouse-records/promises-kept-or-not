@@ -219,3 +219,26 @@ def test_the_votes_file_and_the_index_agree_on_a_rule_for_one_company(conn, tmp_
     rules, split, shared = rel.release.adviser_context(conn, reg)
     lines = rel.release.votes_rows(conn, ["cusip", "isin", "vote_series"], "WHERE v.vote_series='S000000009'", rules, split, shared)
     assert {r[0]: r[-1] for r in lines()} == index
+
+
+def test_bny_funds_are_voted_by_newton_or_an_outside_firm():
+    """136 AGAINST of Fayez Sarofim & Co. stood under BNY Mellon's name (review of 2026-12-30)."""
+    from glasshouse import registry
+    rules = {e["cik"].lstrip("0"): engine.normalize_rules(e) for e in registry.load()["bny_mellon"]["npx_ciks"]}
+    for r in rules.values():
+        engine.validate_rules(r, "bny")
+
+    def who(cik, series, cusip="037833100"):
+        return engine.resolve_key(rules[cik], series, "2025-05-01", cusip)
+    assert who("318478", "S000000008") == "EXTERNAL"
+    assert {who("914775", f"S0000{n}") for n in ("00461", "00462", "00498", "00500", "28808", "31204")} == {"NEWTON"}
+    assert who("914775", "S000059726") == "UNRESOLVED"
+    assert who("914775", "S000000498", "840441109") == who("318478", "S000000008", "060505104") == "UNRESOLVED"
+
+
+def test_the_bank_list_holds_foreign_and_renamed_banks():
+    from glasshouse import registry
+    rules = engine.normalize_rules(registry.load()["state_street"]["npx_ciks"][0])
+    for cusip in ("203607106", "840441109", "E19790109", "J4599L102", "J7771X109", "Y7749X101", "42234Q102"):
+        assert engine.resolve_key(rules, "S000006408", "2024-06-20", cusip) == "UNRESOLVED", cusip
+    assert engine.resolve_key(rules, "S000006408", "2024-06-20", "P1506A107") == "SSGA"     # Santander Chile: voted in 2026

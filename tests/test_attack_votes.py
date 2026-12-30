@@ -537,3 +537,86 @@ def test_a_release_whose_coverage_list_disagrees_with_its_votes_is_refused():
         release.check_coverage(rows, {"m": 3, None: 7})
     with pytest.raises(release.UnfitDataError, match="x: 0 listed, 1 in the file"):
         release.check_coverage(rows, {"m": 4, "x": 1})
+
+
+SEATS = (
+    "Election of 13 directors for a term to end as of the 2025 annual meeting of shareholders: Betsy Atkins",
+    "The Boots Capital nominees OPPOSED by the Company: Charles Campbell Green III",
+    "SOC Group nominee OPPOSED by Starbucks: Maria Echaveste",
+    "AREX NOMINEES OPPOSED BY ENHABIT: Dr. Gregory S. Sheff",
+    "Elliott's proposal to elect Brian S. Coffman and Michael A. Heim as Class I Directors",
+    "The Board Removal Proposal: To remove each director of the Company, including Juan Carlos Dalto",
+    "THAT Peter Allen be removed from office as a director of the Company with immediate effect.",
+    "Percentage of Votes to Be Assigned - Elect Thales Kroth de Souza as Independent Director",
+    "Election of six directors to serve until their earlier death, resignation or removal: Jane Roe",
+    "TRIAN RECOMMENDED NOMINEE: James (Jay) A. Rasulo",
+)
+NO_SEATS = (
+    "To elect each director annually.", "Proposal to Elect Each Director Annually",
+    "Shareholder proposal to elect each director annually.", "Remove Emissions Reduction Targets.",
+    "Stockholder proposal to adopt cumulative voting for the election of directors",
+    "Shareholder proposal regarding voting standard for election of directors.",
+    "Require a Majority Vote for the Election of Directors",
+    "Stockholder proposal to require election of directors by a majority of votes cast",
+    "Shareholder proposal regarding fair treatment of shareholder nominees",
+    "Advisory vote on shareholder proposal to permit shareholder removal of directors without cause.",
+    "Stockholder proposal to remove the one-year holding period requirement to call a special meeting.",
+    "Shareholder Proposal - Inclusion of Non-Management Employees on Director Nominee Candidate Lists.",
+    "Request that the Company reform the election of its directors to list more candidates than seats",
+    'Stockholder proposal entitled "Remove DEI from Board Candidate Considerations."',
+    "Report on board diversity of director nominees", "Report on Lobbying")
+
+
+def test_a_seat_on_the_board_is_told_from_a_proposal_about_elections():
+    assert [t for t in SEATS if not engine.is_seat(t)] == []
+    assert [t for t in NO_SEATS if engine.is_seat(t)] == []
+
+
+def test_a_board_seat_at_a_us_company_is_no_shareholder_proposal(w):
+    """6,426 seats of proxy fights raised State Street's support from 17.8% to 22.0% (2026-12-30)."""
+    _seats(w, "A", "a", *SEATS[:3], "Report on Lobbying", source="SECURITY HOLDER")
+    rows = w.engine().db.execute("SELECT description FROM proposals").fetchall()
+    assert [r[0] for r in rows] == ["Report on Lobbying"]
+
+
+def test_a_nominee_opposed_by_a_company_by_name_is_a_rival(w):
+    """Starbucks, 2024-03-13: three rivals stood as management's nominees, with 36 AGAINST."""
+    _seats(w, "A", "a", "Elect Mary Roe")
+    _seats(w, "B", "b", "SOC Group nominee OPPOSED by Starbucks: Maria Echaveste")
+    assert _directors(w) == 0
+
+
+def test_a_contest_is_seen_where_a_filer_gives_no_company_code(w):
+    _seats(w, "A", "a", "Elect Mary Roe")
+    _seats(w, "B", "b", "Dissident nominee: John Doe")
+    _seats(w, "C", "c", "Elect Mary Roe")
+    w.c.execute("UPDATE votes SET cusip='' WHERE accession='C'")
+    assert _directors(w) == 0
+
+
+def test_a_request_for_yearly_elections_makes_no_contest(w):
+    """Agilent, 2025-03-13: 134 votes on management's nominees of 45 managers were left out."""
+    _seats(w, "A", "a", "Elect Mary Roe")
+    for i in "BC":
+        _seats(w, i, i.lower(), "To elect each director annually.", source="SECURITY HOLDER")
+    assert _directors(w) == 1
+
+
+def test_a_sliver_on_the_other_sides_card_is_no_second_decision(w):
+    """Norfolk Southern, 2024-05-09: State Street stood FOR and AGAINST one lobbying report; the FOR
+    was 590 of 1.5 million shares, filed under the wording of the rival's card."""
+    w.filing("N")
+    for text in ("Report on lobbying", "Report on climate", "Report on pay"):
+        w.vote("N", "AGAINST", text, shares=10_000)
+    w.vote("N", "FOR", "A shareholder proposal regarding an annual report on lobbying", shares=400)
+    e = w.engine().db
+    assert e.execute("SELECT DISTINCT position FROM proposals").fetchall()[0][0] == "AGAINST"
+    assert e.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 3
+    assert e.execute("SELECT value FROM meta WHERE key='slivers_left_out'").fetchone()[0] == "1"
+
+
+def test_one_mistyped_share_count_hides_no_other_vote(w):
+    w.filing("N")
+    for text, n in (("Report on lobbying", 100), ("Report on climate", 100), ("Report on pay", 10**9)):
+        w.vote("N", "AGAINST", text, shares=n)
+    assert w.engine().db.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 3

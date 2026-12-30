@@ -796,10 +796,11 @@ institutions:
         # one of January 2023 (0001193125-23-016290) does not say so. No document names the banks. Listed here: the companies
         # with a bank in the United States whose votes State Street filed until June 2025 and no longer in August 2026, while
         # BlackRock and Vanguard voted at them; and the banks taken over before that. `issuers`: CUSIP (six signs) or ISIN.
+        # Searched again on 2026-12-30, foreign codes included: the last 17 codes of the list.
         issuer_adviser: &state_street_banks
           - key: UNRESOLVED
             from: "2023-07-01"
-            issuers:
+            issuers: &banks_in_the_us
               - "336901"  # 1st Source Corporation
               - "000868"  # Acnb Corporation
               - "01446U"  # Alerus Financial Corporation
@@ -1120,6 +1121,23 @@ institutions:
               - "KR7316140003"  # Woori Financial Group
               - "929328"  # Wsfs Financial Corporation
               - "989701"  # Zions Bancorporation, N.A.
+              - "203607"  # Community Financial System, Inc. (Community Bank System)
+              - "840441"  # SouthState Corporation
+              - "84472E"  # SouthState Bank Corporation
+              - "E19790"  # Banco Santander, S.A.
+              - "05964H"  # Banco Santander, S.A. (ADR)
+              - "P11427"  # Banco do Brasil S.A.
+              - "P1808G"  # Banco Bradesco S.A.
+              - "059460"  # Banco Bradesco S.A. (ADR)
+              - "J4599L"  # Mizuho Financial Group, Inc.
+              - "J7771X"  # Sumitomo Mitsui Financial Group, Inc.
+              - "Y7749X"  # Shinhan Financial Group Co., Ltd.
+              - "824596"  # Shinhan Financial Group Co., Ltd. (ADR)
+              - "42234Q"  # Heartland Financial USA, Inc.
+              - "320734"  # The First of Long Island Corporation
+              - "550550"  # Luther Burbank Corporation
+              - "86606G"  # Summit Financial Group, Inc.
+              - "43785V"  # HomeStreet, Inc., now Mechanics Bancorp
         adviser: "SSGA Funds Management, Inc. (State Street Investment Management); sub-adviser Nuveen Asset Management (outside firm) for three municipal bond ETFs"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/1064642/000119312526383231/d154968dncsr.htm"  # N-CSR filed 2026-09-04; proxy delegation to sub-advisers per the SAI policy in https://www.sec.gov/Archives/edgar/data/1064642/000119312526458681/d81837d485bpos.htm
         adviser_verified: "2026-11-17"
@@ -2270,24 +2288,37 @@ institutions:
       # N-PX through 2025). EXCLUDED the adviser/custody entities (Mellon
       # Investments Corp, BNY Mellon Advisors) and single specialty/Alcentra
       # target-term funds; these two are broad, equity-bearing BNY fund families.
+      # Every series has a sub-adviser and is voted by it: Forms N-CEN of 2022 to 2026 (0000914775-23-000017, 0000318478-24-000005,
+      # 0001752724-25-057898, 0000940400-26-009930: Sarofim; 0000914775-22-000053, -23-000003, -23-000113, -24-000006, -24-000067,
+      # 0001752724-25-001389, 0000940400-25-005880, -26-000101, -26-042110: Newton) and the voting table of the SAI. Banks of which BNY holds
+      # about 5% ("Designated BHCs", not named) are voted by ISS, from 2026 in some funds by Fiduciary Counselors.
       - cik: "318478"
+        adviser_key: "EXTERNAL"
+        issuer_adviser: &bny_banks
+          - key: UNRESOLVED
+            issuers: *banks_in_the_us
         adviser: "BNY Mellon Investment Adviser, Inc.; sub-adviser Fayez Sarofim & Co. (outside firm)"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/318478/000003014626000183/c485bpos.htm"  # 485BPOS filed 2026-04-28 (SAI: Delegation of Proxy Voting Responsibility)
         adviser_verified: "2026-11-17"
-        voting_note: "SAI: for sub-advised funds the Sub-Adviser holds discretionary proxy voting and uses its own procedures, so these votes are not cast under the BNY policy archived. Certain bank-holding-company shares are voted by Fiduciary Counselors, Inc."
+        voting_note: "SAI: for sub-advised funds the Sub-Adviser holds discretionary proxy voting and uses its own procedures, so these votes are Fayez Sarofim & Co.'s, not BNY's (key EXTERNAL). Shares of certain banks are voted by ISS or Fiduciary Counselors, Inc. (UNRESOLVED)."
         name: "BNY Mellon Appreciation Fund, Inc."
         validated: "2026-06-26"
       - cik: "914775"
-        adviser: "BNY Mellon Investment Adviser, Inc.; sub-advisers include Newton Investment Management North America, LLC (BNY affiliate) on series seen"
+        adviser_key: "NEWTON"
+        issuer_adviser: *bny_banks
+        series_adviser:
+          S000059726: [{key: UNRESOLVED}]  # Sustainable Balanced Fund: Newton and Mellon Investments
+        adviser: "BNY Mellon Investment Adviser, Inc.; sub-adviser Newton Investment Management (BNY subsidiaries) on every series with votes"
         adviser_source: "https://www.sec.gov/Archives/edgar/data/914775/000003014626000475/output.htm"  # N-CSR filed 2026-11-03; SAI https://www.sec.gov/Archives/edgar/data/914775/000003014626000070/c485bpos.htm
         adviser_verified: "2026-11-17"
-        voting_note: "SAI: sub-advised series are voted by the Sub-Adviser under its own procedures; directly advised series by BNYIA. Per-series split not resolved. Certain bank-holding-company shares are voted by Fiduciary Counselors, Inc."
+        voting_note: "SAI: sub-advised series are voted by the Sub-Adviser under its own procedures; every series with votes here is sub-advised by Newton (key NEWTON), one of them also by Mellon (UNRESOLVED). Shares of certain banks are voted by ISS (key UNRESOLVED at companies with a bank in the United States)."
         name: "BNY Mellon Advantage Funds, Inc."
         validated: "2026-06-26"
     voting_scope_notes:
       - "For sub-advised BNY funds the SAI says the sub-adviser holds discretionary proxy voting and uses its own procedures, so those votes are not cast under the archived BNY policy (https://www.sec.gov/Archives/edgar/data/318478/000003014626000183/c485bpos.htm; Fayez Sarofim & Co. in the Appreciation Fund)."
-      - "BNY Mellon Advantage Funds, Inc. mixes directly advised series (voted by BNY Mellon Investment Adviser) and sub-advised series (voted by the sub-adviser, e.g. Newton Investment Management North America); the per-series split was not established (https://www.sec.gov/Archives/edgar/data/914775/000003014626000070/c485bpos.htm)."
-      - "The same SAIs state that certain bank-holding-company shares are voted by Fiduciary Counselors, Inc. rather than BNY Mellon."
+      - "The BNY Mellon Appreciation Fund is voted by an outside firm, Fayez Sarofim & Co. (key EXTERNAL): not BNY's own votes."
+      - "The other BNY funds on file are sub-advised by Newton, a BNY subsidiary, which votes by its own policy (key NEWTON; Forms N-CEN of 2022 to 2026 and https://www.sec.gov/Archives/edgar/data/914775/000003014626000070/c485bpos.htm). The archived policy page of BNY is not Newton's, so the two are not paired."
+      - "The same documents say that shares of certain bank holding companies, of which BNY holds about 5%, are voted by the adviser ISS, or in some funds since 2026 by Fiduciary Counselors, Inc. They do not name the banks. Votes at companies with a bank in the United States are therefore UNRESOLVED."
     commitments:
       # BNY has no standalone policy PDF (like Schwab) — its current proxy-voting
       # policy is published as an HTML page on bny.com (verified 2026-06-26:
