@@ -897,7 +897,9 @@ def status(slug: str, eng: engine.Engine | None = None, today: date | None = Non
     ok = ready and final.is_file() and final.read_text() == _page(d, now)
     out.append(("final text", ok, "" if ok else f"run `glasshouse story finish {slug}`"))
     signed = ok and _signed(final)
-    out.append(("release", signed, "" if signed else "only the owner can release it, by signing "
+    out.append(("release", signed, "" if signed else "only the owner can release it. Nobody but you knows "
+                "whether the letter really went out and who reviewed the text: both are notes anyone could have written. "
+                "If you sent it, sign "
                 f"the file: ssh-keygen -Y sign -n glasshouse-story -f <owner's key> {final}"))
     return out
 

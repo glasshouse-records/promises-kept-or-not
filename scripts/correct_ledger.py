@@ -83,8 +83,8 @@ def grown_since(source: Path, copy: Path) -> list[str]:
 
 
 def use(source: Path, copy: Path) -> int:
-    """The copy takes the ledger's place. The ledger keeps its -wal file, which can hold its
-    newest records, and that file must never end up beside the copy."""
+    """The copy takes the ledger's place. The ledger's -wal file can hold its newest
+    records: they are written into the ledger before it is moved, and the file never ends up beside the copy."""
     if not copy.is_file():
         print(f"no corrected copy at {copy}: run this script without --use first")
         return 1
@@ -102,8 +102,16 @@ def use(source: Path, copy: Path) -> int:
     if old.exists():
         print(f"{old} is already there: move it away first")
         return 1
-    for f in files:
-        Path(f).rename(f.replace(str(source), str(old), 1))
+    # The newest records go from the -wal file into the ledger first: then one rename moves all of it.
+    conn = sqlite3.connect(source)
+    busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+    conn.close()
+    if busy or (wal := Path(f"{source}-wal")).exists() and wal.stat().st_size:
+        print("the ledger is in use: close every program that reads it, then run this again")
+        return 1
+    for s in ("-wal", "-shm"):
+        Path(f"{source}{s}").unlink(missing_ok=True)
+    source.rename(old)
     copy.rename(source)
     print(f"""{source} is the corrected ledger now; the one before it is {old}. Next:
   .venv/bin/glasshouse ingest enforcement --source all

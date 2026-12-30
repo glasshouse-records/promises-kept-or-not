@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import bz2
 import gzip
 import importlib.util
 import io
+import lzma
 import os
 import subprocess
 import sys
@@ -81,6 +83,27 @@ def test_the_name_never_leaves(repo, where):
     r = run("git", "push", "origin", "main")
     assert r.returncode != 0 and "Nothing was sent" in r.stderr
     assert "ebrafinch" not in r.stderr                            # and the refusal does not repeat it
+
+
+def test_a_file_name_in_an_earlier_commit_is_seen(repo):
+    """Renamed before the push: the last commit is clean, the one before is sent all the same."""
+    work, run, _ = repo
+    (work / "zebrafinch-dev.txt").write_text("harmless")
+    _commit(run)
+    run("git", "mv", "zebrafinch-dev.txt", "notes.txt", check=True)
+    _commit(run, "rename")
+    assert run("git", "push", "origin", "main").returncode != 0
+
+
+@pytest.mark.parametrize("data", [
+    bz2.compress(SECRET.encode()), lzma.compress(SECRET.encode()), "Quillon Zebra\u200bfinch".encode(),
+    "Quillon Zebra\u00adfinch".encode(), rb'{"by": "\u0051uillon Zebrafinch"}',
+    b"token = ghp_" + b"a1B2" * 9, b"-----BEGIN OPENSSH PRIV" b"ATE KEY-----"])
+def test_packed_hidden_and_secret_text_is_seen(repo, data):
+    work, run, _ = repo
+    (work / "notes.bin").write_bytes(data)
+    _commit(run)
+    assert run("git", "push", "origin", "main").returncode != 0
 
 
 def test_branch_and_tag_are_checked(repo):

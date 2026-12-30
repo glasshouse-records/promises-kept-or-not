@@ -70,7 +70,7 @@ DATA_DICTIONARY: dict[str, dict] = {
                 "validates, else empty",
         "meeting_date": "meeting date as filed, M/D/YYYY text (07/11/2024 or 7/11/2024), not ISO",
         "vote_description": "verbatim proposal text as filed",
-        "category_type": "as filed in N-PX field categoryType: the SEC's subject category of the "
+        "category_type": "the first category filed for the vote (a filer may give several); as filed in N-PX field categoryType: the SEC's subject category of the "
                          "item (e.g. DIRECTOR ELECTIONS, SECTION 14A SAY-ON-PAY VOTES, "
                          "CAPITAL STRUCTURE); '' on legacy rows (legacy_format set): the 2022-23 "
                          "text filings print no N-PX category and Glasshouse does not derive one",

@@ -1,0 +1,159 @@
+"""Faults planted by the reviewer of 2026-12-29 that no test noticed. Each test fails when its rule is
+removed or weakened."""
+
+import pytest
+import test_attack_release as rel
+import test_attack_votes as votes
+
+from glasshouse import engine, ledger, release, story
+from glasshouse.ingest import commitments as cm
+
+conn, w = rel.conn, votes.w                     # fixtures
+
+
+# ---------------------------------------------------------------- no real vote vanishes
+
+def test_a_split_vote_with_equal_shares_keeps_both_sides(w):
+    w.filing("O")
+    w.vote("O", "FOR")
+    w.vote("O", "AGAINST")
+    assert sorted(v[2] for v in w.counted()) == ["AGAINST", "FOR"]
+
+
+def test_an_amendment_with_fewer_lines_of_a_meeting_leaves_the_missing_one(w):
+    w.filing("O")
+    w.filing("P", "N-PX/A", "2026-09-28")
+    for k in range(4):
+        w.vote("O", "FOR", text=f"Item {k}")
+        if k < 3:
+            w.vote("P", "FOR", text=f"Item {k}")
+    assert sorted(v[0] for v in w.counted()) == ["O", "P", "P", "P"]
+
+
+def test_a_second_original_never_replaces_the_first(w):
+    w.filing("O")
+    w.filing("Q", day="2026-09-02")
+    w.filing("P", "N-PX/A", "2026-09-28")
+    w.vote("O", "AGAINST", shares=900)
+    w.vote("Q", "FOR", shares=100)
+    w.vote("P", "FOR", text="Elect X")
+    assert sorted(v[0] for v in w.counted()) == ["O", "P", "Q"]
+
+
+# ---------------------------------------------------------------- the policy of the very day
+
+def _policies(tmp_path, monkeypatch, *pages):
+    monkeypatch.setattr(cm, "COMMITMENTS_DIR", tmp_path / "commitments")
+    c = ledger.connect(tmp_path / "l.db")
+    c.execute("INSERT INTO institutions (id, display_name) VALUES ('m', 'M')")
+    for day, text in pages:
+        page = f"<html><body><p>{text}</p></body></html>"
+        assert cm.record_snapshot(c, "m", "p", "https://m.example/p", page.encode(), "text/html", retrieval_date=day)
+    c.commit()
+    engine.build(tmp_path / "l.db", tmp_path / "e.db", {})
+    return engine.Engine(tmp_path / "e.db", tmp_path / "l.db")
+
+
+def test_an_edition_is_in_force_on_the_day_it_was_captured(tmp_path, monkeypatch):
+    e = _policies(tmp_path, monkeypatch, *[(day, " ".join(
+        f"We will vote for {word} proposals of kind {k} after a careful review." for k in range(12)))
+        for day, word in (("2026-01-01", "climate"), ("2026-02-01", "diversity"))])
+    for day in ("2026-01-01", "2026-02-01"):
+        assert [v["captured"] for v in e.policy_in_force("m", day)["result"]["versions"]] == [day]
+
+
+def test_a_document_that_was_never_readable_is_no_crash(tmp_path, monkeypatch):
+    e = _policies(tmp_path, monkeypatch, ("2026-01-01", "Policy"))
+    assert e.policy_in_force("m", "2026-02-01")["result"]["none_in_force"]
+
+
+# ---------------------------------------------------------------- which way a proposal points
+
+def _b(i, voter, position, title, day="2025-05-01", company="ACME"):
+    return engine.ballot_to_judge(i, voter, position, ",climate,", title, "", company, day,
+                                  f"{company}|{day}|{engine.norm(title)}")
+
+
+def _history(n, yes, voters):
+    """Every voter backed `yes` of `n` earlier climate proposals."""
+    return [_b(1000 + k * 100 + j, f"v{k}", "FOR" if j < yes else "AGAINST", "Report on climate risk",
+               f"2024-{1 + j % 12:02d}-{1 + j // 12:02d}", f"C{j}") for k in range(voters) for j in range(n)]
+
+
+def _unclear(ballots):
+    return {i for i in engine.unclear_directions(ballots) if i < 1000}
+
+
+@pytest.mark.parametrize("backed, unclear", [(3, True), (4, False)])
+def test_fewer_than_one_in_five_usual_supporters_make_an_item_unclear(backed, unclear):
+    item = [_b(k, f"v{k}", "FOR" if k < backed else "AGAINST", "Climate policy review") for k in range(20)]
+    assert _unclear(_history(30, 25, 20) + item) == (set(range(20)) if unclear else set())
+
+
+@pytest.mark.parametrize("record, counts", [((8, 7), False), ((30, 25), True)])
+def test_a_handful_of_votes_makes_no_usual_supporter(record, counts):
+    item = [_b(k, f"v{k}", "AGAINST", "Climate policy review") for k in range(6)]
+    assert bool(_unclear(_history(*record, 6) + item)) is counts
+
+
+def test_a_question_about_costs_is_not_a_plain_request_for_more():
+    item = [_b(k, f"v{k}", "AGAINST", "Report on the costs of Paris-aligned targets") for k in range(6)]
+    assert _unclear(_history(30, 25, 6) + item) == set(range(6))
+    item = [_b(k, f"v{k}", "AGAINST", "Report on Paris-aligned targets") for k in range(6)]
+    assert _unclear(_history(30, 25, 6) + item) == set()
+
+
+def test_an_unjudged_wording_at_a_doubtful_meeting_is_unclear_too():
+    item = [_b(k, f"v{k}", "AGAINST", "Audit of climate policies") for k in range(6)]
+    other = _b(50, "other", "AGAINST", "Shareholder question about warming measures of the bank")
+    assert _unclear([*_history(30, 25, 6), *item, other]) == {*range(6), 50}
+    assert _unclear([*_history(30, 25, 6), other]) == set()
+
+
+# ---------------------------------------------------------------- what stops a release or a story
+
+def test_a_release_really_compares_its_coverage_list(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr(release.dataset, "coverage", lambda *a: [{"institution_id": "m", "votes": 5}])
+    with pytest.raises(release.UnfitDataError, match="m: 5 listed, 1 in the file"):
+        rel._build(conn, tmp_path)
+
+
+def test_a_list_of_signers_that_anybody_may_change_signs_nothing(tmp_path, monkeypatch):
+    signers, final = tmp_path / "signers", tmp_path / "final.html"
+    for f in (signers, final, tmp_path / "final.html.sig"):
+        f.write_text("x")
+    monkeypatch.setattr(story, "SIGNERS", signers)
+    ran = []
+    monkeypatch.setattr(story.subprocess, "run", lambda *a, **k: ran.append(a) or type("R", (), {"returncode": 0}))
+    assert not story._signed(final) and not ran
+    monkeypatch.setattr(story, "_system_owned", lambda p: True)
+    assert story._signed(final)
+
+
+def test_an_error_page_that_talks_of_voting_is_not_the_policy(tmp_path):
+    c = ledger.connect(tmp_path / "l.db")
+    text = "Our proxy voting policy covers directors, pay and shareholder proposals. " * 12
+    page = "<html><head><title>{}</title></head><body>" + text + "</body></html>"
+    say = [cm.not_the_policy(c, "m", "p", page.format(t).encode(), "text/html", "https://m.example/p")
+           for t in ("Page not found", "Proxy voting policy")]
+    assert "error page" in say[0] and not say[1]
+
+
+def test_no_story_is_told_about_votes_nobody_is_on_record_for(tmp_path):
+    c = ledger.connect(tmp_path / "l.db")
+    c.execute("INSERT INTO institutions (id, display_name) VALUES ('m', 'M')")
+    for acc, cik in (("A", "1"), ("B", "2")):
+        c.execute("INSERT INTO filings (accession, cik, institution_id, form_type, filing_date, period_of_report,"
+                  " source_url, retrieval_date) VALUES (?, ?, 'm', 'N-PX', '2025-08-28', '06/30/2025', "
+                  "'https://e', '2026-01-01')", (acc, cik))
+        c.executemany("INSERT INTO votes (accession, issuer_name, cusip, meeting_date, vote_description, how_voted,"
+                      " shares_voted, vote_source, category_type) VALUES (?, ?, ?, '05/27/2025', 'Elect Nominee A',"
+                      " 'FOR', 9, 'ISSUER', 'DIRECTOR ELECTIONS')",
+                      [(acc, f"Co {k}", f"{k:06d}AA1") for k in range(30)])
+    c.commit()
+    engine.build(tmp_path / "l.db", tmp_path / "e.db", {"m": {"display_name": "M", "npx_ciks": [
+        {"cik": "1", "adviser_key": "OWN"}, {"cik": "2", "adviser_key": "EXTERNAL"}]}})
+    eng = engine.Engine(tmp_path / "e.db", tmp_path / "l.db")
+    assert story._record(eng, {"institution": "m", "adviser": "OWN", "subject": "directors"}).text
+    with pytest.raises(story.StoryError):
+        story._record(eng, {"institution": "m", "adviser": "EXTERNAL", "subject": "directors"})

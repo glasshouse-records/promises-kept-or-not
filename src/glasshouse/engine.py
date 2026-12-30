@@ -1944,9 +1944,9 @@ class Engine:
             xp.append(doc_label)
         wanted = {r[0] for r in self.db.execute(
             f"SELECT commitment_id FROM policy_versions pv WHERE institution_id=?{extra}", (iid, *xp))}
-        last = [_reigns(vs)[-1] for _, vs in sorted(_by_document(self.db.execute(
+        last = [r[-1] for _, vs in sorted(_by_document(self.db.execute(
             "SELECT * FROM policy_versions WHERE institution_id=? AND captured <= ?",
-            (iid, date))).items())]
+            (iid, date))).items()) if (r := _reigns(vs))]
         last = [{k: x for k, x in v.items() if k != "until"} for v in last if v["commitment_id"] in wanted]
         rows = [v for v in last if v["n_sentences"] >= READABLE_MIN]
         blank = [v for v in last if v["n_sentences"] < READABLE_MIN]

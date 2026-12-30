@@ -5,20 +5,23 @@
     python3 scripts/push_guard.py check       # what would a push of this branch reveal?
 
 Git calls it before every push. It asks the server what it already has and looks through everything
-else: file contents (binary files too, and what is inside .gz, .zip and Office files; not inside
-pictures, PDFs, parquet and other packings), file names, commit messages, authors, tags and branch names. It searches for this computer's login, full name and own name, the names and addresses in
+else: file contents (binary files too, and what is inside .gz, .bz2, .xz, .zip and Office files; not inside
+pictures, PDFs, parquet, base64 and other packings), file names, commit messages, authors, tags and branch names. It searches for this computer's login, full name and own name, the names and addresses in
 Git's settings for this user, and every line of the private list <git folder>/private-words: add old
 user names there, and the first name or surname alone, unless it is a common word or part of company
-names (it would then stop every push; `check` shows that). Commits and tags
+names (it would then stop every push; `check` shows that). It refuses access tokens and
+private keys of the usual kinds. Commits and tags
 must carry the time zone +0000 and no signature: a signing key names its owner. If anything goes wrong while checking, the push is refused.
 """
 
 from __future__ import annotations
 
+import bz2
 import getpass
 import gzip
 import html
 import io
+import lzma
 import os
 import pwd
 import re
@@ -34,6 +37,14 @@ from urllib.parse import unquote_to_bytes
 ZERO = "0" * 40
 UNPACKED_MAX = 300_000_000       # a bigger packed file is refused, not skipped
 os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"      # look at what is sent, not at a local stand-in
+
+
+# Tokens of GitHub, AWS, Slack, OpenAI and Anthropic, and private keys. The keys' words are cut in two here so that
+# this file is not one of them.
+SECRETS = re.compile(rb"gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60}|AKIA[0-9A-Z]{16}|xox[abprs]-[0-9A-Za-z-]{20}"
+                     rb"|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{40}|-----BEGIN [A-Z ]*PRIV" rb"ATE KEY")
+# Signs nobody sees: soft hyphen, zero-width space and joiners, direction marks, byte-order mark.
+_UNSEEN = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 
 
 def git(*args: str, data: bytes | None = None) -> bytes:
@@ -111,8 +122,15 @@ def layers(body: bytes, depth: int = 3) -> list[bytes]:
         out.append(unquote_to_bytes(body))
     if b"&" in body and b"\0" not in body:                      # J&ouml;rg
         out.append(html.unescape(body.decode("utf-8", "replace")).encode())
+    if b"\\u" in body and b"\0" not in body:                    # \\u004aane in JSON
+        out.append(re.sub(rb"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)).encode("utf-8", "replace"), body))
+    if any(x in body for x in (b"\xc2\xad", b"\xe2\x80", b"\xe2\x81", b"\xef\xbb\xbf")):
+        out.append(_UNSEEN.sub("", body.decode("utf-8", "replace")).encode())
     try:
-        if body[:2] == b"\x1f\x8b":
+        if body[:3] == b"BZh" or body[:6] == b"\xfd7zXZ\0":
+            unpack = bz2.BZ2Decompressor() if body[:3] == b"BZh" else lzma.LZMADecompressor()
+            inside = [unpack.decompress(body, UNPACKED_MAX)]
+        elif body[:2] == b"\x1f\x8b":
             inside = [gzip.GzipFile(fileobj=io.BytesIO(body)).read(UNPACKED_MAX)]
         elif body[:4] == b"PK\x03\x04":
             z = zipfile.ZipFile(io.BytesIO(body))
@@ -121,7 +139,7 @@ def layers(body: bytes, depth: int = 3) -> list[bytes]:
             inside = [x for i in z.infolist() for x in (i.filename.encode(), z.read(i))]
         else:
             return out
-    except (OSError, EOFError, zlib.error, zipfile.BadZipFile, RuntimeError):
+    except (OSError, EOFError, zlib.error, lzma.LZMAError, zipfile.BadZipFile, RuntimeError):
         return out
     if any(len(x) >= UNPACKED_MAX for x in inside):
         raise ValueError("too big to unpack")
@@ -174,6 +192,8 @@ def problems(refs: list[tuple[str, str]], words: list[str], remote: str = "") ->
             where = f"file object {sha[:10].decode()}"
         if private(names.get(sha, b"")) or kind == b"tree" and private(tree_names(body)) or any(private(x) for x in layers(body)):
             out.append(f"{where} contains a private word")
+        if kind != b"tree" and any(SECRETS.search(x) for x in layers(body)):
+            out.append(f"{where} contains an access token or a private key")
         if kind in (b"commit", b"tag"):
             head = body.split(b"\n\n", 1)[0]
             zones = re.findall(rb"^ ?(?:author|committer|tagger) .* ([+-]\d{4})$", head, re.M)
