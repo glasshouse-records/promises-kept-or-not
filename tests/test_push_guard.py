@@ -85,12 +85,14 @@ def test_the_name_never_leaves(repo, where):
     assert "ebrafinch" not in r.stderr                            # and the refusal does not repeat it
 
 
-def test_a_file_name_in_an_earlier_commit_is_seen(repo):
+@pytest.mark.parametrize("name", ["zebrafinch-dev.txt", "Quillon/Zebrafinch.txt"])
+def test_a_file_name_in_an_earlier_commit_is_seen(repo, name):
     """Renamed before the push: the last commit is clean, the one before is sent all the same."""
     work, run, _ = repo
-    (work / "zebrafinch-dev.txt").write_text("harmless")
+    (work / name).parent.mkdir(exist_ok=True)
+    (work / name).write_text("harmless")
     _commit(run)
-    run("git", "mv", "zebrafinch-dev.txt", "notes.txt", check=True)
+    run("git", "mv", name, "notes.txt", check=True)
     _commit(run, "rename")
     assert run("git", "push", "origin", "main").returncode != 0
 

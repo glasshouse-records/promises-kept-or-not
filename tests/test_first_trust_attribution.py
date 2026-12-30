@@ -29,11 +29,14 @@ EVIDENCE = {
 LEFT_OUT = {"1125816", "1604488", "1403275", "1291334", "1284940", "1513789", "1319183", "1556336", "1494530"}
 SUB_ADVISED = {  # cik: {series: (from, until)} EXTERNAL
     "1329377": {"S000086663": ("2024-10-02", None), "S000086665": ("2024-10-02", None)},
-    "1424212": {"S000067481": ("2023-11-16", "2026-06-17")},
-    "1517936": {"S000070911": ("2021-02-26", None), "S000077877": ("2022-10-27", None)},
-    "1497778": {"S000086667": ("2024-10-02", None)},
+    "1424212": {"S000067481": ("2022-11-28", "2026-06-17"), "S000034980": ("2023-02-28", None),
+                "S000058182": ("2023-02-28", None)},
+    "1517936": {"S000033458": ("2023-02-28", None), "S000066179": ("2023-02-28", None), "S000070911": ("2021-02-26", None), "S000077877": ("2022-10-27", None)},
+    "1497778": {"S000086667": ("2024-10-02", None), "S000030198": ("2023-02-28", None),
+                "S000030199": ("2023-02-28", None)},
     "1537395": {"S000080226": ("2023-08-09", None)},
-    "1667919": {"S000081234": ("2023-11-16", None)},
+    "1667919": {"S000081234": ("2023-03-10", None), "S000056501": ("2022-12-29", None),
+                "S000061961": ("2022-12-29", None), "S000083823": ("2024-05-01", None)},
 }
 
 
@@ -64,7 +67,7 @@ def test_exactly_the_twelve_open_end_trusts_and_no_open_default():
         engine.validate_rules(rules, e["cik"])
         keys = engine.rule_keys(rules)
         assert {"FIRST_TRUST_ISS", "FIRST_TRUST"} <= keys
-        assert keys <= {"FIRST_TRUST_ISS", "FIRST_TRUST", "EXTERNAL"}
+        assert keys <= {"FIRST_TRUST_ISS", "FIRST_TRUST", "EXTERNAL", "UNRESOLVED"}
 
 
 def test_two_eras_per_trust_dated_from_the_sai():
@@ -99,3 +102,14 @@ def test_policy_labels_carry_the_era_keys_and_never_archive_iss_guidelines():
     for c in labels.values():
         assert "url" not in c, "ISS's copyrighted guideline book must not be fetched or archived"
         assert c["sai_appendix"]["cik"] == "0001549548"
+
+
+def test_votes_of_the_funds_an_etf_took_over_are_not_first_trusts():
+    """FT Energy Income Partners Enhanced Income ETF reports votes from before it existed."""
+    assert _key("1667919", "S000083823", "2023-09-21") == "UNRESOLVED"
+
+
+def test_the_name_behind_the_schwab_votes_is_the_company_that_votes():
+    schwab = CFG["institutions"]["schwab"]
+    assert "Trust Company" not in schwab["display_name"]
+    assert "Charles Schwab Investment Management" in schwab["display_name"]
