@@ -13,7 +13,7 @@ Each confirmed report is recorded here.
 
 ## 2026-12-30: what a second review found
 
-Three AI reviewers checked the repaired data against the original filings before it was to be
+Three AI reviewers checked samples of the repaired data against the original filings before it was to be
 published again, and two more checked it after the next repair. No person has reviewed it. The errors below are in v2026-12-05 too, and were counted there.
 Earlier releases come from the same code; they were not counted one by one.
 
