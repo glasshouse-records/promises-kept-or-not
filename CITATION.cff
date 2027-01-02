@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this dataset, please cite it as below."
-title: "Glasshouse — institutional accountability evidence dataset (say vs. do)"
+title: "Glasshouse: what large asset managers say in their voting policies, and how their US funds voted"
 type: dataset
 abstract: >-
   A public-interest dataset of what large asset managers wrote in their
@@ -21,14 +21,14 @@ keywords:
   - shareholder voting
   - ESG accountability
   - financial transparency
-version: "2026-12-05"
-date-released: "2026-12-18"
-doi: 10.5281/zenodo.25390585
+version: "2027-01-02"
+date-released: "2027-01-02"
+doi: 10.5281/zenodo.25904995
 repository-code: "https://github.com/glasshouse-records/promises-kept-or-not"
 identifiers:
   - type: doi
-    value: 10.5281/zenodo.25390585
-    description: "This version (2026-12-05)"
+    value: 10.5281/zenodo.25904995
+    description: "This version (2027-01-02)"
   - type: doi
     value: 10.5281/zenodo.24321606
     description: "All versions (concept DOI)"

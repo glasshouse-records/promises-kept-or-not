@@ -7,16 +7,17 @@ action traces to its source and the date it was fetched, directly or through its
 (`votes.accession` → `filings.accession`). It records
 votes, texts and dates. It makes no claim about why anyone voted or wrote anything.
 
-> **Read this before using a published version.** Every version up to and including 2026-12-05
+> **Use version 2027-01-02 or a later one.** Every version up to and including 2026-12-05
 > contains known errors: most of `enforcement_actions` is withdrawn (some entries were false),
 > some shareholder proposals are counted for the wrong side of a theme, and a few filings were
 > read wrongly. [docs/CORRECTIONS.md](docs/CORRECTIONS.md) lists each one with its size. Their files were
-> closed to downloads on Zenodo on 2026-12-26. No corrected version has been published yet.
+> closed to downloads on Zenodo on 2026-12-26. Version 2027-01-02 corrects them. AI reviewers checked samples
+> of it against the original filings; no person has reviewed it. What it still lacks: [docs/KNOWN-GAPS.md](docs/KNOWN-GAPS.md).
 
-Latest published version: 2026-12-05,
-[doi:10.5281/zenodo.25390585](https://doi.org/10.5281/zenodo.25390585)
+Latest published version: 2027-01-02,
+[doi:10.5281/zenodo.25904995](https://doi.org/10.5281/zenodo.25904995)
 (all versions: [10.5281/zenodo.24321606](https://doi.org/10.5281/zenodo.24321606)).
-Browser explorer: offline since 2026-12-26, until a corrected version is published.
+Browser explorer: offline since 2026-12-26; not yet rebuilt from the corrected version.
 Code: <https://github.com/glasshouse-records/promises-kept-or-not>.
 
 The project was built with AI agents. The votes, dates, texts and amounts in the dataset are read
@@ -78,12 +79,12 @@ company runs. Never sum `shares_voted` without `is_duplicate = 0` (the release
 
 ## Quickstart A: the release bundle (about ten minutes)
 
-These steps are for whoever holds a bundle; downloads are closed until a corrected version is out. From Zenodo
-([doi:10.5281/zenodo.25390585](https://doi.org/10.5281/zenodo.25390585), release 2026-12-05). Nothing
+Download `glasshouse-v2027-01-02.zip` from Zenodo
+([doi:10.5281/zenodo.25904995](https://doi.org/10.5281/zenodo.25904995)) and unpack it in `data/releases`. Nothing
 here assumes any library is installed. Check the files with the shell alone:
 
 ```sh
-cd data/releases/v2026-12-05
+cd data/releases/v2027-01-02
 shasum -a 256 --quiet -c MANIFEST.sha256 && echo "every file is OK"   # Linux: sha256sum --quiet -c ...
 ```
 
@@ -226,11 +227,11 @@ exact text. No story has been released. See `src/glasshouse/story.py` and
 
 Cite the version you used:
 
-> Glasshouse (2026). *Glasshouse — institutional accountability evidence dataset
-> (say vs. do)*, version 2026-12-05 [Data set]. Zenodo.
-> https://doi.org/10.5281/zenodo.25390585
+> Glasshouse (2027). *Glasshouse: what large asset managers say in their voting policies,
+> and how their US funds voted*, version 2027-01-02 [Data set]. Zenodo.
+> https://doi.org/10.5281/zenodo.25904995
 
-(This and every earlier version is withdrawn; a corrected one is not published yet.)
+(Every version up to and including 2026-12-05 is withdrawn.)
 
 To refer to the dataset in general (every version), use
 https://doi.org/10.5281/zenodo.24321606. The bundle's `DATASHEET.md` records the

@@ -4,7 +4,7 @@ All notable changes to the Glasshouse dataset and tooling. The **dataset** is
 versioned by release date (`release/v<DATE>/`); each release is checksummed
 (`MANIFEST.sha256`) and self-describing (`datapackage.json`, `DATASHEET.md`).
 
-## Unreleased
+## 2027-01-02 (doi:10.5281/zenodo.25904995)
 
 - Audit of December 2026: most of the enforcement table is withdrawn, the counting rules for
   directions, themes, shared trusts and adviser keys are corrected, and the parts that could accuse

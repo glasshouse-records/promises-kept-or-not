@@ -4,7 +4,8 @@ Every error found in a published release is recorded here: what was wrong, which
 releases carry it, how big it is, and which release fixes it. Published files on
 Zenodo cannot be changed. On 2026-12-26 the files of all 14 versions (2026-11-17 to 2026-12-05) were
 closed to downloads because of the errors listed below. Their pages and DOIs stay. Since 2026-12-28 each page
-says that the version is withdrawn, in place of its old description. If you hold a copy,
+says that the version is withdrawn, in place of its old description. Version 2027-01-02 (doi:10.5281/zenodo.25904995)
+is the first one with the corrections of December 2026 listed below. If you hold an older copy,
 do not use it before reading this page.
 
 Found an error? Report it with the "Report a data error" form on the code
