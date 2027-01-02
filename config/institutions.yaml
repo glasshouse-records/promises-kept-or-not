@@ -7562,9 +7562,11 @@ institutions:
             - "Policy Objectives This Policy has been adopted by Thornburg Investment Management, Inc."
           end:
             - "“ Voting Results ” means the specific information"
+            - "PART C - OTHER INFORMATION"   # the editions filed 2026-12-17 and 2026-12-29 have no glossary
           strip_page_numbers: true
           strip_patterns:
-            - '(?<=[;.]) \d{2,3}(?= (?:\([a-z]\) |“ ))'
+            - '(?<=[;.:]) \d{2,3}(?= (?:\([a-z]+\) |“ |● |\[|[A-Z]))'
+            - ' TH\d{4} \d{2,3}$'
   gqg:
     display_name: "GQG Partners"
     short_name: "GQG Partners"

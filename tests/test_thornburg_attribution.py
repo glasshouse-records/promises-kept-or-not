@@ -76,3 +76,21 @@ def test_commitments_are_keyed_to_the_voter():
             sa = c["sai_appendix"]
             assert sa["start"] and sa["end"], "an empty end marker extracts nothing"
     assert any(c.get("url", "").endswith(".pdf") for c in D["commitments"])
+
+
+def test_both_endings_of_the_printed_policy_are_read():
+    """The ETF Trust's SAIs filed 2026-12-17 and 2026-12-29 print new editions without the glossary that ended the
+    earlier ones; the daily run found no section. Page numbers and the form number are not policy text."""
+    from glasshouse.ingest.sai_appendix import extract_section
+    rule = next(c for c in D["commitments"] if "etf-trust" in c["label"])["sai_appendix"]
+
+    def read(text):
+        return extract_section(text, rule["start"], rule["end"], strip_page_numbers=rule["strip_page_numbers"],
+                               strip_patterns=rule["strip_patterns"])
+    head = "Policy Objectives This Policy has been adopted by Thornburg Investment Management, Inc. Item 18 in Form N-2"
+    new = read(f"87 APPENDIX A {head} applies. 88 It is important: 57 [The guidelines]. 95 ● Evidence; 90 (d) Reviewing. 92 (ii) The issuer. Promptly upon request. "
+               "TH6444 96 PART C - OTHER INFORMATION Item 28. Exhibits.")
+    assert new == f"{head} applies. It is important: [The guidelines]. ● Evidence; (d) Reviewing. (ii) The issuer. Promptly upon request."
+    old = read(f"{head} applies. 94 “ TIM ” means Thornburg. “ Voting Results ” means the specific information x. 96 "
+               "PART C - OTHER INFORMATION")
+    assert old == f"{head} applies. “ TIM ” means Thornburg."

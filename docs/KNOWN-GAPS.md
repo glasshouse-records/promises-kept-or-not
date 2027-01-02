@@ -93,7 +93,7 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 | ProShares | the policy says it follows ISS guidelines, which are copyrighted and not archived |
 | State Street | votes at some 300 companies that own a bank in the United States are `UNRESOLVED` from July 2023 (see below); the reports of August 2026 hold no vote at them; votes that fund holders direct themselves cannot be told apart |
 | T. Rowe Price | four smaller registrants |
-| Thornburg | the policy text in the ETF trust's filing of December 2026 (0001999371-26-028651): the program did not find the policy section |
+| Thornburg | version 2027-01-02 lacks the policy as printed in the ETF trust's filings of 2026-12-17 (0001999371-26-027870) and 2026-12-29 (0001999371-26-028651), a new edition whose two printings differ in a few words. It ends differently from the earlier ones, so the program did not find it; it can read it now |
 | Thrivent | publishes no stand-alone policy; January to April 2023 is `UNRESOLVED` for the Series Fund |
 | Vanguard | 32 index funds let investors choose a voting policy, so one line of votes can follow several policies; multi-adviser funds are unlabelled; its US policy texts are not in force for companies elsewhere; one of nine reports of Vanguard Wellington Fund for 2022-23 is missing (0001104659-23-095588) |
 | VanEck | some lines in its 2024 filings are garbled as filed and are left out; the China funds' sub-adviser may be the voter |
