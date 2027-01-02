@@ -86,7 +86,7 @@ adviser is not proven carry `UNRESOLVED` or no label, and are never compared wit
 | New York Life | about 10% of its votes are `UNRESOLVED`; about two weeks in August and September 2024 may carry the wrong adviser label (`NYLIM` instead of `INDEXIQ`) |
 | Nuveen | SAIs before 2023 (earlier meetings unlabelled) |
 | Pacer | its policy is the Glass Lewis text as printed in the SAI |
-| Parametric | its site blocks automated reading; its current policy is not archived |
+| Parametric | its site blocks automated reading; its current policy is not archived; the Morgan Stanley policy headed January 2026 is on file only from 2026-04-28, although filings of 2026-01-27 (0001133228-26-000712) and 2026-02-26 (0001133228-26-002298) print it too: their copies differ, so the program took none |
 | Parnassus | no 2026 edition for Funds II |
 | PGIM | 7 lines of two meetings (Amrize, Link REIT) that its corrected report of November 2026 no longer holds; 8,579 lines of meetings outside the year of the report; PGIM Quantitative Solutions and PGIM, Inc. publish no full policy; multi-manager and target-date funds are `UNRESOLVED` |
 | Principal | the capture of 2025-05-30 is a picture of text and cannot be read; nothing from its website before February 2025 |
